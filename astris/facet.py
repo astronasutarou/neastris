@@ -17,11 +17,10 @@ class Facet:
     the normal's tip, the vertices run counterclockwise. A closed mesh
     must therefore supply consistently outward-facing vertex orders.
 
-    Vertices are copied and stored read-only so changing the input does
-    not invalidate the derived geometry. Coordinates are expressed in
-    the same initial frame as the body's pole. Area and unit normal are
-    stored directly as ``area`` and ``normal``. Area has the square of
-    the units used for the vertex coordinates.
+    Coordinates are in the initial model frame, whose +z axis is the
+    body's spin axis. Vertices and normals are read-only. The attributes
+    ``area`` and ``normal`` give the area and unit normal; area has the
+    square of the units used for the vertex coordinates.
 
     Arguments:
         vertices (ArrayLike):
@@ -34,7 +33,7 @@ class Facet:
     normal: NDArray = field(init=False)
 
     def __post_init__(self) -> None:
-        """Validate vertices and store the triangle's area and unit normal."""
+        """Initialize the facet's vertices, area, and unit normal."""
 
         vertices = np.array(self.vertices, dtype=np.float64, copy=True)
         if vertices.shape != (3, 3):

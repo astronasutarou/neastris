@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris.body import _cosmu_fourier_coefficients
+from astris.scene import _cosmu_fourier_coefficients
 
 
 def test_half_wave_cosine_series():
