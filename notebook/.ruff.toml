@@ -1,0 +1,7 @@
+extend = "../pyproject.toml"
+indent-width = 2
+
+[lint]
+extend-ignore = [
+  "E402",
+]
