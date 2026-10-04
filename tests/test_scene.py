@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Body, Facet, Material, Scene
 
@@ -21,9 +21,7 @@ def thermal_scenes():
         body = Body(
             faces,
             material,
-            pole=(0.4, 0.6),
             rotation_period=100.0,
-            expansion_terms=6,
         )
         scenes.append(
             Scene(
@@ -31,6 +29,8 @@ def thermal_scenes():
                 distance=1.0,
                 phase_angle=0.8,
                 subsurface_depth=0.001,
+                pole=(0.4, 0.6),
+                expansion_order=6,
             )
         )
     return scenes[0], scenes[1:]
@@ -47,7 +47,6 @@ def test_projected_area_keeps_facet_and_time_axes(facet_count, time_count):
     body = Body(
         faces[:facet_count],
         Material(100.0),
-        (0, np.pi / 2),
         rotation_period=4.0,
     )
     scene = Scene(body, distance=1.0, phase_angle=0.0)
@@ -71,7 +70,7 @@ def test_thermal_profile_zeroth_order_preserves_facet_temperatures(
     thermal_scenes, time_count, depth_count
 ):
     scene, _ = thermal_scenes
-    scene.body.expansion_terms = 0
+    scene.expansion_order = 0
     times = np.linspace(-20, 110, time_count)
     depths = np.linspace(0, 0.0005, depth_count)
     baseline = scene.equilibrium_temperature
@@ -132,12 +131,12 @@ def test_thermal_profile_geometric_rotation_matches_time_shift(rotation_angle):
             Body(
                 [surface],
                 material,
-                pole=(0, np.pi / 2),
                 rotation_period=100.0,
-                expansion_terms=6,
             ),
             distance=1.0,
             subsurface_depth=0.001,
+            pole=(0.4, 0.6),
+            expansion_order=6,
         )
         for surface in (facet, rotated_facet)
     ]
@@ -177,3 +176,280 @@ def test_surface_temperature_and_intensity_match_individual_facets(
     assert intensity.shape == (3, time_count, wavelengths.size)
     assert_allclose(temperature, expected_temperature, rtol=1e-12, atol=1e-10)
     assert_allclose(intensity, expected_intensity, rtol=1e-12, atol=1e-10)
+
+
+@pytest.mark.parametrize(
+    ('pole', 'expected'),
+    [
+        ((0, 0), [1, 0, 0]),
+        ((np.pi / 2, 0), [0, 1, 0]),
+        ((0, np.pi / 2), [0, 0, 1]),
+        ((0, -np.pi / 2), [0, 0, -1]),
+        ((np.pi / 4, np.pi / 4), [0.5, 0.5, 1 / np.sqrt(2)]),
+        ((2 * np.pi, 0), [1, 0, 0]),
+    ],
+)
+def test_pole_direction_and_proper_placement(axis_facets, pole, expected):
+    body = Body(axis_facets, Material(200.0), rotation_period=4.0)
+    scene = Scene(body, 1.0, pole=pole)
+
+    assert_allclose(scene.pole_vector, expected, atol=1e-15)
+    assert_allclose(scene.normals(0)[2], expected, atol=1e-15)
+    initial = scene.normals(0)
+    assert_allclose(initial @ initial.T, np.eye(3), atol=1e-15)
+    assert np.linalg.det(initial) == pytest.approx(1.0)
+
+
+def test_scene_applies_model_spin_before_placement(axis_facets):
+    body = Body(axis_facets, Material(100.0), rotation_period=4.0)
+    scene = Scene(body, 1.0, pole=(0.0, 0.0))
+
+    # Ry(pi/2) maps model x -> -z, y -> y, and z -> x.
+    assert_allclose(
+        scene.normals(0), [[0, 0, -1], [0, 1, 0], [1, 0, 0]], atol=1e-15
+    )
+    assert_allclose(
+        scene.normals(1), [[0, 1, 0], [0, 0, 1], [1, 0, 0]], atol=1e-15
+    )
+    assert_array_equal(body.normals(0), np.eye(3))
+
+
+def test_longitude_fixes_initial_phase_at_north_pole(axis_facets):
+    body = Body(axis_facets, Material(100.0), rotation_period=4.0)
+    scene = Scene(body, 1.0, pole=(np.pi / 2, np.pi / 2))
+
+    assert_allclose(
+        scene.normals(0), [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], atol=1e-15
+    )
+
+
+def test_shared_body_remains_independent_of_scene_poles(axis_facets):
+    body = Body(axis_facets, Material(100.0), rotation_period=4.0)
+    first = Scene(body, 1.0)
+    second = Scene(body, 1.0, pole=(0.7, -0.4))
+    initial_normals = body._normals.copy()
+    second_normals = second.normals(0.8)
+    second_q0 = second.q0.copy()
+    first_q0 = first.q0.copy()
+
+    first.pole = (0.0, 0.0)
+
+    assert_array_equal(first.q0, [0, 0, 2])
+    assert not np.allclose(first.q0, first_q0)
+    assert_array_equal(body._normals, initial_normals)
+    assert_array_equal(second.normals(0.8), second_normals)
+    assert_array_equal(second.q0, second_q0)
+    assert_array_equal(body.areas, [0.5, 0.5, 0.5])
+
+
+def test_scene_uses_current_mutable_material_properties(axis_facets):
+    body = Body(axis_facets[:1], Material(200.0), rotation_period=100.0)
+    scene = Scene(body, 1.0)
+    times = np.array([10.0, 40.0])
+    before = scene.surface_temperature(times)
+    body.material.thermal_inertia = 400.0
+
+    assert not np.allclose(scene.surface_temperature(times), before)
+    body.material.albedo = 0.1
+    assert scene.thermal_input == pytest.approx(scene.solar_flux * 0.9)
+
+
+@pytest.mark.parametrize(
+    ('phase_angle', 'expected'),
+    [
+        (-np.pi, [-1, 0, 0]),
+        (-np.pi / 2, [0, -1, 0]),
+        (0, [1, 0, 0]),
+        (np.pi / 2, [0, 1, 0]),
+        (np.pi, [-1, 0, 0]),
+    ],
+)
+def test_observer_direction(axis_facets, phase_angle, expected):
+    scene = Scene(
+        Body(axis_facets[:1], Material(100.0), 4.0),
+        1.0,
+        phase_angle,
+        pole=(0.4, 0.6),
+    )
+    assert_allclose(scene.observer_direction, expected, atol=1e-15)
+    assert_array_equal(scene.sun_direction, [1, 0, 0])
+
+
+@pytest.mark.parametrize(
+    'pole',
+    [
+        (0,),
+        (0, 0, 0),
+        [[0, 0]],
+        (np.nan, 0),
+        (0, np.inf),
+        (0, np.pi),
+        (0, -np.pi),
+    ],
+)
+def test_invalid_pole_is_rejected(axis_facets, pole):
+    body = Body(axis_facets[:1], Material(200.0), 3600.0)
+    with pytest.raises(ValueError, match='pole'):
+        Scene(body, 1.0, pole=pole)
+
+
+@pytest.mark.parametrize(
+    'phase_angle', [-np.pi - 0.1, np.pi + 0.1, np.nan, np.inf]
+)
+def test_invalid_phase_angle_is_rejected(axis_facets, phase_angle):
+    scene = Scene(
+        Body(axis_facets[:1], Material(100.0), 4.0), 1.0, phase_angle
+    )
+    with pytest.raises(ValueError, match='phase_angle'):
+        _ = scene.observer_direction
+
+
+@pytest.mark.parametrize(
+    ('order', 'error'), [(-1, ValueError), (1.5, TypeError), (True, TypeError)]
+)
+def test_invalid_expansion_order_is_rejected(axis_facets, order, error):
+    body = Body(axis_facets[:1], Material(100.0), 4.0)
+    with pytest.raises(error, match='expansion_order'):
+        Scene(body, 1.0, expansion_order=order)
+
+
+def test_solar_cosmu_parameters_for_polar_spin(axis_facets):
+    scene = Scene(Body(axis_facets[:2], Material(200.0), 4.0), 1.0)
+    parameters = scene._solar_cosmu()
+    assert isinstance(parameters, tuple)
+    amplitude, phase, offset = parameters
+    assert_allclose(amplitude, [1, 1], atol=1e-15)
+    assert_allclose(phase, [0, -np.pi / 2], atol=1e-15)
+    assert_allclose(offset, [0, 0], atol=1e-15)
+
+
+def test_solar_cosmu_reproduces_rotation_about_diagonal_axis(axis_facets):
+    body = Body(axis_facets, Material(200.0), rotation_period=12.0)
+    scene = Scene(body, 1.0, pole=(np.pi / 4, np.arcsin(1 / np.sqrt(3))))
+    initial = scene.normals(0)
+    # Positive 120 degrees about (1, 1, 1) cycles external components.
+    assert_allclose(scene.normals(4), initial[:, [2, 0, 1]], atol=1e-15)
+    amplitude, phase, offset = scene._solar_cosmu()
+    times = np.array([0.0, 4.0, 8.0, 12.0])
+    mu = (
+        amplitude[:, np.newaxis]
+        * np.cos(body.angular_frequency * times - phase[:, np.newaxis])
+        + offset[:, np.newaxis]
+    )
+    expected = np.column_stack((
+        initial[:, 0],
+        initial[:, 2],
+        initial[:, 1],
+        initial[:, 0],
+    ))
+    assert_allclose(mu, expected, atol=1e-15)
+
+
+def test_solar_cosmu_zero_amplitude_has_zero_phase(axis_facets):
+    scene = Scene(
+        Body(axis_facets, Material(200.0), 4.0), 1.0, pole=(0.0, 0.0)
+    )
+    amplitude, phase, offset = scene._solar_cosmu()
+    assert_array_equal(amplitude, [0, 0, 0])
+    assert_array_equal(phase, [0, 0, 0])
+    assert_array_equal(offset, [0, 0, 1])
+
+
+@pytest.mark.parametrize('facet_count', [1, 2, 3])
+def test_q0_has_one_coefficient_per_facet(axis_facets, facet_count):
+    scene = Scene(Body(axis_facets[:facet_count], Material(100.0), 100.0), 1.0)
+    assert scene.q0.shape == (facet_count,)
+    assert_allclose(
+        scene.q0, np.array([2 / np.pi, 2 / np.pi, 0])[:facet_count], atol=1e-15
+    )
+
+
+@pytest.mark.parametrize('facet_count', [1, 2, 4])
+@pytest.mark.parametrize('pole', [(0.0, np.pi / 2), (0.4, 0.6)])
+def test_solar_cosmu_matches_rotating_facets(axis_facets, facet_count, pole):
+    facets = axis_facets[:2] + [
+        Facet(axis_facets[0].vertices[::-1]),
+        Facet(axis_facets[1].vertices[::-1]),
+    ]
+    scene = Scene(
+        Body(facets[:facet_count], Material(100.0), 100.0),
+        1.0,
+        pole=pole,
+        expansion_order=64,
+    )
+    times = np.linspace(-20, 120, 101)
+    expected = np.maximum(
+        np.column_stack([
+            scene.normals(time) @ scene.sun_direction for time in times
+        ]),
+        0.0,
+    )
+    actual = scene.solar_cosmu(times)
+    assert actual.shape == (facet_count, times.size)
+    assert_allclose(actual, expected, atol=0.005, rtol=0)
+
+
+@pytest.mark.parametrize('times', [np.array([]), np.array([0]), [0, 1, 2]])
+def test_solar_cosmu_zeroth_order_keeps_facet_and_time_axes(
+    axis_facets, times
+):
+    scene = Scene(
+        Body(axis_facets[:1], Material(100.0), 100.0), 1.0, expansion_order=0
+    )
+    actual = scene.solar_cosmu(times)
+    assert actual.shape == (1, len(times))
+    assert_allclose(actual, np.full((1, len(times)), 1 / np.pi))
+
+
+@pytest.mark.parametrize(
+    'times', [0.0, [[0, 1]], [np.nan], [np.inf], [-np.inf]]
+)
+def test_solar_cosmu_rejects_invalid_times(axis_facets, times):
+    scene = Scene(Body(axis_facets[:1], Material(100.0), 100.0), 1.0)
+    with pytest.raises(ValueError, match='t must'):
+        scene.solar_cosmu(times)
+
+
+@pytest.mark.parametrize('facet_count', [1, 3])
+@pytest.mark.parametrize('pole', [(0, np.pi / 2), (0.4, -0.2), (0, 0)])
+@pytest.mark.parametrize('phase_angle', [0, 0.7, np.pi])
+def test_observer_cosmu_matches_normal_projection(
+    axis_facets, facet_count, pole, phase_angle
+):
+    body = Body(axis_facets[:facet_count], Material(100.0), 4.0)
+    scene = Scene(body, 1.0, phase_angle, pole=pole)
+    times = np.array([4.0, 0.7, -1.0, 2.3, 0.7, 0.0])
+    expected = np.column_stack([
+        scene.normals(time) @ scene.observer_direction for time in times
+    ])
+    actual = scene.observer_cosmu(times)
+    assert actual.shape == (facet_count, times.size)
+    assert_allclose(actual, expected, atol=1e-15)
+    assert_array_equal(body._normals, np.eye(3)[:facet_count])
+
+
+@pytest.mark.parametrize('facet_count', [1, 3])
+@pytest.mark.parametrize('time_count', [0, 1])
+def test_observer_cosmu_keeps_facet_and_time_axes(
+    axis_facets, facet_count, time_count
+):
+    scene = Scene(
+        Body(axis_facets[:facet_count], Material(100.0), 4.0), 1.0, 0.0
+    )
+    times = np.ones(time_count)
+    actual = scene.observer_cosmu(times)
+    expected = np.broadcast_to(
+        np.array([0, -1, 0])[:facet_count, np.newaxis],
+        (facet_count, time_count),
+    )
+    assert actual.shape == (facet_count, time_count)
+    assert_allclose(actual, expected, atol=1e-15)
+
+
+@pytest.mark.parametrize(
+    'times', [0.0, [[0, 1]], [np.nan], [np.inf], [-np.inf]]
+)
+def test_observer_cosmu_rejects_invalid_times(axis_facets, times):
+    scene = Scene(Body(axis_facets[:1], Material(100.0), 4.0), 1.0)
+    with pytest.raises(ValueError, match='t must'):
+        scene.observer_cosmu(times)
