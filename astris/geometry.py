@@ -20,18 +20,13 @@ def fibonacci_sphere(
     y_scale: float = 1.0,
     z_scale: float = 1.0,
 ) -> NDArray:
-    """Generate Fibonacci points on the unit sphere, then scale each axis.
+    """Return a scaled Fibonacci lattice on the unit sphere.
 
-    The Fibonacci lattice follows González (2010). Use
-    indices i = -n_side, ..., n_side and longitude 2 * pi * i / phi,
-    where phi is the golden ratio. For N = 2 * n_side + 1, use z = 2i / N
-    to cover the full sphere with equally spaced heights.
-    Approximate uniformity applies to the unit sphere before scaling.
-    Multiply the generated x, y, and z coordinates by their respective
-    scale factors. The poles are excluded, and the scaled equatorial
-    point is [x_scale, 0, 0]. Positive scales define an ellipsoid's
-    semi-axis lengths; negative scales reflect an axis and zero scales
-    collapse it.
+    The lattice follows González (2010) and is approximately uniform
+    before scaling. It excludes the poles and includes [x_scale, 0, 0].
+    Positive scales define ellipsoid semi-axes; negative scales reflect
+    an axis and zero scales collapse it. For Body geometry, the scales
+    refer to the model frame.
 
     Arguments:
         n_side (int):
@@ -87,10 +82,7 @@ def tessellation(points: NDArray) -> list[NDArray]:
     """Triangulate the convex hull of a three-dimensional point cloud.
 
     Each triangle's vertex order follows the right-hand rule with an
-    outward normal, so the returned arrays can be passed directly to
-    Facet. For points from fibonacci_sphere with nonzero axis scales,
-    all points are vertices and the closed surface consists of
-    2 * points.shape[0] - 4 triangles.
+    outward normal. The returned arrays are suitable for Facet.
 
     Arguments:
         points (NDArray):
@@ -102,7 +94,6 @@ def tessellation(points: NDArray) -> list[NDArray]:
         list[NDArray]:
             Triangle vertex arrays, each with shape (3, 3), suitable for
             ``[Facet(vertices) for vertices in tessellation(points)]``.
-            Vertex coordinates are copied from the input.
     """
     points = np.asarray(points, dtype=np.float64)
     if points.ndim != 2 or points.shape[1] != 3 or points.shape[0] < 4:
