@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 
 __all__ = [
     'Material',
@@ -17,7 +18,7 @@ class Material:
 
     Arguments:
         thermal_inertia (float):
-            Thermal inertia of the material in units of J/(m²·K·s^0.5).
+            Finite, positive thermal inertia in J/(m²·K·s^0.5).
         specific_heat_capacity (float):
             Specific heat capacity of the material in units of J/(kg·K).
             Defaults to 2000.0 J/(kg·K).
@@ -25,11 +26,10 @@ class Material:
             Density of the material in units of kg/m³.
             Defaults to 700.0 kg/m³.
         albedo (float):
-            Dimensionless reflectivity in [0, 1], checked at construction.
+            Dimensionless reflectivity in [0, 1).
             Defaults to 0.3.
         emissivity (float):
-            Dimensionless thermal emissivity in [0, 1], checked at
-            construction.
+            Dimensionless thermal emissivity in (0, 1].
             Defaults to 0.7.
     """
 
@@ -39,12 +39,25 @@ class Material:
     albedo: float = 0.3
     emissivity: float = 0.7
 
-    def __post_init__(self):
-        """Check that albedo and emissivity lie in [0, 1]."""
-        if not (0.0 <= self.albedo <= 1.0):
-            raise ValueError('Albedo must be between 0 and 1.')
-        if not (0.0 <= self.emissivity <= 1.0):
-            raise ValueError('Emissivity must be between 0 and 1.')
+    def __setattr__(self, name: str, value: float) -> None:
+        """Set a material property within its allowed range.
+
+        Arguments:
+            name (str):
+                Property name.
+            value (float):
+                New value within the range defined by Material.
+        """
+        if name == 'thermal_inertia':
+            if not isfinite(value) or value <= 0.0:
+                raise ValueError('thermal_inertia must be finite and positive')
+        elif name == 'albedo':
+            if not (0.0 <= value < 1.0):
+                raise ValueError('albedo must lie in [0, 1)')
+        elif name == 'emissivity':
+            if not (0.0 < value <= 1.0):
+                raise ValueError('emissivity must lie in (0, 1]')
+        super().__setattr__(name, value)
 
     @property
     def thermal_conductivity(self) -> float:
