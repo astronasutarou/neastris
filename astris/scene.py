@@ -96,10 +96,8 @@ def _cosmu_fourier_coefficients(
 def _normalized_thermal_profile(z, ds, L):
     """Return the dimensionless depth factor of the thermal profile.
 
-    All three arguments use the same length unit and follow NumPy
-    broadcasting. The profile is normalized to one at the surface z = 0.
-    The ratios L / ds and (L - z) / ds are clipped to [-100, 100] before
-    evaluating the hyperbolic functions.
+    All arguments use the same length unit. The profile equals one at
+    the surface z = 0.
 
     Arguments:
         z (float or NDArray):
@@ -115,6 +113,7 @@ def _normalized_thermal_profile(z, ds, L):
             z, ds, and L.
     """
 
+    # Bound hyperbolic-function arguments to avoid overflow.
     u = np.clip(L / ds, a_min=-1e2, a_max=1e2)
     v = np.clip((L - z) / ds, a_min=-1e2, a_max=1e2)
     D = np.cosh(2 * u) + np.cos(2 * u)
@@ -124,7 +123,9 @@ def _normalized_thermal_profile(z, ds, L):
 
 
 def _thermal_parameter(Γ: float, ε: float, T0: NDArray, ω: float):
-    """Return Γ * sqrt(ω / 2) / (4 * ε * SIGMA_SB * T0**3).
+    """Return the dimensionless thermal parameter Θ.
+
+    For positive T0, Θ = Γ * sqrt(ω / 2) / (4 * ε * SIGMA_SB * T0**3).
 
     Arguments:
         Γ (float):
@@ -132,19 +133,23 @@ def _thermal_parameter(Γ: float, ε: float, T0: NDArray, ω: float):
         ε (float):
             Dimensionless thermal emissivity.
         T0 (NDArray):
-            Baseline temperatures in kelvin, for example with shape (N,)
-            or (N, 1, 1) when broadcasting over time and depth.
+            Baseline temperatures in kelvin.
         ω (float):
-            Angular frequency in radians per second. Use the harmonic's
-            angular frequency when evaluating a particular harmonic.
+            Heating harmonic's angular frequency in radians per second.
 
     Returns:
         NDArray:
             Dimensionless thermal parameters with the shape of T0.
-            Scalar T0 produces a scalar result.
+            Zero for nonpositive T0; scalar T0 gives a scalar result.
     """
+    # Use a safe denominator for inactive, nonpositive T0 entries.
+    hr = np.where(T0 > 0, 4 * ε * SIGMA_SB * T0**3, 1.0)
 
-    return Γ * np.sqrt(ω / 2) / (4 * ε * SIGMA_SB * T0**3)
+    return np.where(
+        T0 > 0,
+        Γ * np.sqrt(ω / 2) / hr,
+        0.0,
+    )
 
 
 def _thermal_amplitude(Γ: float, ε: float, T0: NDArray, ω: float):
@@ -156,25 +161,28 @@ def _thermal_amplitude(Γ: float, ε: float, T0: NDArray, ω: float):
         ε (float):
             Dimensionless thermal emissivity.
         T0 (NDArray):
-            Baseline temperatures in kelvin, for example with shape (N,)
-            or (N, 1, 1) when broadcasting over time and depth.
+            Baseline temperatures in kelvin.
         ω (float):
-            Angular frequency of the heating harmonic in radians per
-            second.
+            Heating harmonic's angular frequency in radians per second.
 
     Returns:
         NDArray:
-            Response amplitudes in K·m²/W, with the shape of T0. Scalar
-            T0 produces a scalar result. Multiplying by a heating-flux
-            amplitude in W/m² gives a temperature amplitude in kelvin.
+            Response amplitudes in K·m²/W, with the shape of T0.
+            Zero for nonpositive T0; scalar T0 gives a scalar result.
     """
-    hr = 4 * ε * SIGMA_SB * T0**3
+    hr = np.where(T0 > 0, 4 * ε * SIGMA_SB * T0**3, 1.0)
     Θ = _thermal_parameter(Γ, ε, T0, ω)
-    return 1.0 / hr / np.sqrt(1 + 2 * Θ + 2 * Θ**2)
+    return np.where(
+        T0 > 0,
+        1.0 / hr / np.sqrt(1 + 2 * Θ + 2 * Θ**2),
+        0.0,
+    )
 
 
 def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float):
     """Return the thermal phase delay arctan2(Θ, Θ + 1).
+
+    Θ is the dimensionless thermal parameter.
 
     Arguments:
         Γ (float):
@@ -182,17 +190,14 @@ def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float):
         ε (float):
             Dimensionless thermal emissivity.
         T0 (NDArray):
-            Baseline temperatures in kelvin, for example with shape (N,)
-            or (N, 1, 1) when broadcasting over time and depth.
+            Baseline temperatures in kelvin.
         ω (float):
-            Angular frequency of the heating harmonic in radians per
-            second.
+            Heating harmonic's angular frequency in radians per second.
 
     Returns:
         NDArray:
-            Phase delays in radians, with the shape of T0. Scalar T0
-            produces a scalar result. Θ is the thermal parameter returned
-            by _thermal_parameter for the same arguments.
+            Phase delays in radians, with the shape of T0.
+            Zero for nonpositive T0; scalar T0 gives a scalar result.
     """
     Θ = _thermal_parameter(Γ, ε, T0, ω)
     return np.arctan2(Θ, Θ + 1)

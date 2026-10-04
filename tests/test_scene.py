@@ -254,6 +254,28 @@ def test_scene_uses_current_mutable_material_properties(axis_facets):
     assert scene.thermal_input == pytest.approx(scene.solar_flux * 0.9)
 
 
+@pytest.mark.parametrize('albedo', [0.0, 0.3])
+def test_observable_zero_temperature_facets_emit_no_radiation(
+    axis_facets, albedo
+):
+    lit = axis_facets[2]
+    dark = Facet(lit.vertices[::-1])
+    body = Body([lit, dark], Material(100.0, albedo=albedo), 100.0)
+    scene = Scene(body, 1.0, phase_angle=np.pi, pole=(0.0, 0.0))
+    times = np.array([0.0, 25.0])
+
+    with np.errstate(all='raise'):
+        temperature = scene.surface_temperature(times)
+        intensity = scene.intensity(times, np.array([1e-6, 1e-5]))
+
+    assert_array_equal(scene.q0, [2.0, 0.0])
+    assert np.all(scene.projected_area(times)[1] > 0.0)
+    assert_array_equal(temperature[1], [0.0, 0.0])
+    assert_array_equal(intensity[1], np.zeros((2, 2)))
+    assert np.all(np.isfinite(intensity))
+    assert np.all(temperature[0] > 0.0)
+
+
 @pytest.mark.parametrize(
     ('phase_angle', 'expected'),
     [
