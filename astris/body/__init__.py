@@ -3,10 +3,17 @@
 """Asteroid bodies and reference geometry builders."""
 
 from .core import Body
-from .builder import create_single_facet_body, create_double_facet_body
+from .builder import (
+    create_single_facet_body,
+    create_double_facet_body,
+    create_pyramid_body,
+    create_spherical_body,
+)
 
 __all__ = [
     'Body',
     'create_single_facet_body',
     'create_double_facet_body',
+    'create_pyramid_body',
+    'create_spherical_body',
 ]

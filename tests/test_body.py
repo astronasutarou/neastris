@@ -1,5 +1,6 @@
 """Checks for immutable model geometry and rotation about model +z."""
 
+from collections import Counter
 from dataclasses import FrozenInstanceError, replace
 
 import numpy as np
@@ -7,7 +8,12 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Body, Facet, Material
-from astris.body import create_double_facet_body, create_single_facet_body
+from astris.body import (
+    create_double_facet_body,
+    create_pyramid_body,
+    create_single_facet_body,
+    create_spherical_body,
+)
 
 
 def test_body_preserves_geometry_and_mutable_material():
@@ -142,7 +148,8 @@ def test_factories_create_model_geometry(factory, expected_normals):
 
 
 @pytest.mark.parametrize(
-    'factory', [create_single_facet_body, create_double_facet_body]
+    'factory',
+    [create_single_facet_body, create_double_facet_body, create_pyramid_body],
 )
 def test_factory_default_transform_is_identity(factory):
     default = factory()
@@ -214,7 +221,8 @@ def test_factory_transforms_vertices_and_recomputes_geometry(
 
 
 @pytest.mark.parametrize(
-    'factory', [create_single_facet_body, create_double_facet_body]
+    'factory',
+    [create_single_facet_body, create_double_facet_body, create_pyramid_body],
 )
 @pytest.mark.parametrize(
     'matrix',
@@ -232,8 +240,149 @@ def test_factory_rejects_invalid_transformation_matrix(factory, matrix):
 
 
 @pytest.mark.parametrize(
-    'factory', [create_single_facet_body, create_double_facet_body]
+    'factory',
+    [create_single_facet_body, create_double_facet_body, create_pyramid_body],
 )
 def test_factory_rejects_transform_that_collapses_facet(factory):
     with pytest.raises(ValueError, match='nondegenerate'):
         factory(transformation_matrix=np.zeros((3, 3)))
+
+
+def test_pyramid_factory_creates_centered_regular_tetrahedron():
+    body = create_pyramid_body()
+    vertices = np.unique(
+        np.concatenate([facet.vertices for facet in body.faces]), axis=0
+    )
+    centroids = np.array([facet.vertices.mean(axis=0) for facet in body.faces])
+    indices = np.triu_indices(4, k=1)
+    lengths = np.linalg.norm(
+        vertices[indices[0]] - vertices[indices[1]], axis=1
+    )
+    point_indices = {tuple(vertex): i for i, vertex in enumerate(vertices)}
+    edges = Counter()
+    for facet in body.faces:
+        indices = [point_indices[tuple(vertex)] for vertex in facet.vertices]
+        edges.update(zip(indices, indices[1:] + indices[:1]))
+
+    assert len(body.faces) == 4
+    assert vertices.shape == (4, 3)
+    assert body.rotation_period == 100.0
+    assert body.material.thermal_inertia == 100.0
+    assert_allclose(vertices.mean(axis=0), 0.0, atol=1e-15)
+    assert_allclose(np.linalg.norm(vertices, axis=1), 1.0)
+    assert np.any(np.all(vertices == [0, 0, 1], axis=1))
+    assert_allclose(lengths, np.sqrt(8.0 / 3.0))
+    assert_allclose(body.areas, np.full(4, 2.0 / np.sqrt(3.0)))
+    assert_allclose(np.sum(body.normals(0.0) * centroids, axis=1), 1.0 / 3.0)
+    assert len(edges) == 12
+    assert all(
+        count == 1 and edges[v, u] == 1 for (u, v), count in edges.items()
+    )
+
+
+@pytest.mark.parametrize(
+    'matrix',
+    [
+        np.diag([2.0, 3.0, 4.0]),
+        np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], dtype=float),
+        np.array([[2, 0.5, 0], [0, 3, 0.2], [0, 0, -4]], dtype=float),
+    ],
+    ids=['scale', 'rotation', 'shear-and-reflection'],
+)
+def test_pyramid_factory_preserves_transform_and_outward_normals(matrix):
+    reference = create_pyramid_body()
+    vertices = np.unique(
+        np.concatenate([facet.vertices for facet in reference.faces]), axis=0
+    )
+    matrix = matrix.copy()
+    expected_vertices = np.unique(vertices @ matrix.T, axis=0)
+    expected_volume = abs(np.linalg.det(matrix)) * 8.0 / (9.0 * np.sqrt(3.0))
+    body = create_pyramid_body(250.0, 3600.0, matrix)
+    matrix[:] = 0.0
+    actual_vertices = np.unique(
+        np.concatenate([facet.vertices for facet in body.faces]), axis=0
+    )
+    centroids = np.array([facet.vertices.mean(axis=0) for facet in body.faces])
+    heights = np.sum(body.normals(0.0) * centroids, axis=1)
+
+    assert len(body.faces) == 4
+    assert body.material.thermal_inertia == 250.0
+    assert body.rotation_period == 3600.0
+    assert_allclose(actual_vertices, expected_vertices)
+    assert_allclose(actual_vertices.mean(axis=0), 0.0, atol=1e-15)
+    assert np.all(heights > 0.0)
+    assert body.areas @ heights / 3.0 == pytest.approx(expected_volume)
+
+
+def test_pyramid_factory_rejects_flattened_body():
+    with pytest.raises(ValueError, match='nondegenerate'):
+        create_pyramid_body(transformation_matrix=np.diag([1.0, 1.0, 0.0]))
+
+
+@pytest.mark.parametrize('nside', [2, np.int64(10)])
+def test_spherical_factory_creates_outward_unit_sphere(nside):
+    body = create_spherical_body(nside)
+    vertices = np.unique(
+        np.concatenate([facet.vertices for facet in body.faces]), axis=0
+    )
+    centroids = np.array([facet.vertices.mean(axis=0) for facet in body.faces])
+
+    assert body.rotation_period == 100.0
+    assert body.material.thermal_inertia == 100.0
+    assert vertices.shape == (2 * nside + 1, 3)
+    assert len(body.faces) == 4 * nside - 2
+    assert_allclose(np.linalg.norm(vertices, axis=1), 1.0)
+    assert np.all(np.sum(body.normals(0.0) * centroids, axis=1) > 0.0)
+
+
+@pytest.mark.parametrize(
+    'matrix',
+    [
+        np.diag([2.0, 3.0, 4.0]),
+        np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], dtype=float),
+        np.array([[2, 0.5, 0], [0, 3, 0.2], [0, 0, -4]], dtype=float),
+    ],
+    ids=['scale', 'rotation', 'shear-and-reflection'],
+)
+def test_spherical_factory_preserves_transform_and_outward_normals(
+    matrix,
+):
+    reference = create_spherical_body(10)
+    matrix = matrix.copy()
+    inverse = np.linalg.inv(matrix)
+    volume_scale = abs(np.linalg.det(matrix))
+    body = create_spherical_body(10, 3600.0, matrix)
+    matrix[:] = 0.0
+    vertices = np.unique(
+        np.concatenate([facet.vertices for facet in body.faces]), axis=0
+    )
+    centroids = np.array([facet.vertices.mean(axis=0) for facet in body.faces])
+    heights = np.sum(body.normals(0.0) * centroids, axis=1)
+    reference_centroids = np.array([
+        facet.vertices.mean(axis=0) for facet in reference.faces
+    ])
+    reference_heights = np.sum(
+        reference.normals(0.0) * reference_centroids, axis=1
+    )
+
+    assert body.rotation_period == 3600.0
+    assert_allclose(np.linalg.norm(vertices @ inverse.T, axis=1), 1.0)
+    assert np.all(heights > 0.0)
+    assert body.areas @ heights / 3.0 == pytest.approx(
+        volume_scale * (reference.areas @ reference_heights / 3.0)
+    )
+
+
+@pytest.mark.parametrize('nside', [0, 1])
+def test_spherical_factory_rejects_insufficient_points(nside):
+    with pytest.raises(ValueError, match='nside'):
+        create_spherical_body(nside)
+
+
+@pytest.mark.parametrize(
+    'matrix',
+    [np.eye(2), np.full((3, 3), np.nan), np.diag([1.0, 1.0, 0.0])],
+)
+def test_spherical_factory_rejects_invalid_transform(matrix):
+    with pytest.raises(ValueError):
+        create_spherical_body(10, transformation_matrix=matrix)

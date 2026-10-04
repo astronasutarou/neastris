@@ -8,12 +8,15 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from ..facet import Facet
+from ..geometry import fibonacci_sphere, tessellation
 from ..material import Material
 from .core import Body
 
 __all__ = [
     'create_single_facet_body',
     'create_double_facet_body',
+    'create_pyramid_body',
+    'create_spherical_body',
 ]
 
 
@@ -110,4 +113,106 @@ def create_double_facet_body(
         faces=[body.faces[0], mirrored_facet],
         material=body.material,
         rotation_period=body.rotation_period,
+    )
+
+
+def create_pyramid_body(
+    thermal_inertia: float = 100.0,
+    rotational_period: float = 100.0,
+    transformation_matrix: ArrayLike = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    ),
+) -> Body:
+    """Transform a regular tetrahedron centered at the origin.
+
+    The reference tetrahedron has circumradius 1, with one vertex at
+    [0, 0, 1] and an equilateral base in the plane z = -1/3. Its four
+    facets have outward normals and share one Material; unspecified
+    material properties use Material defaults.
+
+    Arguments:
+        thermal_inertia (float):
+            Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
+        rotational_period (float):
+            Spin period in seconds. Defaults to 100.0.
+        transformation_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v in the initial model
+            frame. Defaults to the identity matrix.
+
+    Returns:
+        Body:
+            A body with four outward-oriented facets forming a closed
+            tetrahedron centered at the origin. With the identity matrix,
+            it is regular, with circumradius 1 and facet areas 2 / sqrt(3).
+    """
+    matrix = np.asarray(transformation_matrix, dtype=np.float64)
+    if matrix.shape != (3, 3):
+        raise ValueError('transformation_matrix must have shape (3, 3)')
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError('transformation_matrix must contain finite values')
+
+    radius = 2.0 * np.sqrt(2.0) / 3.0
+    half_side = np.sqrt(3.0) * radius / 2.0
+    vertices = np.array([
+        (0.0, 0.0, 1.0),
+        (radius, 0.0, -1.0 / 3.0),
+        (-radius / 2.0, half_side, -1.0 / 3.0),
+        (-radius / 2.0, -half_side, -1.0 / 3.0),
+    ])
+    facets = [Facet(points) for points in tessellation(vertices @ matrix.T)]
+    return Body(
+        faces=facets,
+        material=Material(thermal_inertia=thermal_inertia),
+        rotation_period=rotational_period,
+    )
+
+
+def create_spherical_body(
+    nside: int,
+    rotation_period: float = 100.0,
+    transformation_matrix: ArrayLike = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    ),
+) -> Body:
+    """Return a transformed Fibonacci sphere as a closed triangular body.
+
+    The reference vertices lie on the unit sphere centered at the origin.
+    Facet normals point outward. The shared Material has thermal inertia
+    100.0 J/(m²·K·s^0.5); other properties use Material defaults.
+
+    Arguments:
+        nside (int):
+            Number of reference points on each side of the equator.
+            Must be at least 2; the total is 2 * nside + 1 vertices.
+        rotation_period (float):
+            Finite, positive spin period in seconds. Defaults to 100.0.
+        transformation_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v in the initial model
+            frame. Defaults to the identity matrix.
+
+    Returns:
+        Body:
+            A body with a closed, outward-oriented triangular surface.
+            With the identity matrix, all vertices lie on the unit sphere.
+    """
+    matrix = np.asarray(transformation_matrix, dtype=np.float64)
+    if matrix.shape != (3, 3):
+        raise ValueError('transformation_matrix must have shape (3, 3)')
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError('transformation_matrix must contain finite values')
+
+    points = fibonacci_sphere(nside)
+    if nside < 2:
+        raise ValueError('nside must be at least 2')
+    facets = [Facet(vertices) for vertices in tessellation(points @ matrix.T)]
+    return Body(
+        faces=facets,
+        material=Material(thermal_inertia=100.0),
+        rotation_period=rotation_period,
     )
