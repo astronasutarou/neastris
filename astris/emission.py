@@ -25,9 +25,8 @@ class Blackbody:
     Arguments:
         temperature (NDArray):
             Temperatures in kelvin. The array must broadcast with the
-            wavelength array used by radiance. To evaluate independent
-            temperatures and wavelengths, use a trailing singleton axis,
-            for example a temperature shape of (N, T, 1).
+            wavelengths, for example shape (N, T, 1) for N facets and T
+            times. Nonpositive temperatures produce zero radiance.
     """
 
     temperature: NDArray
@@ -35,40 +34,57 @@ class Blackbody:
     def radiance(self, wavelength: NDArray) -> NDArray:
         """Calculate the blackbody radiance for the given wavelength.
 
+        Nonpositive temperatures produce exactly zero radiance.
+
         Arguments:
             wavelength (NDArray):
-                Wavelengths in meters, normally as a one-dimensional
-                array. Scalar input is expanded to a one-element array.
-                A leading singleton axis is added before broadcasting
-                against the temperature array.
+                Positive wavelengths in meters, as a one-dimensional
+                array. Scalar input represents one wavelength.
 
         Returns:
             NDArray:
-                Blackbody spectral radiance in W/(sr·m²·μm). The result
-                has the broadcast shape of temperature and
-                np.atleast_1d(wavelength)[np.newaxis, :]. For temperatures
-                of shape (N, T, 1) and L wavelengths, this is (N, T, L).
+                Blackbody spectral radiance in W/(sr·m²·μm). Temperatures
+                of shape (N, T, 1) and L wavelengths give shape (N, T, L).
+                A scalar temperature gives shape (1, L).
         """
 
-        temperature = self.temperature
-        wavelength = np.atleast_1d(wavelength)[np.newaxis, :]
-
-        exponent = (PLANCK_CONSTANT * SPEED_OF_LIGHT) / (
-            wavelength * BOLTZMANN_CONSTANT * temperature
+        temperature = np.maximum(
+            np.asarray(self.temperature, dtype=np.float64), 0.0
         )
-        return (
-            (2 * PLANCK_CONSTANT * SPEED_OF_LIGHT**2)
-            / (wavelength**5 * (np.exp(exponent) - 1))
-            * 1e-6
-        )  # Convert from per meter to per micrometer
+        wavelength = np.atleast_1d(np.asarray(wavelength, dtype=np.float64))[
+            np.newaxis, :
+        ]
+        temperature, wavelength = np.broadcast_arrays(temperature, wavelength)
+        radiance = np.zeros(temperature.shape, dtype=np.float64)
+        # Include NaNs in the calculation so they propagate to the output.
+        active = temperature != 0.0
+        temperature = temperature[active]
+        wavelength = wavelength[active]
+        with np.errstate(over='ignore', under='ignore'):
+            exponent = (
+                PLANCK_CONSTANT
+                * SPEED_OF_LIGHT
+                / BOLTZMANN_CONSTANT
+                / wavelength
+                / temperature
+            )
+            # 1 / (exp(x) - 1), stable for both small and large x.
+            planck_factor = np.exp(-exponent) / (-np.expm1(-exponent))
+            radiance[active] = (
+                (2 * PLANCK_CONSTANT * SPEED_OF_LIGHT**2)
+                / wavelength**5
+                * planck_factor
+                * 1e-6
+            )  # Convert from per meter to per micrometer
+        return radiance
 
     def __call__(self, wavelength: NDArray) -> NDArray:
         """Evaluate radiance with the same inputs as the radiance method.
 
         Arguments:
             wavelength (NDArray):
-                Wavelengths in meters. Scalar input is expanded to a
-                one-element array; values broadcast with temperature.
+                Positive wavelengths in meters. Scalar input represents
+                one wavelength.
 
         Returns:
             NDArray:
