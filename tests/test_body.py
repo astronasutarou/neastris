@@ -133,3 +133,107 @@ def test_factories_create_model_geometry(factory, expected_normals):
     assert body.rotation_period == 3600.0
     assert_allclose(body.areas, np.ones(len(expected_normals)))
     assert_array_equal(body.normals(0.0), expected_normals)
+    for facet in body.faces:
+        assert_array_equal(facet.vertices[:, 0], np.zeros(3))
+        assert_allclose(facet.vertices.mean(axis=0), np.zeros(3), atol=1e-15)
+        edges = np.roll(facet.vertices, -1, axis=0) - facet.vertices
+        lengths = np.linalg.norm(edges, axis=1)
+        assert_allclose(lengths, np.full(3, lengths[0]))
+
+
+@pytest.mark.parametrize(
+    'factory', [create_single_facet_body, create_double_facet_body]
+)
+def test_factory_default_transform_is_identity(factory):
+    default = factory()
+    explicit = factory(transformation_matrix=np.eye(3).tolist())
+
+    assert_array_equal(default.areas, explicit.areas)
+    assert_array_equal(default.normals(0.0), explicit.normals(0.0))
+    for original, transformed in zip(default.faces, explicit.faces):
+        assert_array_equal(original.vertices, transformed.vertices)
+
+
+@pytest.mark.parametrize(
+    'factory', [create_single_facet_body, create_double_facet_body]
+)
+@pytest.mark.parametrize(
+    ('matrix', 'vertices', 'normal', 'area'),
+    [
+        (
+            [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
+            [
+                [0, 0, 1],
+                [np.sqrt(3) / 2, 0, -0.5],
+                [-np.sqrt(3) / 2, 0, -0.5],
+            ],
+            [0, 1, 0],
+            1.0,
+        ),
+        (
+            [[1, 1, 0], [0, 2, 0], [0, 0, 3]],
+            [
+                [1, 2, 0],
+                [-0.5, -1, 3 * np.sqrt(3) / 2],
+                [-0.5, -1, -3 * np.sqrt(3) / 2],
+            ],
+            np.array([2, -1, 0]) / np.sqrt(5),
+            3 * np.sqrt(5),
+        ),
+        (
+            [[1, 0, 0], [0, -1, 0], [0, 0, 1]],
+            [
+                [0, -1, 0],
+                [0, 0.5, np.sqrt(3) / 2],
+                [0, 0.5, -np.sqrt(3) / 2],
+            ],
+            [-1, 0, 0],
+            1.0,
+        ),
+    ],
+    ids=['rotation', 'scale-and-shear', 'reflection'],
+)
+def test_factory_transforms_vertices_and_recomputes_geometry(
+    factory, matrix, vertices, normal, area
+):
+    # Expected coordinates above are expressed in units of circumradius.
+    vertices = np.array(vertices) * (2.0 / 3.0**0.75)
+    matrix = np.array(matrix, dtype=float)
+    body = factory(250.0, 3600.0, matrix)
+    # Geometry must remain independent of the input matrix.
+    matrix[:] = 0.0
+
+    assert body.material.thermal_inertia == 250.0
+    assert body.rotation_period == 3600.0
+    assert_allclose(body.areas, np.full(len(body.faces), area))
+    assert_allclose(body.faces[0].vertices, vertices)
+    assert_allclose(body.normals(0.0)[0], normal)
+    if len(body.faces) == 2:
+        assert_allclose(body.faces[1].vertices, np.array(vertices)[::-1])
+        assert_allclose(body.normals(0.0)[1], -np.array(normal))
+
+
+@pytest.mark.parametrize(
+    'factory', [create_single_facet_body, create_double_facet_body]
+)
+@pytest.mark.parametrize(
+    'matrix',
+    [
+        np.eye(2),
+        np.ones((3, 4)),
+        np.ones(3),
+        np.full((3, 3), np.nan),
+        np.full((3, 3), np.inf),
+    ],
+)
+def test_factory_rejects_invalid_transformation_matrix(factory, matrix):
+    with pytest.raises(ValueError, match='transformation_matrix'):
+        factory(transformation_matrix=matrix)
+
+
+@pytest.mark.parametrize(
+    'factory', [create_single_facet_body, create_double_facet_body]
+)
+def test_factory_rejects_transform_that_collapses_facet(factory):
+    with pytest.raises(ValueError, match='nondegenerate'):
+        factory(transformation_matrix=np.zeros((3, 3)))
