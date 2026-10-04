@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-from .body import Body
-from .face import Face
 from .material import Material
+from .facet import Facet
+from .body import Body
+from .scene import Scene
 
-__version__ = '0.0.0'
+__version__ = '0.0.1'
 
-__all__ = ['Body', 'Face', 'Material']
+__all__ = ['Body', 'Facet', 'Material', 'Scene']

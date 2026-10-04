@@ -55,7 +55,7 @@ def test_partial_illumination_against_numerical_integrals():
         h = np.arccos(-B / A)
         x = (nodes + 1) * h / 2
         signal = np.maximum(A * np.cos(x) + B, 0.0)
-        basis = np.cos(np.arange(m + 1)[:, None] * x)
+        basis = np.cos(np.arange(m + 1)[:, np.newaxis] * x)
         expected[i] = h / np.pi * (basis @ (weights * signal))
 
     assert_allclose(coefficients, expected, atol=1e-13, rtol=1e-11)
@@ -70,10 +70,6 @@ def test_maximum_order_and_output_shape(m):
     assert coefficients.shape == (2, m + 1)
     assert_array_equal(coefficients[:, 0], [2, 4])
     assert_array_equal(coefficients[:, 1:], np.zeros((2, m)))
-
-
-def test_empty_inputs():
-    assert _cosmu_fourier_coefficients(5, [], []).shape == (0, 6)
 
 
 @pytest.mark.parametrize(

@@ -9,49 +9,73 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Material:
-    """Physical constants for the material class
+    """Physical properties shared by a body's surface facets.
 
-    Attributes:
+    Arguments:
         thermal_inertia (float):
-            Thermal inertia of the material.
-
+            Thermal inertia of the material in units of J/(m²·K·s^0.5).
         specific_heat_capacity (float):
             Specific heat capacity of the material in units of J/(kg·K).
             Defaults to 2000.0 J/(kg·K).
-
         density (float):
             Density of the material in units of kg/m³.
             Defaults to 700.0 kg/m³.
+        albedo (float):
+            Albedo of the material, representing its reflectivity.
+            Defaults to 0.3.
+        emissivity (float):
+            Emissivity of the thermal radiation.
+            Defaults to 0.7.
     """
 
     thermal_inertia: float
     specific_heat_capacity: float = 2000.0
     density: float = 700.0
+    albedo: float = 0.3
+    emissivity: float = 0.7
+
+    def __post_init__(self):
+        if not (0.0 <= self.albedo <= 1.0):
+            raise ValueError('Albedo must be between 0 and 1.')
+        if not (0.0 <= self.emissivity <= 1.0):
+            raise ValueError('Emissivity must be between 0 and 1.')
 
     @property
     def thermal_conductivity(self) -> float:
+        """Return the thermal conductivity in W/(m·K)."""
+
         return self.thermal_inertia**2 / (
             self.specific_heat_capacity * self.density
         )
 
     @property
     def thermal_diffusivity(self) -> float:
+        """Return the thermal diffusivity in m²/s."""
+
         return self.thermal_conductivity / (
             self.specific_heat_capacity * self.density
         )
 
     @property
     def Γ(self) -> float:
+        """Alias for thermal_inertia, in J/(m²·K·s^0.5)."""
+
         return self.thermal_inertia
 
     @property
     def κ(self) -> float:
+        """Alias for thermal_conductivity, in W/(m·K)."""
+
         return self.thermal_conductivity
 
     @property
     def cp(self) -> float:
+        """Alias for specific_heat_capacity, in J/(kg·K)."""
+
         return self.specific_heat_capacity
 
     @property
     def ρ(self) -> float:
+        """Alias for density, in kg/m³."""
+
         return self.density

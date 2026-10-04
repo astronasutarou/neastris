@@ -1,4 +1,4 @@
-"""Geometry of a triangular surface face."""
+"""Geometry of a triangular surface facet."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from numpy.typing import ArrayLike, NDArray
 
 
 @dataclass(frozen=True, eq=False)
-class Face:
-    """A triangle defined by three initial Cartesian vertex coordinates.
+class Facet:
+    """A triangular facet defined by three initial Cartesian vertices.
 
     ``vertices`` is an array-like object of shape ``(3, 3)``. The normal
     follows the right-hand rule for the given vertex order: viewed from
@@ -22,13 +22,20 @@ class Face:
     the same initial frame as the body's pole. Area and unit normal are
     stored directly as ``area`` and ``normal``. Area has the square of
     the units used for the vertex coordinates.
+
+    Arguments:
+        vertices (ArrayLike):
+            Three initial Cartesian vertex coordinates with shape (3, 3).
+            Values must be finite and define a nondegenerate triangle.
     """
 
     vertices: ArrayLike
     area: float = field(init=False)
-    normal: NDArray[np.float64] = field(init=False)
+    normal: NDArray = field(init=False)
 
     def __post_init__(self) -> None:
+        """Validate vertices and store the triangle's area and unit normal."""
+
         vertices = np.array(self.vertices, dtype=np.float64, copy=True)
         if vertices.shape != (3, 3):
             raise ValueError('vertices must have shape (3, 3)')
