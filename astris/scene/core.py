@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Solar heating and subsurface thermal-profile helpers."""
+"""Asteroid placement, illumination, and thermal response."""
 
 from __future__ import annotations
 
@@ -9,198 +9,20 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
-from .body import Body
-from .emission import Blackbody
+from ..body import Body
+from ..emission import Blackbody
+from .fourier import _cosmu_fourier_coefficients
+from .thermal import (
+    SIGMA_SB,
+    _normalized_thermal_profile,
+    _thermal_amplitude,
+    _thermal_delay,
+)
 
-__all__ = [
-    'Scene',
-]
+__all__ = ['Scene']
 
 
 SOLAR_CONSTANT = 1361.1664  # Solar constant in W/m²
-SIGMA_SB = 5.670374419e-8  # Stefan-Boltzmann constant in W/m²K⁴
-
-
-def _cosmu_fourier_coefficients(
-    m: int,
-    A_x: NDArray,
-    dn_x: NDArray,
-) -> NDArray:
-    """Return cosine coefficients of ``max(A_x * cos(x) + dn_x, 0)``.
-
-    The coefficients use the convention
-    ``f(x) = a_0 / 2 + sum(a_k * cos(k * x), k >= 1)``.
-    All sine coefficients vanish because f is even.
-
-    Arguments:
-        m (int):
-            Maximum harmonic order. Must be nonnegative; zero returns
-            only the zeroth coefficient.
-        A_x (NDArray):
-            Dimensionless cosine amplitudes with shape (N,).
-            All values must be finite and nonnegative.
-        dn_x (NDArray):
-            Dimensionless cosine offsets with shape (N,).
-            All values must be finite; the shape must match A_x.
-
-    Returns:
-        NDArray:
-            Coefficients with shape (N, m + 1), preserving input order.
-            Columns contain a_0 through a_m, including odd harmonics.
-            The constant term in the expansion is a_0 / 2.
-    """
-    if not isinstance(m, (int, np.integer)) or isinstance(m, (bool, np.bool_)):
-        raise TypeError('m must be an integer')
-    if m < 0:
-        raise ValueError('m must be nonnegative')
-    m = int(m)
-
-    amplitude = np.asarray(A_x, dtype=np.float64)
-    offset = np.asarray(dn_x, dtype=np.float64)
-    if amplitude.ndim != 1 or offset.shape != amplitude.shape:
-        raise ValueError('A_x and dn_x must have the same shape (N,)')
-    if not np.all(np.isfinite(amplitude)) or np.any(amplitude < 0):
-        raise ValueError('A_x must contain finite, nonnegative amplitudes')
-    if not np.all(np.isfinite(offset)):
-        raise ValueError('dn_x must contain only finite values')
-
-    coefficients = np.zeros((amplitude.size, m + 1), dtype=np.float64)
-    always_positive = offset >= amplitude
-    coefficients[always_positive, 0] = 2.0 * offset[always_positive]
-    if m >= 1:
-        coefficients[always_positive, 1] = amplitude[always_positive]
-
-    partial = np.abs(offset) < amplitude
-    if not np.any(partial):
-        return coefficients
-
-    amplitude = amplitude[partial, np.newaxis]
-    offset = offset[partial, np.newaxis]
-    h = np.arccos(-offset / amplitude)
-    order = np.arange(m + 1, dtype=np.float64)[np.newaxis, :]
-    angle = h / np.pi
-    # sinc integrates the cosine products without singular orders 0 and 1.
-    coefficients[partial] = (
-        2.0
-        * angle
-        * (
-            offset * np.sinc(order * angle)
-            + amplitude
-            / 2.0
-            * (np.sinc((order - 1.0) * angle) + np.sinc((order + 1.0) * angle))
-        )
-    )
-    return coefficients
-
-
-def _normalized_thermal_profile(z, ds, L):
-    """Return the dimensionless depth factor of the thermal profile.
-
-    All arguments use the same length unit. The profile equals one at
-    the surface z = 0.
-
-    Arguments:
-        z (float or NDArray):
-            Depth below the surface.
-        ds (float or NDArray):
-            Thermal skin depth.
-        L (float or NDArray):
-            Thickness of the substrate.
-
-    Returns:
-        float or NDArray:
-            Dimensionless profile values with the broadcast shape of
-            z, ds, and L.
-    """
-
-    # Bound hyperbolic-function arguments to avoid overflow.
-    u = np.clip(L / ds, a_min=-1e2, a_max=1e2)
-    v = np.clip((L - z) / ds, a_min=-1e2, a_max=1e2)
-    D = np.cosh(2 * u) + np.cos(2 * u)
-    C = 2 * np.cosh(u) * np.cos(u) * np.cosh(v) * np.cos(v)
-    S = 2 * np.sinh(u) * np.sin(u) * np.sinh(v) * np.sin(v)
-    return (C + S) / D
-
-
-def _thermal_parameter(Γ: float, ε: float, T0: NDArray, ω: float):
-    """Return the dimensionless thermal parameter Θ.
-
-    For positive T0, Θ = Γ * sqrt(ω / 2) / (4 * ε * SIGMA_SB * T0**3).
-
-    Arguments:
-        Γ (float):
-            Thermal inertia in J/(m²·K·s^0.5).
-        ε (float):
-            Dimensionless thermal emissivity.
-        T0 (NDArray):
-            Baseline temperatures in kelvin.
-        ω (float):
-            Heating harmonic's angular frequency in radians per second.
-
-    Returns:
-        NDArray:
-            Dimensionless thermal parameters with the shape of T0.
-            Zero for nonpositive T0; scalar T0 gives a scalar result.
-    """
-    # Use a safe denominator for inactive, nonpositive T0 entries.
-    hr = np.where(T0 > 0, 4 * ε * SIGMA_SB * T0**3, 1.0)
-
-    return np.where(
-        T0 > 0,
-        Γ * np.sqrt(ω / 2) / hr,
-        0.0,
-    )
-
-
-def _thermal_amplitude(Γ: float, ε: float, T0: NDArray, ω: float):
-    """Return the temperature-response amplitude per unit heating flux.
-
-    Arguments:
-        Γ (float):
-            Thermal inertia in J/(m²·K·s^0.5).
-        ε (float):
-            Dimensionless thermal emissivity.
-        T0 (NDArray):
-            Baseline temperatures in kelvin.
-        ω (float):
-            Heating harmonic's angular frequency in radians per second.
-
-    Returns:
-        NDArray:
-            Response amplitudes in K·m²/W, with the shape of T0.
-            Zero for nonpositive T0; scalar T0 gives a scalar result.
-    """
-    hr = np.where(T0 > 0, 4 * ε * SIGMA_SB * T0**3, 1.0)
-    Θ = _thermal_parameter(Γ, ε, T0, ω)
-    return np.where(
-        T0 > 0,
-        1.0 / hr / np.sqrt(1 + 2 * Θ + 2 * Θ**2),
-        0.0,
-    )
-
-
-def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float):
-    """Return the thermal phase delay arctan2(Θ, Θ + 1).
-
-    Θ is the dimensionless thermal parameter.
-
-    Arguments:
-        Γ (float):
-            Thermal inertia in J/(m²·K·s^0.5).
-        ε (float):
-            Dimensionless thermal emissivity.
-        T0 (NDArray):
-            Baseline temperatures in kelvin.
-        ω (float):
-            Heating harmonic's angular frequency in radians per second.
-
-    Returns:
-        NDArray:
-            Phase delays in radians, with the shape of T0.
-            Zero for nonpositive T0; scalar T0 gives a scalar result.
-    """
-    Θ = _thermal_parameter(Γ, ε, T0, ω)
-    return np.arctan2(Θ, Θ + 1)
 
 
 @dataclass
@@ -545,7 +367,7 @@ class Scene:
             * self.body.material.albedo
         )
 
-    def thermal_profile(self, t: NDArray, z: NDArray) -> NDArray:
+    def temperature_profile(self, t: NDArray, z: NDArray) -> NDArray:
         """Evaluate the temperature series at sampling times and depths.
 
         The baseline is equilibrium_temperature. Harmonic n has response
@@ -604,7 +426,7 @@ class Scene:
     def surface_temperature(self, t: NDArray) -> NDArray:
         """Return the surface temperature for each facet at the given times.
 
-        This evaluates thermal_profile(t, z=0).
+        This evaluates temperature_profile(t, z=0).
 
         Arguments:
             t (NDArray):
@@ -618,7 +440,7 @@ class Scene:
                 singleton facet and time axes.
         """
         z = np.zeros(1)
-        return self.thermal_profile(t, z)[:, :, 0]
+        return self.temperature_profile(t, z)[:, :, 0]
 
     def intensity(self, t: NDArray, wavelength: NDArray) -> NDArray:
         """Return each facet's blackbody spectral radiant intensity.

@@ -66,7 +66,7 @@ def test_projected_area_keeps_facet_and_time_axes(facet_count, time_count):
 @pytest.mark.parametrize(
     ('time_count', 'depth_count'), [(4, 2), (3, 1), (3, 3)]
 )
-def test_thermal_profile_zeroth_order_preserves_facet_temperatures(
+def test_temperature_profile_zeroth_order_preserves_facet_temperatures(
     thermal_scenes, time_count, depth_count
 ):
     scene, _ = thermal_scenes
@@ -77,7 +77,7 @@ def test_thermal_profile_zeroth_order_preserves_facet_temperatures(
 
     # Different baselines expose facet values accidentally used as times.
     assert np.ptp(baseline) > 1.0
-    actual = scene.thermal_profile(times, depths)
+    actual = scene.temperature_profile(times, depths)
 
     assert actual.shape == (3, time_count, depth_count)
     for index, temperature in enumerate(baseline):
@@ -88,38 +88,40 @@ def test_thermal_profile_zeroth_order_preserves_facet_temperatures(
     ('time_count', 'depth_count'),
     [(5, 4), (3, 1), (2, 2), (1, 3), (0, 2), (3, 0)],
 )
-def test_thermal_profile_matches_individual_facets(
+def test_temperature_profile_matches_individual_facets(
     thermal_scenes, time_count, depth_count
 ):
     scene, individual_scenes = thermal_scenes
     times = np.linspace(-20, 110, time_count)
     depths = np.linspace(0, 0.0005, depth_count)
     expected = np.concatenate([
-        individual.thermal_profile(times, depths)
+        individual.temperature_profile(times, depths)
         for individual in individual_scenes
     ])
 
-    actual = scene.thermal_profile(times, depths)
+    actual = scene.temperature_profile(times, depths)
 
     assert actual.shape == (3, time_count, depth_count)
     assert_allclose(actual, expected, rtol=1e-12, atol=1e-10)
 
 
-def test_thermal_profile_scalar_samples_keep_axes(thermal_scenes):
+def test_temperature_profile_scalar_samples_keep_axes(thermal_scenes):
     scene, individual_scenes = thermal_scenes
     expected = np.concatenate([
-        individual.thermal_profile(12.0, 0.0003)
+        individual.temperature_profile(12.0, 0.0003)
         for individual in individual_scenes
     ])
 
-    actual = scene.thermal_profile(12.0, 0.0003)
+    actual = scene.temperature_profile(12.0, 0.0003)
 
     assert actual.shape == (3, 1, 1)
     assert_allclose(actual, expected, rtol=1e-12, atol=1e-10)
 
 
 @pytest.mark.parametrize('rotation_angle', [np.pi / 2, 0.7, -0.9])
-def test_thermal_profile_geometric_rotation_matches_time_shift(rotation_angle):
+def test_temperature_profile_geometric_rotation_matches_time_shift(
+    rotation_angle,
+):
     # Rotating a facet about +z advances its heating by angle / omega.
     facet = Facet([(0, 0, 0), (0, 2, 0), (0, 0, 1)])
     c, s = np.cos(rotation_angle), np.sin(rotation_angle)
@@ -146,8 +148,8 @@ def test_thermal_profile_geometric_rotation_matches_time_shift(rotation_angle):
     shifted_times = times + rotation_angle / original.body.angular_frequency
 
     assert_allclose(
-        rotated.thermal_profile(times, depths),
-        original.thermal_profile(shifted_times, depths),
+        rotated.temperature_profile(times, depths),
+        original.temperature_profile(shifted_times, depths),
         rtol=1e-12,
         atol=1e-10,
     )
