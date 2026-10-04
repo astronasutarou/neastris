@@ -12,6 +12,12 @@ from numpy.typing import NDArray
 from .facet import Facet
 from .material import Material
 
+__all__ = [
+    'Body',
+    'create_single_facet_body',
+    'create_double_facet_body',
+]
+
 
 def _cosmu_fourier_coefficients(
     m: int,
@@ -414,7 +420,7 @@ class Body:
         )
 
 
-def create_single_face_body(
+def create_single_facet_body(
     thermal_inertia: float = 100.0,
     rotational_period: float = 100.0,
     pole: tuple[float, float] = (0.0, np.pi / 2.0),
@@ -445,7 +451,7 @@ def create_single_face_body(
     )
 
 
-def create_double_face_body(
+def create_double_facet_body(
     thermal_inertia: float = 100.0,
     rotational_period: float = 100.0,
     pole: tuple[float, float] = (0.0, np.pi / 2.0),
@@ -471,7 +477,7 @@ def create_double_face_body(
             A body with two coincident facets of area 1 each, with
             unit normals [1, 0, 0] and [-1, 0, 0], in that order.
     """
-    body = create_single_face_body(thermal_inertia, rotational_period, pole)
+    body = create_single_facet_body(thermal_inertia, rotational_period, pole)
     reflected_vertices = body.faces[0].vertices * np.array([-1.0, 1.0, 1.0])
     mirrored_facet = Facet(reflected_vertices[::-1])
     return Body(
