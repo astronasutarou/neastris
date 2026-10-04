@@ -23,6 +23,7 @@ classifiers = [
 dynamic = ['version']
 dependencies = [
   'jax>=0.10',
+  'equinox>=0.13',
   'numpy>=2.4',
   'astropy>=8.0',
 ]

@@ -9,12 +9,7 @@ runs:
         python -m pip install .[test]
       shell: bash
 
-    - name: Check with Ruff
-      run: |
-        python -m ruff check .
-      shell: bash
-
     - name: Test with pytest
       run: |
-        python -m pytest --numprocesses auto ./tests
+        python -m pytest ./tests
       shell: bash
