@@ -52,7 +52,13 @@ def test_pole_direction(axis_faces, pole, expected):
 
 @pytest.mark.parametrize(
     ('phase_angle', 'expected'),
-    [(0, [1, 0, 0]), (np.pi / 2, [0, 1, 0]), (np.pi, [-1, 0, 0])],
+    [
+        (-np.pi, [-1, 0, 0]),
+        (-np.pi / 2, [0, -1, 0]),
+        (0, [1, 0, 0]),
+        (np.pi / 2, [0, 1, 0]),
+        (np.pi, [-1, 0, 0]),
+    ],
 )
 def test_observer_direction(phase_angle, expected):
     assert_allclose(Body.observer_direction(phase_angle), expected, atol=1e-15)
@@ -92,7 +98,9 @@ def test_invalid_pole_is_rejected(axis_faces, pole):
         Body(axis_faces[:1], Material(200.0), pole, rotation_period=3600.0)
 
 
-@pytest.mark.parametrize('phase_angle', [-0.1, np.pi + 0.1, np.nan, np.inf])
+@pytest.mark.parametrize(
+    'phase_angle', [-np.pi - 0.1, np.pi + 0.1, np.nan, np.inf]
+)
 def test_invalid_phase_angle_is_rejected(phase_angle):
     with pytest.raises(ValueError):
         Body.observer_direction(phase_angle)

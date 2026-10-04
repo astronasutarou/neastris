@@ -99,8 +99,9 @@ class Body:
     Cartesian frame. Longitude is measured from +x toward +y; latitude
     is measured from the xy plane toward +z, the solar-system north pole.
     Vertex coordinates are already in this frame; constructing a body
-    does not rotate them. Initial facet normals are copied into ``_normals``
-    at construction, in facet order, with shape ``(len(faces), 3)``.
+    does not rotate them. Initial facet normals and areas are copied into
+    ``_normals`` and ``_areas`` at construction, in facet order, with
+    shapes ``(len(faces), 3)`` and ``(len(faces),)`` respectively.
 
     ``rotation_period`` is the finite, positive spin period in seconds.
     ``rotation_frequency`` and ``angular_frequency`` give the corresponding
@@ -134,7 +135,7 @@ class Body:
     expansion_terms: int = int(16)
 
     def __post_init__(self) -> None:
-        """Validate body inputs and copy the initial facet normals."""
+        """Validate body inputs and copy initial facet normals and areas."""
 
         faces = list(self.faces)
         if not faces:
@@ -168,6 +169,13 @@ class Body:
 
     @property
     def areas(self) -> NDArray:
+        """Return the cached areas of the initial facets.
+
+        Returns:
+            NDArray:
+                Areas with shape (N,) in initial facet order. Units are
+                the square of the units used for the vertex coordinates.
+        """
         return self._areas
 
     @property
@@ -203,6 +211,10 @@ class Body:
         """The direction toward the Sun, common to every facet.
 
         Incoming photons travel in the opposite direction, along -x.
+
+        Returns:
+            NDArray:
+                Unit direction [1, 0, 0] toward the Sun, with shape (3,).
         """
 
         return np.array([1.0, 0.0, 0.0])
@@ -253,6 +265,10 @@ class Body:
     def solar_cosmu(self, t: NDArray) -> NDArray:
         """Evaluate the truncated solar cosine Fourier series.
 
+        The series approximates the positive part of each rotated
+        normal's x component. Truncation can produce small negative
+        values near the boundaries of the illuminated interval.
+
         Arguments:
             t (NDArray):
                 Sampling times in seconds, as a one-dimensional array.
@@ -261,7 +277,7 @@ class Body:
             NDArray:
                 Fourier-series values with shape (N, T) for N initial
                 facets and T sampling times, preserving facet order and
-                both axes, including when N or T is one.
+                both axes, including when N or T is one or T is zero.
         """
 
         t = np.asarray(t, dtype=np.float64)
@@ -318,8 +334,8 @@ class Body:
     ) -> tuple[NDArray, NDArray]:
         """Return Fourier coefficients and phases for each facet.
 
-        Harmonic k uses the phase k * phase. The constant contribution
-        to the series is coeff[:, 0] / 2.
+        In the solar-incidence series, harmonic k uses k * phase.
+        The constant contribution to the series is coeff[:, 0] / 2.
 
         Returns:
             tuple[NDArray, NDArray]:
@@ -343,15 +359,15 @@ class Body:
 
         Arguments:
             phase_angle (float):
-                Finite phase angle in radians, in the interval [0, pi].
+                Finite phase angle in radians, in the interval [-pi, pi].
 
         Returns:
             NDArray:
                 Unit direction toward the observer with shape (3,).
         """
         phase_angle = float(phase_angle)
-        if not np.isfinite(phase_angle) or not 0 <= phase_angle <= np.pi:
-            raise ValueError('phase_angle must lie in [0, pi] radians')
+        if not np.isfinite(phase_angle) or not -np.pi <= phase_angle <= np.pi:
+            raise ValueError('phase_angle must lie in [-pi, pi] radians')
         return np.array([np.cos(phase_angle), np.sin(phase_angle), 0.0])
 
     def observer_cosmu(self, t: NDArray, phase_angle: float) -> NDArray:
@@ -366,7 +382,7 @@ class Body:
                 array measured from the initial geometry. Negative times
                 rotate in the opposite direction.
             phase_angle (float):
-                Finite phase angle in radians, in the interval [0, pi].
+                Finite phase angle in radians, in the interval [-pi, pi].
                 The observer lies in the xy plane, measured from +x
                 toward +y.
 
@@ -426,4 +442,41 @@ def create_single_face_body(
         material=Material(thermal_inertia=thermal_inertia),
         pole=pole,
         rotation_period=rotational_period,
+    )
+
+
+def create_double_face_body(
+    thermal_inertia: float = 100.0,
+    rotational_period: float = 100.0,
+    pole: tuple[float, float] = (0.0, np.pi / 2.0),
+) -> Body:
+    """Create a single-facet body and add its reflection in the yz plane.
+
+    The initial facet lies in the yz plane, so reflection leaves its
+    vertex positions unchanged. Reversing the mirrored vertex order
+    makes its normal point along -x. Both facets share one material,
+    whose other properties use the Material defaults.
+
+    Arguments:
+        thermal_inertia (float):
+            Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
+        rotational_period (float):
+            Spin period in seconds. Defaults to 100.0.
+        pole (tuple[float, float]):
+            Longitude and latitude of the spin axis in radians.
+            Defaults to (0.0, np.pi / 2.0).
+
+    Returns:
+        Body:
+            A body with two coincident facets of area 1 each, with
+            unit normals [1, 0, 0] and [-1, 0, 0], in that order.
+    """
+    body = create_single_face_body(thermal_inertia, rotational_period, pole)
+    reflected_vertices = body.faces[0].vertices * np.array([-1.0, 1.0, 1.0])
+    mirrored_facet = Facet(reflected_vertices[::-1])
+    return Body(
+        faces=[body.faces[0], mirrored_facet],
+        material=body.material,
+        pole=body.pole,
+        rotation_period=body.rotation_period,
     )

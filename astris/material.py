@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
+@dataclass
 class Material:
     """Physical properties shared by a body's surface facets.
 
@@ -21,10 +21,11 @@ class Material:
             Density of the material in units of kg/m³.
             Defaults to 700.0 kg/m³.
         albedo (float):
-            Albedo of the material, representing its reflectivity.
+            Dimensionless reflectivity in [0, 1], checked at construction.
             Defaults to 0.3.
         emissivity (float):
-            Emissivity of the thermal radiation.
+            Dimensionless thermal emissivity in [0, 1], checked at
+            construction.
             Defaults to 0.7.
     """
 
@@ -35,6 +36,7 @@ class Material:
     emissivity: float = 0.7
 
     def __post_init__(self):
+        """Check that albedo and emissivity lie in [0, 1]."""
         if not (0.0 <= self.albedo <= 1.0):
             raise ValueError('Albedo must be between 0 and 1.')
         if not (0.0 <= self.emissivity <= 1.0):

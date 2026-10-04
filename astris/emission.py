@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""File description"""
+"""Planck spectral radiance per micrometer of wavelength."""
 
 from __future__ import annotations
 
@@ -17,7 +17,15 @@ BOLTZMANN_CONSTANT = 1.380649e-23  # in J/K
 
 @dataclass
 class Blackbody:
-    """Blackbody radiation."""
+    """Planck radiation evaluated for a temperature array.
+
+    Arguments:
+        temperature (NDArray):
+            Temperatures in kelvin. The array must broadcast with the
+            wavelength array used by radiance. To evaluate independent
+            temperatures and wavelengths, use a trailing singleton axis,
+            for example a temperature shape of (N, T, 1).
+    """
 
     temperature: NDArray
 
@@ -26,11 +34,17 @@ class Blackbody:
 
         Arguments:
             wavelength (NDArray):
-                Wavelength of evaluation in meters.
+                Wavelengths in meters, normally as a one-dimensional
+                array. Scalar input is expanded to a one-element array.
+                A leading singleton axis is added before broadcasting
+                against the temperature array.
 
         Returns:
             NDArray:
-                Blackbody radiance at the given wavelength in W/sr/m²/μm.
+                Blackbody spectral radiance in W/(sr·m²·μm). The result
+                has the broadcast shape of temperature and
+                np.atleast_1d(wavelength)[np.newaxis, :]. For temperatures
+                of shape (N, T, 1) and L wavelengths, this is (N, T, L).
         """
 
         temperature = self.temperature
@@ -46,4 +60,16 @@ class Blackbody:
         )  # Convert from per meter to per micrometer
 
     def __call__(self, wavelength: NDArray) -> NDArray:
+        """Evaluate radiance with the same inputs as the radiance method.
+
+        Arguments:
+            wavelength (NDArray):
+                Wavelengths in meters. Scalar input is expanded to a
+                one-element array; values broadcast with temperature.
+
+        Returns:
+            NDArray:
+                Blackbody spectral radiance in W/(sr·m²·μm), with the
+                same broadcast shape as radiance(wavelength).
+        """
         return self.radiance(wavelength)
