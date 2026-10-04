@@ -9,6 +9,9 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+__all__ = [
+    'Blackbody',
+]
 
 PLANCK_CONSTANT = 6.62607015e-34  # in J·s
 SPEED_OF_LIGHT = 2.99792458e8  # in m/s

@@ -12,6 +12,10 @@ from numpy.typing import NDArray
 from .body import Body
 from .emission import Blackbody
 
+__all__ = [
+    'Scene',
+]
+
 
 SOLAR_CONSTANT = 1361.1664  # Solar constant in W/m²
 SIGMA_SB = 5.670374419e-8  # Stefan-Boltzmann constant in W/m²K⁴
