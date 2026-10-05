@@ -13,9 +13,12 @@ __all__ = [
     'Blackbody',
 ]
 
-_PLANCK_CONSTANT = 6.62607015e-34  # in J·s
-_SPEED_OF_LIGHT = 2.99792458e8  # in m/s
-_BOLTZMANN_CONSTANT = 1.380649e-23  # in J/K
+_PLANCK_CONSTANT = np.array(6.62607015e-34)  # in J·s
+_PLANCK_CONSTANT.setflags(write=False)
+_SPEED_OF_LIGHT = np.array(2.99792458e8)  # in m/s
+_SPEED_OF_LIGHT.setflags(write=False)
+_BOLTZMANN_CONSTANT = np.array(1.380649e-23)  # in J/K
+_BOLTZMANN_CONSTANT.setflags(write=False)
 
 
 @dataclass

@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Asteroid placement, illumination, and thermal response."""
+"""Shared asteroid placement, observation, and thermal response."""
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 from matplotlib.pyplot import get_cmap
@@ -14,23 +15,23 @@ from numpy.typing import NDArray
 
 from ..body import Body
 from ..emission import Blackbody
-from .fourier import _cosmu_fourier_coefficients
 from .thermal import (
-    SIGMA_SB,
+    _SIGMA_SB,
     _normalized_thermal_profile,
     _thermal_amplitude,
     _thermal_delay,
 )
 
-__all__ = ['Scene']
+__all__ = ['BaseScene']
 
 
-SOLAR_CONSTANT = 1361.1664  # Solar constant in W/m²
+_SOLAR_CONSTANT = np.array(1361.1664)  # Solar constant in W/m²
+_SOLAR_CONSTANT.setflags(write=False)
 
 
-@dataclass
-class Scene:
-    """Place a spinning model in the solar-system frame and compute heating.
+@dataclass(frozen=True, eq=False)
+class BaseScene(ABC):
+    """Abstract scene for a spinning model in the solar-system frame.
 
     The external Sun direction is +x and the solar-system north pole is
     +z. The observer lies in the external xy plane. All angles are radians.
@@ -40,6 +41,10 @@ class Scene:
     first, so the full transform is Q @ Rz(body.angular_frequency * t).
     At the north pole, longitude still sets the initial orientation of
     model +x and +y.
+
+    Scene attributes are immutable; body.material properties remain
+    mutable. Subclasses provide heating harmonics and facet-averaged
+    observer visibility. Incidence cosines are signed geometric values.
 
     Arguments:
         body (Body):
@@ -59,9 +64,6 @@ class Scene:
         expansion_order (int):
             Nonnegative maximum Fourier harmonic order. Keyword-only;
             defaults to 16.
-        assume_convex (bool):
-            Whether to assume convex body geometry. Keyword-only;
-            defaults to True. Currently has no effect on calculations.
     """
 
     body: Body
@@ -70,7 +72,7 @@ class Scene:
     subsurface_depth: float = 1.0
     pole: tuple[float, float] = field(default=(0.0, np.pi / 2.0), kw_only=True)
     expansion_order: int = field(default=16, kw_only=True)
-    assume_convex: bool = field(default=True, kw_only=True)
+    _rotation_matrix: NDArray = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Validate the body, external pole, and Fourier expansion order."""
@@ -83,32 +85,25 @@ class Scene:
             )
         if not -np.pi / 2 <= pole[1] <= np.pi / 2:
             raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
-        self.pole = (float(pole[0]), float(pole[1]))
+        object.__setattr__(self, 'pole', (float(pole[0]), float(pole[1])))
         if not isinstance(
             self.expansion_order, (int, np.integer)
         ) or isinstance(self.expansion_order, (bool, np.bool_)):
             raise TypeError('expansion_order must be an integer')
         if self.expansion_order < 0:
             raise ValueError('expansion_order must be nonnegative')
-        self.expansion_order = int(self.expansion_order)
+        object.__setattr__(self, 'expansion_order', int(self.expansion_order))
 
-    @property
-    def _rotation_matrix(self) -> NDArray:
-        """Return the model-to-external transform Rz(lon) @ Ry(pi/2 - lat).
-
-        Returns:
-            NDArray:
-                Proper orthogonal matrix with shape (3, 3), acting on
-                column vectors as Q @ v.
-        """
         longitude, latitude = self.pole
         cos_lon, sin_lon = np.cos(longitude), np.sin(longitude)
         cos_lat, sin_lat = np.cos(latitude), np.sin(latitude)
-        return np.array([
+        rotation_matrix = np.array([
             [cos_lon * sin_lat, -sin_lon, cos_lon * cos_lat],
             [sin_lon * sin_lat, cos_lon, sin_lon * cos_lat],
             [-cos_lat, 0.0, sin_lat],
         ])
+        rotation_matrix.setflags(write=False)
+        object.__setattr__(self, '_rotation_matrix', rotation_matrix)
 
     @property
     def pole_vector(self) -> NDArray:
@@ -191,8 +186,8 @@ class Scene:
         """Return colored facet polygons in the external coordinate frame.
 
         In normal mode, RGB channels encode external-frame unit normal
-        components n as 1 / (1 + exp(-n)). Scalar modes use the 5th and
-        95th percentiles across facets at time t as color limits.
+        components n as 1 / (1 + exp(-n)). Scalar modes use the specified
+        percentiles across facets at time t as color limits.
 
         Arguments:
             t (float):
@@ -265,98 +260,58 @@ class Scene:
         vx, vy, vz = self.body._normals.T
         return vx * dx + vy * dy, vx * dy - vy * dx, vz * dz
 
-    def _solar_cosmu(self) -> tuple[NDArray, NDArray, NDArray]:
-        """Return amplitude, phase, and offset for signed solar incidence.
+    @abstractmethod
+    def _harmonic_parameters(self, order: int) -> tuple[NDArray, NDArray]:
+        """Return one heating harmonic's dimensionless coefficient and phase.
 
-        The signed incidence cosine is
-        amplitude * cos(body.angular_frequency * t - phase) + offset.
-        The offset is the model normal's z component times pole_vector[0].
+        Harmonic k contributes a_k * cos(k * omega * t - delta_k).
+        Order zero contributes a_0 / 2 and has phase zero. Heating
+        includes positive incidence and any solar occultation.
 
-        Returns:
-            tuple[NDArray, NDArray, NDArray]:
-                Arrays with shape (N,), in facet order. Amplitudes are
-                nonnegative, phases are radians, and offsets are
-                dimensionless. Zero amplitude has phase zero.
-        """
-        cos_coeff, sin_coeff, offset = self._incidence_coefficients(
-            self.sun_direction
-        )
-        amplitude = np.hypot(cos_coeff, sin_coeff)
-        phase = np.where(
-            amplitude == 0.0, 0.0, np.arctan2(sin_coeff, cos_coeff)
-        )
-        return amplitude, phase, offset
-
-    def _fourier_parameters(self) -> tuple[NDArray, NDArray]:
-        """Return solar Fourier coefficients and fundamental phases.
-
-        Harmonic k uses k * phase; the constant term is coeff[:, 0] / 2.
+        Arguments:
+            order (int):
+                Harmonic order in [0, expansion_order].
 
         Returns:
             tuple[NDArray, NDArray]:
-                Coefficients with shape (N, expansion_order + 1) and
-                phases with shape (N,), in facet order. Coefficients are
-                dimensionless and phases are radians.
+                Coefficients and phases, each with shape (N,), in facet
+                order. Phases are radians, independently defined for
+                each harmonic.
         """
-        amplitude, phase, offset = self._solar_cosmu()
-        return (
-            _cosmu_fourier_coefficients(
-                self.expansion_order, amplitude, offset
-            ),
-            phase,
-        )
 
-    @property
-    def q0(self) -> NDArray:
-        """Return the zeroth solar cosine coefficient for each facet.
-
-        Returns:
-            NDArray:
-                Coefficients a_0 with shape (N,), in facet order.
-                The mean solar-incidence contribution is q0 / 2.
-        """
-        coeff, _ = self._fourier_parameters()
-        return coeff[:, 0]
-
-    def solar_cosmu(self, t: NDArray) -> NDArray:
-        """Evaluate the truncated series of positive solar-incidence cosines.
-
-        Truncation can produce small negative values near the boundaries
-        of the illuminated interval.
+    @abstractmethod
+    def _observer_visibility(self, t: NDArray) -> NDArray:
+        """Return the unoccluded fraction of each facet toward the observer.
 
         Arguments:
             t (NDArray):
                 Finite sampling times in seconds as a one-dimensional
-                array, measured from the initial model geometry.
+                array, measured from the initial geometry.
 
         Returns:
             NDArray:
-                Fourier-series values with shape (N, t.size), preserving
-                facet and time order, including singleton and empty time
-                axes.
+                Fractions in [0, 1] with shape (N, t.size), independent
+                of whether the facet points toward the observer.
         """
-        t = np.asarray(t, dtype=np.float64)
-        if t.ndim != 1:
-            raise ValueError('t must be a one-dimensional array')
-        if not np.all(np.isfinite(t)):
-            raise ValueError('t must contain only finite times in seconds')
-        coeff, phase = self._fourier_parameters()
-        cosmu = np.broadcast_to(
-            coeff[:, 0, np.newaxis] / 2.0, (coeff.shape[0], t.size)
-        ).copy()
-        angle = (
-            self.body.angular_frequency * t[np.newaxis, :]
-            - phase[:, np.newaxis]
-        )
-        for n in range(1, coeff.shape[1]):
-            cosmu += coeff[:, n, np.newaxis] * np.cos(n * angle)
-        return cosmu
 
-    def observer_cosmu(self, t: NDArray) -> NDArray:
-        """Return signed observer incidence cosines at sampling times.
+    @property
+    def q0(self) -> NDArray:
+        """Return the zeroth solar-heating coefficient for each facet.
 
-        Each column equals normals(t_i) @ observer_direction. Negative
-        values indicate facets pointing away from the observer.
+        Returns:
+            NDArray:
+                Coefficients a_0 with shape (N,), in facet order.
+                The mean illumination contribution is q0 / 2.
+        """
+        coeff, _ = self._harmonic_parameters(0)
+        return coeff
+
+    def solar_cosmu(self, t: NDArray) -> NDArray:
+        """Return signed geometric solar-incidence cosines at sampling times.
+
+        Each column equals normals(t_i) @ sun_direction. Negative values
+        indicate facets pointing away from the Sun. Occultation does
+        not affect these cosines.
 
         Arguments:
             t (NDArray):
@@ -369,13 +324,50 @@ class Scene:
                 Signed cosines with shape (N, t.size), preserving facet
                 and time order, including singleton and empty time axes.
         """
+        return self._direction_cosmu(t, self.sun_direction)
+
+    def observer_cosmu(self, t: NDArray) -> NDArray:
+        """Return signed observer incidence cosines at sampling times.
+
+        Each column equals normals(t_i) @ observer_direction. Negative
+        values indicate facets pointing away from the observer.
+        Occultation does not affect these cosines.
+
+        Arguments:
+            t (NDArray):
+                Finite sampling times in seconds as a one-dimensional
+                array, measured from the initial model geometry.
+                Negative times rotate in the opposite direction.
+
+        Returns:
+            NDArray:
+                Signed cosines with shape (N, t.size), preserving facet
+                and time order, including singleton and empty time axes.
+        """
+        return self._direction_cosmu(t, self.observer_direction)
+
+    def _direction_cosmu(self, t: NDArray, direction: NDArray) -> NDArray:
+        """Return signed incidence cosines toward an external-frame direction.
+
+        Arguments:
+            t (NDArray):
+                Finite sampling times in seconds as a one-dimensional
+                array, measured from the initial geometry.
+            direction (NDArray):
+                External-frame unit direction with shape (3,).
+
+        Returns:
+            NDArray:
+                Signed cosines with shape (N, t.size), in facet and time
+                order, including singleton and empty time axes.
+        """
         t = np.asarray(t, dtype=np.float64)
         if t.ndim != 1:
             raise ValueError('t must be a one-dimensional array')
         if not np.all(np.isfinite(t)):
             raise ValueError('t must contain only finite times in seconds')
         cos_coeff, sin_coeff, offset = self._incidence_coefficients(
-            self.observer_direction
+            direction
         )
         angle = self.body.angular_frequency * t[np.newaxis, :]
         return (
@@ -388,7 +380,7 @@ class Scene:
     def solar_flux(self) -> float:
         """Return the solar flux at the scene's distance in W/m²."""
 
-        return SOLAR_CONSTANT / self.distance**2
+        return _SOLAR_CONSTANT / self.distance**2
 
     @property
     def thermal_input(self) -> float:
@@ -402,7 +394,7 @@ class Scene:
 
         The definition is
         ``(thermal_input * q0 / (2 * SIGMA_SB))**0.25``.
-        The mean solar-incidence contribution is q0 / 2.
+        The mean illumination contribution is q0 / 2.
 
         Returns:
             NDArray:
@@ -410,7 +402,7 @@ class Scene:
                 initial facet order.
         """
 
-        return (self.thermal_input * self.q0 / 2.0 / SIGMA_SB) ** 0.25
+        return (self.thermal_input * self.q0 / 2.0 / _SIGMA_SB) ** 0.25
 
     @property
     def temperature_shift(self) -> NDArray:
@@ -433,9 +425,9 @@ class Scene:
         if self.expansion_order == 0:
             return np.zeros_like(t0)
 
-        coeff, _ = self._fourier_parameters()
+        coeff, _ = self._harmonic_parameters(1)
         amplitude = (
-            coeff[:, 1]
+            coeff
             * self.thermal_input
             * _thermal_amplitude(
                 self.body.material.thermal_inertia,
@@ -449,7 +441,10 @@ class Scene:
         )
 
     def projected_area(self, t: NDArray) -> NDArray:
-        """Return the projected area of each facet at the given times.
+        """Return the visible projected area of each facet at the given times.
+
+        Facet area times positive observer incidence is weighted by the
+        facet-averaged unoccluded fraction toward the observer.
 
         Arguments:
             t (NDArray):
@@ -463,17 +458,19 @@ class Scene:
                 order. Facets pointing away from the observer have zero
                 projected area.
         """
+        t = np.asarray(t, dtype=np.float64)
         return np.maximum(
             self.observer_cosmu(t) * self.body.areas[..., np.newaxis],
             0.0,
-        )
+        ) * self._observer_visibility(t)
 
     def lambert_reflection(self, t: NDArray) -> NDArray:
         """Return the albedo-weighted geometric reflection factor.
 
         The definition is
-        ``solar_cosmu(t) * projected_area(t) * body.material.albedo``.
-        It uses the truncated solar-incidence Fourier series.
+        ``max(solar_cosmu(t), 0) * projected_area(t) * material.albedo``.
+        Observer visibility is facet-averaged; illumination uses the
+        positive geometric solar-incidence cosine.
 
         Arguments:
             t (NDArray):
@@ -483,15 +480,15 @@ class Scene:
 
         Returns:
             NDArray:
-                Reflection factors with shape (N, t.size), in initial
-                facet order and sampling-time order. Units are the square
-                of the units used for vertex coordinates, as for facet
-                areas.
+                Nonnegative reflection factors with shape (N, t.size),
+                in initial facet order and sampling-time order. Units
+                are the square of the units used for vertex coordinates,
+                as for facet areas.
         """
         t = np.atleast_1d(t)
 
         return (
-            self.solar_cosmu(t)
+            np.maximum(self.solar_cosmu(t), 0.0)
             * self.projected_area(t)
             * self.body.material.albedo
         )
@@ -503,7 +500,7 @@ class Scene:
         Harmonic n has response amplitude and delay at
         n * body.angular_frequency, evaluated at equilibrium_temperature,
         with cosine argument
-        ``n * (angular_frequency * t - phase) - delay``.
+        ``n * angular_frequency * t - harmonic_phase - delay``.
 
         Arguments:
             t (NDArray):
@@ -529,7 +526,6 @@ class Scene:
         Γ = self.body.material.thermal_inertia
         ε = self.body.material.emissivity
 
-        coeff, phase = self._fourier_parameters()
         α = self.body.material.thermal_diffusivity
 
         mean_temperature = (
@@ -539,9 +535,10 @@ class Scene:
             mean_temperature, (t0.size, t.size, z.size)
         ).copy()
 
-        for n in range(1, coeff.shape[1]):
+        for n in range(1, self.expansion_order + 1):
+            coeff, phase = self._harmonic_parameters(n)
             amplitude = (
-                coeff[:, n][:, np.newaxis, np.newaxis]
+                coeff[:, np.newaxis, np.newaxis]
                 * self.thermal_input
                 * _thermal_amplitude(Γ, ε, t0, n * ω)
             )
@@ -554,7 +551,7 @@ class Scene:
                 * _normalized_thermal_profile(
                     z, 1.0 / sn, self.subsurface_depth
                 )
-                * np.cos(n * (ω * t - φ) - δ)
+                * np.cos(n * ω * t - φ - δ)
             )
 
         return temp

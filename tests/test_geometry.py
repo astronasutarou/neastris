@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, Facet, Material, Scene
+from astris import Body, Facet, Material, ConvexScene
 from astris.body import create_pyramid_body
 from astris.geometry import (
     Raycaster,
@@ -137,7 +137,7 @@ def test_raycaster_sun_direction_matches_scene_incidence(
     axis_facets, phase, pole
 ):
     body = Body(axis_facets, Material(100.0), rotation_period=13.0)
-    scene = Scene(body, 1.0, pole=pole)
+    scene = ConvexScene(body, 1.0, pole=pole)
     times = phase / body.angular_frequency
     expected = np.array([
         scene.normals(time) @ scene.sun_direction for time in times
@@ -247,7 +247,7 @@ def test_raycaster_samples_cover_facet_interior(facet_count):
 @pytest.mark.parametrize('offset', [1e-6, 0.01])
 def test_raycaster_convex_facets_have_binary_occlusion(pole, offset):
     body = create_pyramid_body()
-    scene = Scene(body, 1.0, pole=pole)
+    scene = ConvexScene(body, 1.0, pole=pole)
     caster = Raycaster(body.vertices())
     phases = np.linspace(0.0, 2 * np.pi, 32, endpoint=False)
     times = phases / body.angular_frequency
