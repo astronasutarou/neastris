@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Sphere sampling, surface triangulation, and facet point sampling."""
+"""Sphere sampling, surface triangulation, and mesh occlusion."""
 
 from __future__ import annotations
 
@@ -173,12 +173,25 @@ def sample_facet_points(vertices: NDArray) -> NDArray:
 
 @dataclass(frozen=True, eq=False)
 class Raycaster:
+    """Estimate the occluded area fraction of each triangular facet.
+
+    Each facet is sampled at the centroids of 36 equal-area subtriangles.
+    A sample is occluded if its ray intersects this mesh, including the
+    body itself. Rays and vertices share the initial model frame.
+
+    Arguments:
+        vertices (NDArray):
+            Finite triangle coordinates with shape (N, 3, 3), in facet
+            order and initial model coordinates, as in Body.vertices(0).
+    """
+
     vertices: o3d.core.Tensor = field(compare=False)
     indices: o3d.core.Tensor = field(init=False, repr=False, compare=False)
     samples: NDArray = field(init=False, repr=False, compare=False)
     scene: o3d.t.geometry.RaycastingScene = field(init=False, compare=False)
 
     def __post_init__(self):
+        """Initialize the triangle mesh and interior facet samples."""
         vertices = np.asarray(self.vertices)
         if vertices.ndim != 3 or vertices.shape[1:] != (3, 3):
             raise ValueError('vertices must have shape (N, 3, 3)')
@@ -203,11 +216,32 @@ class Raycaster:
 
     @staticmethod
     def _build_vertices(vertices: NDArray) -> o3d.core.Tensor:
+        """Return the mesh vertices in facet and vertex order.
+
+        Arguments:
+            vertices (NDArray):
+                Facet vertex coordinates with shape (N, 3, 3).
+
+        Returns:
+            o3d.core.Tensor:
+                Float32 coordinates with shape (3 * N, 3).
+        """
         vertices = np.asarray(vertices).reshape(-1, 3)
         return o3d.core.Tensor(vertices, dtype=o3d.core.Dtype.Float32)
 
     @staticmethod
     def _build_indices(vertices: NDArray) -> o3d.core.Tensor:
+        """Return triangle indices into the flattened mesh vertices.
+
+        Arguments:
+            vertices (NDArray):
+                Facet vertex coordinates with shape (N, 3, 3).
+
+        Returns:
+            o3d.core.Tensor:
+                Int32 indices with shape (N, 3), in facet order. Each
+                triangle refers to its three consecutive mesh vertices.
+        """
         vertices = np.asarray(vertices).reshape(-1, 3)
         vertex_indices = np.arange(vertices.shape[0]).reshape(-1, 3)
         return o3d.core.Tensor(vertex_indices, dtype=o3d.core.Dtype.Int32)
@@ -216,13 +250,17 @@ class Raycaster:
     def _build_samples(vertices: NDArray) -> NDArray:
         """Return centroids of 36 equal-area subtriangles per facet.
 
+        Each edge is divided into six equal intervals. All samples lie
+        strictly inside a nondegenerate facet.
+
         Arguments:
             vertices (NDArray):
                 Facet vertex coordinates with shape (N, 3, 3).
 
         Returns:
             NDArray:
-                Interior sample coordinates with shape (N, 36, 3).
+                Interior coordinates with shape (N, 36, 3), preserving
+                facet order, coordinate frame, and units.
         """
         vertices = np.asarray(vertices, dtype=np.float64)
         return _FACET_CENTROID_WEIGHTS @ vertices
@@ -275,6 +313,27 @@ class Raycaster:
         ))
 
     def _eval(self, direction: NDArray, offset: float = 1e-3) -> NDArray:
+        """Estimate occluded facet fractions for parallel rays.
+
+        Rays follow r(s) = sample + s * direction. Intersections with
+        this mesh, including the body itself, count as occlusion.
+
+        Arguments:
+            direction (NDArray):
+                Finite, nonzero ray direction with shape (3,), in the
+                initial model frame and common to all samples.
+            offset (float):
+                Nonnegative lower ray parameter s, used as tnear to omit
+                near-origin intersections. Its distance from the origin
+                is offset * norm(direction), in vertex-coordinate units.
+                Defaults to 1e-3.
+
+        Returns:
+            NDArray:
+                Fractions with shape (N,), in facet order. Each value is
+                the number of occluded samples divided by 36: 0 means
+                unobscured and 1 means fully occluded.
+        """
         direction = np.asarray(direction, dtype=np.float64)
         if direction.shape != (3,):
             raise ValueError('direction must have shape (3,)')
@@ -295,6 +354,30 @@ class Raycaster:
         n_sampling: int = 3600,
         offset: float = 1e-3,
     ) -> NDArray:
+        """Estimate solar occlusion for one full model rotation.
+
+        The Sun is on external +x. Column k corresponds to spin phase
+        2 * pi * k / n_sampling, excluding the repeated endpoint 2 * pi.
+
+        Arguments:
+            pole (tuple[float, float]):
+                Finite spin-axis longitude and latitude in the external
+                frame, in radians, as in Scene.pole. Latitude must lie
+                in [-pi / 2, pi / 2].
+            n_sampling (int):
+                Positive number of uniformly spaced spin phases.
+                Defaults to 3600.
+            offset (float):
+                Nonnegative minimum ray distance from each sample, in
+                vertex-coordinate units, used to omit near-origin
+                intersections. Defaults to 1e-3.
+
+        Returns:
+            NDArray:
+                Occluded fractions with shape (N, n_sampling), in facet
+                and phase order. Values range from 0 (unobscured) to
+                1 (fully occluded), including occlusion by the body itself.
+        """
         phase = np.linspace(0, 2 * np.pi, n_sampling, endpoint=False)
         direction = self.sun_direction(phase, pole)
         return np.array([self._eval(d, offset=offset) for d in direction]).T
