@@ -17,10 +17,10 @@ def thermal_scenes():
     ]
     material = Material(200.0)
     scenes = []
-    for faces in [facets] + [[facet] for facet in facets]:
+    for facet_group in [facets] + [[facet] for facet in facets]:
         body = Body(
-            faces,
-            material,
+            facets=facet_group,
+            material=material,
             rotation_period=100.0,
         )
         scenes.append(
@@ -40,12 +40,12 @@ def thermal_scenes():
 @pytest.mark.parametrize('time_count', [0, 1, 4])
 def test_projected_area_keeps_facet_and_time_axes(facet_count, time_count):
     # Initial normals point along +x and +y, with areas 1 and 3.
-    faces = [
+    facets = [
         Facet([(0, 0, 0), (0, 2, 0), (0, 0, 1)]),
         Facet([(0, 0, 0), (0, 0, 3), (2, 0, 0)]),
     ]
     body = Body(
-        faces[:facet_count],
+        facets[:facet_count],
         Material(100.0),
         rotation_period=4.0,
     )
