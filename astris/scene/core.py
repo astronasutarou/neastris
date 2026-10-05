@@ -59,6 +59,9 @@ class Scene:
         expansion_order (int):
             Nonnegative maximum Fourier harmonic order. Keyword-only;
             defaults to 16.
+        assume_convex (bool):
+            Whether to assume convex body geometry. Keyword-only;
+            defaults to True. Currently has no effect on calculations.
     """
 
     body: Body
@@ -67,6 +70,7 @@ class Scene:
     subsurface_depth: float = 1.0
     pole: tuple[float, float] = field(default=(0.0, np.pi / 2.0), kw_only=True)
     expansion_order: int = field(default=16, kw_only=True)
+    assume_convex: bool = field(default=True, kw_only=True)
 
     def __post_init__(self) -> None:
         """Validate the body, external pole, and Fourier expansion order."""
