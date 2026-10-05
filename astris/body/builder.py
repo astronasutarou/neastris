@@ -23,7 +23,7 @@ __all__ = [
 def create_single_facet_body(
     thermal_inertia: float = 100.0,
     rotational_period: float = 100.0,
-    transformation_matrix: ArrayLike = (
+    transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
@@ -41,7 +41,7 @@ def create_single_facet_body(
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
         rotational_period (float):
             Spin period in seconds. Defaults to 100.0.
-        transformation_matrix (ArrayLike):
+        transform_matrix (ArrayLike):
             Finite matrix M with shape (3, 3), mapping reference column
             vectors v to M @ v in the initial model frame. Defaults to
             the identity matrix; must leave the facet nondegenerate.
@@ -52,11 +52,11 @@ def create_single_facet_body(
             With the identity matrix, it is equilateral with area 1 and
             model-frame unit normal [1, 0, 0].
     """
-    matrix = np.asarray(transformation_matrix, dtype=np.float64)
+    matrix = np.asarray(transform_matrix, dtype=np.float64)
     if matrix.shape != (3, 3):
-        raise ValueError('transformation_matrix must have shape (3, 3)')
+        raise ValueError('transform_matrix must have shape (3, 3)')
     if not np.all(np.isfinite(matrix)):
-        raise ValueError('transformation_matrix must contain finite values')
+        raise ValueError('transform_matrix must contain finite values')
     radius = 2.0 / 3.0**0.75
     half_side = np.sqrt(3.0) * radius / 2.0
     vertices = np.array([
@@ -75,7 +75,7 @@ def create_single_facet_body(
 def create_double_facet_body(
     thermal_inertia: float = 100.0,
     rotational_period: float = 100.0,
-    transformation_matrix: ArrayLike = (
+    transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
@@ -92,7 +92,7 @@ def create_double_facet_body(
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
         rotational_period (float):
             Spin period in seconds. Defaults to 100.0.
-        transformation_matrix (ArrayLike):
+        transform_matrix (ArrayLike):
             Finite matrix M with shape (3, 3), mapping reference column
             vectors v to M @ v in the initial model frame. Defaults to
             the identity matrix; must leave the facets nondegenerate.
@@ -105,7 +105,7 @@ def create_double_facet_body(
             and [-1, 0, 0], in that order.
     """
     body = create_single_facet_body(
-        thermal_inertia, rotational_period, transformation_matrix
+        thermal_inertia, rotational_period, transform_matrix
     )
     # Reflection in the reference yz plane changes only the winding.
     mirrored_facet = Facet(body.facets[0].vertices[::-1])
@@ -119,7 +119,7 @@ def create_double_facet_body(
 def create_pyramid_body(
     thermal_inertia: float = 100.0,
     rotational_period: float = 100.0,
-    transformation_matrix: ArrayLike = (
+    transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
@@ -137,7 +137,7 @@ def create_pyramid_body(
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
         rotational_period (float):
             Spin period in seconds. Defaults to 100.0.
-        transformation_matrix (ArrayLike):
+        transform_matrix (ArrayLike):
             Finite, nonsingular matrix M with shape (3, 3), mapping
             reference column vectors v to M @ v in the initial model
             frame. Defaults to the identity matrix.
@@ -148,11 +148,11 @@ def create_pyramid_body(
             tetrahedron centered at the origin. With the identity matrix,
             it is regular, with circumradius 1 and facet areas 2 / sqrt(3).
     """
-    matrix = np.asarray(transformation_matrix, dtype=np.float64)
+    matrix = np.asarray(transform_matrix, dtype=np.float64)
     if matrix.shape != (3, 3):
-        raise ValueError('transformation_matrix must have shape (3, 3)')
+        raise ValueError('transform_matrix must have shape (3, 3)')
     if not np.all(np.isfinite(matrix)):
-        raise ValueError('transformation_matrix must contain finite values')
+        raise ValueError('transform_matrix must contain finite values')
 
     radius = 2.0 * np.sqrt(2.0) / 3.0
     half_side = np.sqrt(3.0) * radius / 2.0
@@ -172,8 +172,9 @@ def create_pyramid_body(
 
 def create_spherical_body(
     nside: int,
+    thermal_inertia: float = 100.0,
     rotation_period: float = 100.0,
-    transformation_matrix: ArrayLike = (
+    transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
@@ -182,16 +183,18 @@ def create_spherical_body(
     """Return a transformed Fibonacci sphere as a closed triangular body.
 
     The reference vertices lie on the unit sphere centered at the origin.
-    Facet normals point outward. The shared Material has thermal inertia
-    100.0 J/(m²·K·s^0.5); other properties use Material defaults.
+    Facet normals point outward. Unspecified material properties use
+    Material defaults.
 
     Arguments:
         nside (int):
             Number of reference points on each side of the equator.
             Must be at least 2; the total is 2 * nside + 1 vertices.
+        thermal_inertia (float):
+            Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
         rotation_period (float):
             Finite, positive spin period in seconds. Defaults to 100.0.
-        transformation_matrix (ArrayLike):
+        transform_matrix (ArrayLike):
             Finite, nonsingular matrix M with shape (3, 3), mapping
             reference column vectors v to M @ v in the initial model
             frame. Defaults to the identity matrix.
@@ -201,11 +204,11 @@ def create_spherical_body(
             A body with a closed, outward-oriented triangular surface.
             With the identity matrix, all vertices lie on the unit sphere.
     """
-    matrix = np.asarray(transformation_matrix, dtype=np.float64)
+    matrix = np.asarray(transform_matrix, dtype=np.float64)
     if matrix.shape != (3, 3):
-        raise ValueError('transformation_matrix must have shape (3, 3)')
+        raise ValueError('transform_matrix must have shape (3, 3)')
     if not np.all(np.isfinite(matrix)):
-        raise ValueError('transformation_matrix must contain finite values')
+        raise ValueError('transform_matrix must contain finite values')
 
     points = fibonacci_sphere(nside)
     if nside < 2:
@@ -213,6 +216,6 @@ def create_spherical_body(
     facets = [Facet(vertices) for vertices in tessellation(points @ matrix.T)]
     return Body(
         facets=facets,
-        material=Material(thermal_inertia=100.0),
+        material=Material(thermal_inertia=thermal_inertia),
         rotation_period=rotation_period,
     )

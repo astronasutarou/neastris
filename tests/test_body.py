@@ -155,7 +155,7 @@ def test_factories_create_model_geometry(factory, expected_normals):
 )
 def test_factory_default_transform_is_identity(factory):
     default = factory()
-    explicit = factory(transformation_matrix=np.eye(3).tolist())
+    explicit = factory(transform_matrix=np.eye(3).tolist())
 
     assert_array_equal(default.areas, explicit.areas)
     assert_array_equal(default.normals(0.0), explicit.normals(0.0))
@@ -236,9 +236,9 @@ def test_factory_transforms_vertices_and_recomputes_geometry(
         np.full((3, 3), np.inf),
     ],
 )
-def test_factory_rejects_invalid_transformation_matrix(factory, matrix):
-    with pytest.raises(ValueError, match='transformation_matrix'):
-        factory(transformation_matrix=matrix)
+def test_factory_rejects_invalid_transform_matrix(factory, matrix):
+    with pytest.raises(ValueError, match='transform_matrix'):
+        factory(transform_matrix=matrix)
 
 
 @pytest.mark.parametrize(
@@ -247,7 +247,7 @@ def test_factory_rejects_invalid_transformation_matrix(factory, matrix):
 )
 def test_factory_rejects_transform_that_collapses_facet(factory):
     with pytest.raises(ValueError, match='nondegenerate'):
-        factory(transformation_matrix=np.zeros((3, 3)))
+        factory(transform_matrix=np.zeros((3, 3)))
 
 
 def test_pyramid_factory_creates_centered_regular_tetrahedron():
@@ -322,7 +322,7 @@ def test_pyramid_factory_preserves_transform_and_outward_normals(matrix):
 
 def test_pyramid_factory_rejects_flattened_body():
     with pytest.raises(ValueError, match='nondegenerate'):
-        create_pyramid_body(transformation_matrix=np.diag([1.0, 1.0, 0.0]))
+        create_pyramid_body(transform_matrix=np.diag([1.0, 1.0, 0.0]))
 
 
 @pytest.mark.parametrize('nside', [2, np.int64(10)])
@@ -359,7 +359,7 @@ def test_spherical_factory_preserves_transform_and_outward_normals(
     matrix = matrix.copy()
     inverse = np.linalg.inv(matrix)
     volume_scale = abs(np.linalg.det(matrix))
-    body = create_spherical_body(10, 3600.0, matrix)
+    body = create_spherical_body(10, 250.0, 3600.0, matrix)
     matrix[:] = 0.0
     vertices = np.unique(
         np.concatenate([facet.vertices for facet in body.facets]), axis=0
@@ -375,6 +375,7 @@ def test_spherical_factory_preserves_transform_and_outward_normals(
         reference.normals(0.0) * reference_centroids, axis=1
     )
 
+    assert body.material.thermal_inertia == 250.0
     assert body.rotation_period == 3600.0
     assert_allclose(np.linalg.norm(vertices @ inverse.T, axis=1), 1.0)
     assert np.all(heights > 0.0)
@@ -395,4 +396,4 @@ def test_spherical_factory_rejects_insufficient_points(nside):
 )
 def test_spherical_factory_rejects_invalid_transform(matrix):
     with pytest.raises(ValueError):
-        create_spherical_body(10, transformation_matrix=matrix)
+        create_spherical_body(10, transform_matrix=matrix)
