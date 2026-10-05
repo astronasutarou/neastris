@@ -404,6 +404,42 @@ class Scene:
 
         return (self.thermal_input * self.q0 / 2.0 / SIGMA_SB) ** 0.25
 
+    @property
+    def temperature_shift(self) -> NDArray:
+        """Return the second-order mean-temperature shift from harmonic n=1.
+
+        The shift is -3 * A**2 / (4 * T0), where A is the first-order
+        surface-temperature amplitude at body.angular_frequency and
+        T0 is equilibrium_temperature.
+
+        Returns:
+            NDArray:
+                Nonpositive shifts in kelvin with shape (N,), in facet
+                order. Zero for T0 = 0 or expansion_order = 0.
+
+        Notes:
+            This formula gives an approximate shift using only the n=1
+            harmonic; contributions from higher harmonics are omitted.
+        """
+        t0 = self.equilibrium_temperature
+        if self.expansion_order == 0:
+            return np.zeros_like(t0)
+
+        coeff, _ = self._fourier_parameters()
+        amplitude = (
+            coeff[:, 1]
+            * self.thermal_input
+            * _thermal_amplitude(
+                self.body.material.thermal_inertia,
+                self.body.material.emissivity,
+                t0,
+                self.body.angular_frequency,
+            )
+        )
+        return -0.75 * np.divide(
+            amplitude**2, t0, out=np.zeros_like(t0), where=t0 > 0.0
+        )
+
     def projected_area(self, t: NDArray) -> NDArray:
         """Return the projected area of each facet at the given times.
 
@@ -455,9 +491,11 @@ class Scene:
     def temperature_profile(self, t: NDArray, z: NDArray) -> NDArray:
         """Evaluate the temperature series at sampling times and depths.
 
-        The baseline is equilibrium_temperature. Harmonic n has response
-        amplitude and delay at n * body.angular_frequency, with cosine
-        argument ``n * (angular_frequency * t - phase) - delay``.
+        The baseline is equilibrium_temperature + temperature_shift.
+        Harmonic n has response amplitude and delay at
+        n * body.angular_frequency, evaluated at equilibrium_temperature,
+        with cosine argument
+        ``n * (angular_frequency * t - phase) - delay``.
 
         Arguments:
             t (NDArray):
@@ -486,7 +524,12 @@ class Scene:
         coeff, phase = self._fourier_parameters()
         α = self.body.material.thermal_diffusivity
 
-        temp = np.broadcast_to(t0, (t0.size, t.size, z.size)).copy()
+        mean_temperature = (
+            t0 + self.temperature_shift[:, np.newaxis, np.newaxis]
+        )
+        temp = np.broadcast_to(
+            mean_temperature, (t0.size, t.size, z.size)
+        ).copy()
 
         for n in range(1, coeff.shape[1]):
             amplitude = (

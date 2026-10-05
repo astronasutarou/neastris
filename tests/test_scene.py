@@ -75,6 +75,7 @@ def test_temperature_profile_zeroth_order_preserves_facet_temperatures(
     depths = np.linspace(0, 0.0005, depth_count)
     baseline = scene.equilibrium_temperature
 
+    assert_array_equal(scene.temperature_shift, np.zeros(3))
     # Different baselines expose facet values accidentally used as times.
     assert np.ptp(baseline) > 1.0
     actual = scene.temperature_profile(times, depths)
@@ -82,6 +83,65 @@ def test_temperature_profile_zeroth_order_preserves_facet_temperatures(
     assert actual.shape == (3, time_count, depth_count)
     for index, temperature in enumerate(baseline):
         assert_allclose(actual[index], temperature)
+
+
+@pytest.mark.parametrize('facet_count', [1, 3])
+def test_temperature_shift_uses_first_harmonic_amplitude(
+    axis_facets, facet_count
+):
+    facets = axis_facets[:2] + [Facet(axis_facets[2].vertices[::-1])]
+    scene = Scene(
+        Body(facets[:facet_count], Material(200.0), 100.0),
+        1.0,
+        expansion_order=6,
+    )
+    times = np.linspace(0.0, scene.body.rotation_period, 64, endpoint=False)
+    t0 = scene.equilibrium_temperature
+
+    with np.errstate(all='raise'):
+        temperatures = scene.surface_temperature(times)
+        shift = scene.temperature_shift
+        spectrum = np.fft.rfft(temperatures, axis=1)
+        amplitude = 2.0 * np.abs(spectrum[:, 1]) / times.size
+        expected = -0.75 * np.divide(
+            amplitude**2, t0, out=np.zeros_like(t0), where=t0 > 0.0
+        )
+
+    assert shift.shape == (facet_count,)
+    assert np.all(shift <= 0.0)
+    assert shift[0] < 0.0
+    assert_allclose(shift, expected, rtol=1e-12, atol=1e-10)
+    if facet_count == 3:
+        assert t0[2] == 0.0
+        assert shift[2] == 0.0
+        assert_array_equal(temperatures[2], np.zeros(times.size))
+
+
+def test_temperature_shift_does_not_include_higher_harmonics(thermal_scenes):
+    scene, _ = thermal_scenes
+    scene.expansion_order = 1
+    shift = scene.temperature_shift
+    scene.expansion_order = 6
+    coeff, _ = scene._fourier_parameters()
+
+    assert np.any(np.abs(coeff[:, 2:]) > 0.0)
+    assert_allclose(scene.temperature_shift, shift)
+
+
+def test_temperature_shift_lowers_mean_at_every_depth(thermal_scenes):
+    scene, _ = thermal_scenes
+    times = np.linspace(0.0, scene.body.rotation_period, 64, endpoint=False)
+    depths = np.array([0.0, 0.0003, scene.subsurface_depth])
+    mean_temperature = scene.equilibrium_temperature + scene.temperature_shift
+    expected = np.broadcast_to(
+        mean_temperature[:, np.newaxis], (3, depths.size)
+    )
+
+    profile = scene.temperature_profile(times, depths)
+
+    assert np.any(scene.temperature_shift < 0.0)
+    assert_allclose(profile.mean(axis=1), expected, rtol=1e-12, atol=1e-10)
+    assert_allclose(scene.surface_temperature(times), profile[:, :, 0])
 
 
 @pytest.mark.parametrize(
@@ -249,9 +309,11 @@ def test_scene_uses_current_mutable_material_properties(axis_facets):
     scene = Scene(body, 1.0)
     times = np.array([10.0, 40.0])
     before = scene.surface_temperature(times)
+    before_shift = scene.temperature_shift
     body.material.thermal_inertia = 400.0
 
     assert not np.allclose(scene.surface_temperature(times), before)
+    assert np.any(scene.temperature_shift > before_shift)
     body.material.albedo = 0.1
     assert scene.thermal_input == pytest.approx(scene.solar_flux * 0.9)
 
@@ -268,9 +330,11 @@ def test_observable_zero_temperature_facets_emit_no_radiation(
 
     with np.errstate(all='raise'):
         temperature = scene.surface_temperature(times)
+        shift = scene.temperature_shift
         intensity = scene.intensity(times, np.array([1e-6, 1e-5]))
 
     assert_array_equal(scene.q0, [2.0, 0.0])
+    assert_array_equal(shift, [0.0, 0.0])
     assert np.all(scene.projected_area(times)[1] > 0.0)
     assert_array_equal(temperature[1], [0.0, 0.0])
     assert_array_equal(intensity[1], np.zeros((2, 2)))
