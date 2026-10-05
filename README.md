@@ -1,7 +1,5 @@
 # astris
 
-## Overview
-
 `astris` (Asteroid Thermal Response and Irradiance Simulator) is a Python
 package for modeling the thermal response of rotating asteroids. It
 represents the surface with triangular facets and calculates solar
@@ -70,6 +68,3 @@ sampling times.
 | `astris.scene` | `Scene`: model placement, illumination, observation, and temperature calculations. |
 | `astris.geometry` | Fibonacci sphere sampling and surface tessellation. |
 | `astris.emission` | `Blackbody`: spectral radiance from Planck's law. |
-
-`Body`, `Facet`, `Material`, and `Scene` are available directly from `astris`.
-Body builders are exposed through `astris.body`.
