@@ -1,4 +1,4 @@
-"""Checks for sphere coverage, triangle meshes, and facet sampling."""
+"""Checks for sphere coverage, facet sampling, and mesh occlusion."""
 
 from collections import Counter
 
@@ -303,3 +303,41 @@ def test_raycaster_convex_facets_have_binary_occlusion(pole, offset):
     assert np.any(mu[non_tangent] > 0.0)
     assert np.any(mu[non_tangent] < 0.0)
     assert_array_equal(fractions[non_tangent], (mu < 0.0)[non_tangent])
+
+
+@pytest.fixture
+def partially_occluded_caster():
+    """Parallel triangles, one covering a quarter of the other's area."""
+    vertices = np.array([
+        [[0, 0, 0], [0, 6, 0], [0, 0, 6]],
+        [[1, 3, 0], [1, 6, 0], [1, 3, 3]],
+    ])
+    return Raycaster(vertices)
+
+
+@pytest.mark.parametrize(
+    ('direction', 'expected'),
+    [([1.0, 0.0, 0.0], [0.25, 0.0]), ([-1.0, 0.0, 0.0], [0.0, 1.0])],
+)
+def test_raycaster_parallel_rays_measure_partial_occlusion(
+    partially_occluded_caster, direction, expected
+):
+    fractions = partially_occluded_caster._eval(np.array(direction))
+
+    assert fractions.shape == (2,)
+    assert_array_equal(fractions, expected)
+
+
+@pytest.mark.parametrize(
+    ('direction_scale', 'offset', 'expected'),
+    [(1.0, 0.75, 0.25), (1.0, 1.5, 0.0), (2.0, 0.375, 0.25), (2.0, 0.75, 0.0)],
+)
+def test_raycaster_offset_excludes_hits_below_ray_parameter(
+    partially_occluded_caster, direction_scale, offset, expected
+):
+    # The triangles are one coordinate unit apart along x.
+    fractions = partially_occluded_caster._eval(
+        np.array([direction_scale, 0.0, 0.0]), offset=offset
+    )
+
+    assert_array_equal(fractions, [expected, 0.0])
