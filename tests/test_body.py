@@ -20,21 +20,23 @@ def test_body_preserves_geometry_and_mutable_material():
     facet = Facet([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
     facets = [facet]
     material = Material(thermal_inertia=200.0)
-    body = Body(facets, material, rotation_period=3600.0)
+    body = Body(facets=facets, material=material, rotation_period=3600.0)
     facets.clear()
 
-    assert body.faces == (facet,)
+    assert body.facets == (facet,)
     assert body.material is material
     assert body.rotation_period == 3600.0
     assert_array_equal(body._normals, [[0, 0, 1]])
-    assert_array_equal(body.faces[0].vertices, facet.vertices)
+    assert_array_equal(body.facets[0].vertices, facet.vertices)
     material.thermal_inertia = 100.0
     body.material.albedo = 0.1
     assert body.material.thermal_inertia == 100.0
     assert material.albedo == 0.1
 
 
-@pytest.mark.parametrize('attribute', ['faces', 'material', 'rotation_period'])
+@pytest.mark.parametrize(
+    'attribute', ['facets', 'material', 'rotation_period']
+)
 def test_body_attributes_cannot_be_reassigned(axis_facets, attribute):
     body = Body(axis_facets, Material(100.0), rotation_period=4.0)
 
@@ -46,15 +48,15 @@ def test_body_facet_collection_and_geometry_are_readonly(axis_facets):
     body = Body(axis_facets, Material(100.0), rotation_period=4.0)
 
     with pytest.raises(TypeError):
-        body.faces[0] = axis_facets[1]
+        body.facets[0] = axis_facets[1]
     with pytest.raises(AttributeError):
-        body.faces.append(axis_facets[0])
+        body.facets.append(axis_facets[0])
     with pytest.raises(ValueError):
         body.areas[0] = 2.0
     with pytest.raises(ValueError):
         body._normals[0] = [0, 0, 1]
     with pytest.raises(ValueError):
-        body.faces[0].vertices[0] = [1, 1, 1]
+        body.facets[0].vertices[0] = [1, 1, 1]
 
 
 def test_rotation_frequencies_and_replacement(axis_facets):
@@ -66,7 +68,7 @@ def test_rotation_frequencies_and_replacement(axis_facets):
     assert updated.rotation_frequency == pytest.approx(0.125)
     assert updated.angular_frequency == pytest.approx(np.pi / 4)
     assert body.rotation_period == 4.0
-    assert updated.faces == body.faces
+    assert updated.facets == body.facets
     assert updated.material is body.material
 
 
@@ -139,7 +141,7 @@ def test_factories_create_model_geometry(factory, expected_normals):
     assert body.rotation_period == 3600.0
     assert_allclose(body.areas, np.ones(len(expected_normals)))
     assert_array_equal(body.normals(0.0), expected_normals)
-    for facet in body.faces:
+    for facet in body.facets:
         assert_array_equal(facet.vertices[:, 0], np.zeros(3))
         assert_allclose(facet.vertices.mean(axis=0), np.zeros(3), atol=1e-15)
         edges = np.roll(facet.vertices, -1, axis=0) - facet.vertices
@@ -157,7 +159,7 @@ def test_factory_default_transform_is_identity(factory):
 
     assert_array_equal(default.areas, explicit.areas)
     assert_array_equal(default.normals(0.0), explicit.normals(0.0))
-    for original, transformed in zip(default.faces, explicit.faces):
+    for original, transformed in zip(default.facets, explicit.facets):
         assert_array_equal(original.vertices, transformed.vertices)
 
 
@@ -212,11 +214,11 @@ def test_factory_transforms_vertices_and_recomputes_geometry(
 
     assert body.material.thermal_inertia == 250.0
     assert body.rotation_period == 3600.0
-    assert_allclose(body.areas, np.full(len(body.faces), area))
-    assert_allclose(body.faces[0].vertices, vertices)
+    assert_allclose(body.areas, np.full(len(body.facets), area))
+    assert_allclose(body.facets[0].vertices, vertices)
     assert_allclose(body.normals(0.0)[0], normal)
-    if len(body.faces) == 2:
-        assert_allclose(body.faces[1].vertices, np.array(vertices)[::-1])
+    if len(body.facets) == 2:
+        assert_allclose(body.facets[1].vertices, np.array(vertices)[::-1])
         assert_allclose(body.normals(0.0)[1], -np.array(normal))
 
 
@@ -251,20 +253,22 @@ def test_factory_rejects_transform_that_collapses_facet(factory):
 def test_pyramid_factory_creates_centered_regular_tetrahedron():
     body = create_pyramid_body()
     vertices = np.unique(
-        np.concatenate([facet.vertices for facet in body.faces]), axis=0
+        np.concatenate([facet.vertices for facet in body.facets]), axis=0
     )
-    centroids = np.array([facet.vertices.mean(axis=0) for facet in body.faces])
+    centroids = np.array([
+        facet.vertices.mean(axis=0) for facet in body.facets
+    ])
     indices = np.triu_indices(4, k=1)
     lengths = np.linalg.norm(
         vertices[indices[0]] - vertices[indices[1]], axis=1
     )
     point_indices = {tuple(vertex): i for i, vertex in enumerate(vertices)}
     edges = Counter()
-    for facet in body.faces:
+    for facet in body.facets:
         indices = [point_indices[tuple(vertex)] for vertex in facet.vertices]
         edges.update(zip(indices, indices[1:] + indices[:1]))
 
-    assert len(body.faces) == 4
+    assert len(body.facets) == 4
     assert vertices.shape == (4, 3)
     assert body.rotation_period == 100.0
     assert body.material.thermal_inertia == 100.0
@@ -292,7 +296,7 @@ def test_pyramid_factory_creates_centered_regular_tetrahedron():
 def test_pyramid_factory_preserves_transform_and_outward_normals(matrix):
     reference = create_pyramid_body()
     vertices = np.unique(
-        np.concatenate([facet.vertices for facet in reference.faces]), axis=0
+        np.concatenate([facet.vertices for facet in reference.facets]), axis=0
     )
     matrix = matrix.copy()
     expected_vertices = np.unique(vertices @ matrix.T, axis=0)
@@ -300,12 +304,14 @@ def test_pyramid_factory_preserves_transform_and_outward_normals(matrix):
     body = create_pyramid_body(250.0, 3600.0, matrix)
     matrix[:] = 0.0
     actual_vertices = np.unique(
-        np.concatenate([facet.vertices for facet in body.faces]), axis=0
+        np.concatenate([facet.vertices for facet in body.facets]), axis=0
     )
-    centroids = np.array([facet.vertices.mean(axis=0) for facet in body.faces])
+    centroids = np.array([
+        facet.vertices.mean(axis=0) for facet in body.facets
+    ])
     heights = np.sum(body.normals(0.0) * centroids, axis=1)
 
-    assert len(body.faces) == 4
+    assert len(body.facets) == 4
     assert body.material.thermal_inertia == 250.0
     assert body.rotation_period == 3600.0
     assert_allclose(actual_vertices, expected_vertices)
@@ -323,14 +329,16 @@ def test_pyramid_factory_rejects_flattened_body():
 def test_spherical_factory_creates_outward_unit_sphere(nside):
     body = create_spherical_body(nside)
     vertices = np.unique(
-        np.concatenate([facet.vertices for facet in body.faces]), axis=0
+        np.concatenate([facet.vertices for facet in body.facets]), axis=0
     )
-    centroids = np.array([facet.vertices.mean(axis=0) for facet in body.faces])
+    centroids = np.array([
+        facet.vertices.mean(axis=0) for facet in body.facets
+    ])
 
     assert body.rotation_period == 100.0
     assert body.material.thermal_inertia == 100.0
     assert vertices.shape == (2 * nside + 1, 3)
-    assert len(body.faces) == 4 * nside - 2
+    assert len(body.facets) == 4 * nside - 2
     assert_allclose(np.linalg.norm(vertices, axis=1), 1.0)
     assert np.all(np.sum(body.normals(0.0) * centroids, axis=1) > 0.0)
 
@@ -354,12 +362,14 @@ def test_spherical_factory_preserves_transform_and_outward_normals(
     body = create_spherical_body(10, 3600.0, matrix)
     matrix[:] = 0.0
     vertices = np.unique(
-        np.concatenate([facet.vertices for facet in body.faces]), axis=0
+        np.concatenate([facet.vertices for facet in body.facets]), axis=0
     )
-    centroids = np.array([facet.vertices.mean(axis=0) for facet in body.faces])
+    centroids = np.array([
+        facet.vertices.mean(axis=0) for facet in body.facets
+    ])
     heights = np.sum(body.normals(0.0) * centroids, axis=1)
     reference_centroids = np.array([
-        facet.vertices.mean(axis=0) for facet in reference.faces
+        facet.vertices.mean(axis=0) for facet in reference.facets
     ])
     reference_heights = np.sum(
         reference.normals(0.0) * reference_centroids, axis=1

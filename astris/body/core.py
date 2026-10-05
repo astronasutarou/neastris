@@ -28,7 +28,7 @@ class Body:
     The referenced Material's properties remain mutable.
 
     Arguments:
-        faces (Sequence[Facet]):
+        facets (Sequence[Facet]):
             At least one triangular facet in initial model coordinates.
         material (Material):
             Mutable surface material shared by all facets.
@@ -36,7 +36,7 @@ class Body:
             Finite, positive spin period in seconds.
     """
 
-    faces: Sequence[Facet]
+    facets: Sequence[Facet]
     material: Material
     rotation_period: float
     _normals: NDArray = field(init=False, repr=False, compare=False)
@@ -44,11 +44,11 @@ class Body:
 
     def __post_init__(self) -> None:
         """Initialize immutable model geometry and spin."""
-        faces = tuple(self.faces)
-        if not faces:
-            raise ValueError('faces must contain at least one Facet')
-        if any(not isinstance(facet, Facet) for facet in faces):
-            raise TypeError('faces must contain only Facet instances')
+        facets = tuple(self.facets)
+        if not facets:
+            raise ValueError('facets must contain at least one Facet')
+        if any(not isinstance(facet, Facet) for facet in facets):
+            raise TypeError('facets must contain only Facet instances')
         if not isinstance(self.material, Material):
             raise TypeError('material must be a Material instance')
 
@@ -57,12 +57,12 @@ class Body:
             raise ValueError('rotation_period must be finite and positive')
 
         normals = np.asarray(
-            [facet.normal for facet in faces], dtype=np.float64
+            [facet.normal for facet in facets], dtype=np.float64
         )
-        areas = np.asarray([facet.area for facet in faces], dtype=np.float64)
+        areas = np.asarray([facet.area for facet in facets], dtype=np.float64)
         normals.setflags(write=False)
         areas.setflags(write=False)
-        object.__setattr__(self, 'faces', faces)
+        object.__setattr__(self, 'facets', facets)
         object.__setattr__(self, 'rotation_period', rotation_period)
         object.__setattr__(self, '_normals', normals)
         object.__setattr__(self, '_areas', areas)

@@ -66,7 +66,7 @@ def create_single_facet_body(
     ])
     facet = Facet(vertices @ matrix.T)
     return Body(
-        faces=[facet],
+        facets=[facet],
         material=Material(thermal_inertia=thermal_inertia),
         rotation_period=rotational_period,
     )
@@ -108,9 +108,9 @@ def create_double_facet_body(
         thermal_inertia, rotational_period, transformation_matrix
     )
     # Reflection in the reference yz plane changes only the winding.
-    mirrored_facet = Facet(body.faces[0].vertices[::-1])
+    mirrored_facet = Facet(body.facets[0].vertices[::-1])
     return Body(
-        faces=[body.faces[0], mirrored_facet],
+        facets=[body.facets[0], mirrored_facet],
         material=body.material,
         rotation_period=body.rotation_period,
     )
@@ -164,7 +164,7 @@ def create_pyramid_body(
     ])
     facets = [Facet(points) for points in tessellation(vertices @ matrix.T)]
     return Body(
-        faces=facets,
+        facets=facets,
         material=Material(thermal_inertia=thermal_inertia),
         rotation_period=rotational_period,
     )
@@ -212,7 +212,7 @@ def create_spherical_body(
         raise ValueError('nside must be at least 2')
     facets = [Facet(vertices) for vertices in tessellation(points @ matrix.T)]
     return Body(
-        faces=facets,
+        facets=facets,
         material=Material(thermal_inertia=100.0),
         rotation_period=rotation_period,
     )
