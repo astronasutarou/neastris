@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from matplotlib.pyplot import get_cmap
+from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -170,6 +173,71 @@ class Scene:
                 order, using Q @ Rz(body.angular_frequency * t).
         """
         return self.body.vertices(t) @ self._rotation_matrix.T
+
+    def patches(
+        self,
+        t: float = 0.0,
+        mode: str = 'normal',
+        cmap: str = 'inferno',
+        ec: str = 'black',
+        lw: float = 0.1,
+        wavelength: float = 5.0,
+    ) -> Poly3DCollection:
+        """Return colored facet polygons in the external coordinate frame.
+
+        In normal mode, RGB channels encode external-frame unit normal
+        components n as 1 / (1 + exp(-n)). Scalar modes use the 5th and
+        95th percentiles across facets at time t as color limits.
+
+        Arguments:
+            t (float):
+                Finite scalar time in seconds from the initial model
+                geometry. Negative times rotate in the opposite direction.
+                Defaults to 0.0.
+            mode (str):
+                Face-color quantity: 'normal' for external-frame normal
+                direction, 'temp' or 'temperature' for surface temperature,
+                'visible' or 'lambert' for the albedo-weighted reflection
+                factor, and 'thermal' or 'intensity' for spectral radiant
+                intensity. Defaults to 'normal'.
+            cmap (str):
+                Matplotlib colormap name for scalar modes. Ignored for
+                'normal'. Defaults to 'inferno'.
+            ec (str):
+                Facet edge color. Defaults to 'black'.
+            lw (float):
+                Facet edge linewidth in points. Defaults to 0.1.
+            wavelength (float):
+                Wavelength in micrometers, used only by 'thermal' and
+                'intensity'. Defaults to 5.0.
+
+        Returns:
+            Poly3DCollection:
+                A Matplotlib 3D polygon collection with one polygon per
+                facet, in facet order, using external-frame coordinates
+                after model spin and placement according to the Scene pole.
+        """
+        vtx = self.vertices(t)
+
+        if mode == 'normal':
+            nmr = self.normals(t)
+            fc = 1 / (1 + np.exp(-nmr))
+        elif mode in ('temp', 'temperature'):
+            ts = self.surface_temperature(t)
+            tm, tM = np.percentile(ts, [5, 95])
+            fc = get_cmap(cmap)((ts - tm) / (tM - tm))
+        elif mode in ('visible', 'lambert'):
+            lx = self.lambert_reflection(t)
+            lm, lM = np.percentile(lx, [5, 95])
+            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+        elif mode in ('thermal', 'intensity'):
+            lx = self.intensity(t, wavelength * 1e-6)[:, 0]
+            lm, lM = np.percentile(lx, [5, 95])
+            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+        else:
+            raise ValueError(f'Unsupported mode: {mode}')
+
+        return Poly3DCollection(vtx, fc=fc, ec=ec, lw=lw)
 
     def _incidence_coefficients(
         self, direction: NDArray
@@ -367,6 +435,7 @@ class Scene:
             t (NDArray):
                 Finite sampling times in seconds, as a one-dimensional
                 array measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
 
         Returns:
             NDArray:
@@ -375,6 +444,7 @@ class Scene:
                 of the units used for vertex coordinates, as for facet
                 areas.
         """
+        t = np.atleast_1d(t)
 
         return (
             self.solar_cosmu(t)
@@ -467,6 +537,7 @@ class Scene:
             t (NDArray):
                 Finite sampling times in seconds, as a one-dimensional
                 array measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
             wavelength (NDArray):
                 Wavelengths in meters, as a one-dimensional array.
                 Scalar input is evaluated as one wavelength.
@@ -480,6 +551,7 @@ class Scene:
                 are returned individually.
         """
 
+        t = np.atleast_1d(t)
         areas = self.projected_area(t)[..., np.newaxis]
         temperature = self.surface_temperature(t)[..., np.newaxis]
         wavelength = np.atleast_1d(wavelength)[np.newaxis, ...]

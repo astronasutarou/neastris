@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import numpy as np
 from numpy.typing import NDArray
@@ -148,3 +149,30 @@ class Body:
                 order.
         """
         return self._vertices @ self._rotation_matrix(t).T
+
+    def patches(self, t: float = 0.0, ec='black', lw=0.1) -> Poly3DCollection:
+        """Return colored facet polygons in the model coordinate frame.
+
+        RGB channels encode the model-frame unit normal's x, y, and z
+        components, with each component n mapped to 1 / (1 + exp(-n)).
+
+        Arguments:
+            t (float):
+                Finite scalar time in seconds, measured from the initial
+                model geometry. Negative times rotate in the opposite
+                direction. Defaults to 0.0.
+            ec (str):
+                Facet edge color. Defaults to 'black'.
+            lw (float):
+                Facet edge linewidth in points. Defaults to 0.1.
+
+        Returns:
+            Poly3DCollection:
+                A Matplotlib 3D polygon collection with one polygon per
+                facet, in facet order, using model-frame coordinates.
+        """
+        vtx = self.vertices(t)
+        nrm = self.normals(t)
+        fc = 1 / (1 + np.exp(-nrm))
+
+        return Poly3DCollection(vtx, fc=fc, ec=ec, lw=lw)
