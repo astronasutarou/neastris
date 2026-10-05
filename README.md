@@ -66,11 +66,8 @@ sampling times.
 | --- | --- |
 | `astris.facet` | `Facet`: triangular geometry, area, and unit normal. |
 | `astris.material` | `Material`: surface thermal and optical properties. |
-| `astris.body.core` | `Body`: surface mesh, shared material, and spin period. |
-| `astris.body.builder` | Body factories for single/double facets, tetrahedra, and Fibonacci spheres. |
-| `astris.scene.core` | `Scene`: model placement, illumination, observation, and temperature calculations. |
-| `astris.scene.fourier` | Fourier coefficients for solar incidence. |
-| `astris.scene.thermal` | Thermal response amplitudes, phase delays, and depth profiles. |
+| `astris.body` | `Body`: surface mesh, shared material, spin period, and body factories. |
+| `astris.scene` | `Scene`: model placement, illumination, observation, and temperature calculations. |
 | `astris.geometry` | Fibonacci sphere sampling and surface tessellation. |
 | `astris.emission` | `Blackbody`: spectral radiance from Planck's law. |
 
