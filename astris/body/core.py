@@ -31,8 +31,11 @@ class Body:
     Arguments:
         facets (Sequence[Facet]):
             At least one triangular facet in initial model coordinates.
+            A NumPy coordinate array with shape (N, 3, 3) is also accepted.
         material (Material):
             Mutable surface material shared by all facets.
+            A floating-point scalar specifies thermal inertia, with
+            other properties at Material defaults.
         rotation_period (float):
             Finite, positive spin period in seconds.
     """
@@ -46,13 +49,30 @@ class Body:
 
     def __post_init__(self) -> None:
         """Initialize immutable model geometry and spin."""
-        facets = tuple(self.facets)
+        if (
+            isinstance(self.facets, np.ndarray)
+            and self.facets.ndim == 3
+            and self.facets.shape[1:] == (3, 3)
+        ):
+            facets = tuple(Facet(vertices) for vertices in self.facets)
+        else:
+            facets = tuple(self.facets)
         if not facets:
             raise ValueError('facets must contain at least one Facet')
         if any(not isinstance(facet, Facet) for facet in facets):
-            raise TypeError('facets must contain only Facet instances')
-        if not isinstance(self.material, Material):
-            raise TypeError('material must be a Material instance')
+            raise TypeError(
+                'facets must contain Facet instances or be a NumPy array '
+                'with shape (N, 3, 3)'
+            )
+
+        material = self.material
+        if isinstance(material, (float, np.floating)):
+            material = Material(thermal_inertia=float(material))
+        if not isinstance(material, Material):
+            raise TypeError(
+                'material must be a Material instance or a floating-point '
+                'scalar'
+            )
 
         rotation_period = float(self.rotation_period)
         if not np.isfinite(rotation_period) or rotation_period <= 0:
@@ -69,6 +89,7 @@ class Body:
         normals.setflags(write=False)
         areas.setflags(write=False)
         object.__setattr__(self, 'facets', facets)
+        object.__setattr__(self, 'material', material)
         object.__setattr__(self, 'rotation_period', rotation_period)
         object.__setattr__(self, '_vertices', vertices)
         object.__setattr__(self, '_normals', normals)
