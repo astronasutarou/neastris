@@ -27,7 +27,7 @@ dependencies = [
   'numpy>=2.4',
   'scipy>=1.17',
   'astropy>=8.0',
-  'matplotlib',
+  'matplotlib>=3.9',
 ]
 
 [project.urls]
