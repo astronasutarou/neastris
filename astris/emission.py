@@ -13,9 +13,9 @@ __all__ = [
     'Blackbody',
 ]
 
-PLANCK_CONSTANT = 6.62607015e-34  # in J·s
-SPEED_OF_LIGHT = 2.99792458e8  # in m/s
-BOLTZMANN_CONSTANT = 1.380649e-23  # in J/K
+_PLANCK_CONSTANT = 6.62607015e-34  # in J·s
+_SPEED_OF_LIGHT = 2.99792458e8  # in m/s
+_BOLTZMANN_CONSTANT = 1.380649e-23  # in J/K
 
 
 @dataclass
@@ -62,16 +62,16 @@ class Blackbody:
         wavelength = wavelength[active]
         with np.errstate(over='ignore', under='ignore'):
             exponent = (
-                PLANCK_CONSTANT
-                * SPEED_OF_LIGHT
-                / BOLTZMANN_CONSTANT
+                _PLANCK_CONSTANT
+                * _SPEED_OF_LIGHT
+                / _BOLTZMANN_CONSTANT
                 / wavelength
                 / temperature
             )
             # 1 / (exp(x) - 1), stable for both small and large x.
             planck_factor = np.exp(-exponent) / (-np.expm1(-exponent))
             radiance[active] = (
-                (2 * PLANCK_CONSTANT * SPEED_OF_LIGHT**2)
+                (2 * _PLANCK_CONSTANT * _SPEED_OF_LIGHT**2)
                 / wavelength**5
                 * planck_factor
                 * 1e-6
