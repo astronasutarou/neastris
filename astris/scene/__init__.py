@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 """Solar illumination and thermal response for asteroid scenes."""
 
-from .core import Scene
+from .base import BaseScene
+from .convex import ConvexScene
+from .general import Scene
 
-__all__ = ['Scene']
+__all__ = ['BaseScene', 'ConvexScene', 'Scene']

@@ -1,10 +1,12 @@
 """Checks for per-facet projected areas and thermal responses."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, Facet, Material, Scene
+from astris import Body, Facet, Material, ConvexScene
 
 
 @pytest.fixture
@@ -24,7 +26,7 @@ def thermal_scenes():
             rotation_period=100.0,
         )
         scenes.append(
-            Scene(
+            ConvexScene(
                 body,
                 distance=1.0,
                 phase_angle=0.8,
@@ -49,7 +51,7 @@ def test_projected_area_keeps_facet_and_time_axes(facet_count, time_count):
         Material(100.0),
         rotation_period=4.0,
     )
-    scene = Scene(body, distance=1.0, phase_angle=0.0)
+    scene = ConvexScene(body, distance=1.0, phase_angle=0.0)
     times = np.arange(time_count, dtype=float)
 
     actual = scene.projected_area(times)
@@ -70,7 +72,7 @@ def test_temperature_profile_zeroth_order_preserves_facet_temperatures(
     thermal_scenes, time_count, depth_count
 ):
     scene, _ = thermal_scenes
-    scene.expansion_order = 0
+    scene = replace(scene, expansion_order=0)
     times = np.linspace(-20, 110, time_count)
     depths = np.linspace(0, 0.0005, depth_count)
     baseline = scene.equilibrium_temperature
@@ -90,7 +92,7 @@ def test_temperature_shift_uses_first_harmonic_amplitude(
     axis_facets, facet_count
 ):
     facets = axis_facets[:2] + [Facet(axis_facets[2].vertices[::-1])]
-    scene = Scene(
+    scene = ConvexScene(
         Body(facets[:facet_count], Material(200.0), 100.0),
         1.0,
         expansion_order=6,
@@ -119,9 +121,7 @@ def test_temperature_shift_uses_first_harmonic_amplitude(
 
 def test_temperature_shift_does_not_include_higher_harmonics(thermal_scenes):
     scene, _ = thermal_scenes
-    scene.expansion_order = 1
-    shift = scene.temperature_shift
-    scene.expansion_order = 6
+    shift = replace(scene, expansion_order=1).temperature_shift
     coeff, _ = scene._fourier_parameters()
 
     assert np.any(np.abs(coeff[:, 2:]) > 0.0)
@@ -189,7 +189,7 @@ def test_temperature_profile_geometric_rotation_matches_time_shift(
     rotated_facet = Facet(facet.vertices @ rotation.T)
     material = Material(200.0)
     scenes = [
-        Scene(
+        ConvexScene(
             Body(
                 [surface],
                 material,
@@ -253,7 +253,7 @@ def test_surface_temperature_and_intensity_match_individual_facets(
 )
 def test_pole_direction_and_proper_placement(axis_facets, pole, expected):
     body = Body(axis_facets, Material(200.0), rotation_period=4.0)
-    scene = Scene(body, 1.0, pole=pole)
+    scene = ConvexScene(body, 1.0, pole=pole)
 
     assert_allclose(scene.pole_vector, expected, atol=1e-15)
     assert_allclose(scene.normals(0)[2], expected, atol=1e-15)
@@ -264,7 +264,7 @@ def test_pole_direction_and_proper_placement(axis_facets, pole, expected):
 
 def test_scene_applies_model_spin_before_placement(axis_facets):
     body = Body(axis_facets, Material(100.0), rotation_period=4.0)
-    scene = Scene(body, 1.0, pole=(0.0, 0.0))
+    scene = ConvexScene(body, 1.0, pole=(0.0, 0.0))
 
     # Ry(pi/2) maps model x -> -z, y -> y, and z -> x.
     assert_allclose(
@@ -278,7 +278,7 @@ def test_scene_applies_model_spin_before_placement(axis_facets):
 
 def test_longitude_fixes_initial_phase_at_north_pole(axis_facets):
     body = Body(axis_facets, Material(100.0), rotation_period=4.0)
-    scene = Scene(body, 1.0, pole=(np.pi / 2, np.pi / 2))
+    scene = ConvexScene(body, 1.0, pole=(np.pi / 2, np.pi / 2))
 
     assert_allclose(
         scene.normals(0), [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], atol=1e-15
@@ -287,17 +287,18 @@ def test_longitude_fixes_initial_phase_at_north_pole(axis_facets):
 
 def test_shared_body_remains_independent_of_scene_poles(axis_facets):
     body = Body(axis_facets, Material(100.0), rotation_period=4.0)
-    first = Scene(body, 1.0)
-    second = Scene(body, 1.0, pole=(0.7, -0.4))
+    first = ConvexScene(body, 1.0)
+    second = ConvexScene(body, 1.0, pole=(0.7, -0.4))
     initial_normals = body._normals.copy()
     second_normals = second.normals(0.8)
     second_q0 = second.q0.copy()
     first_q0 = first.q0.copy()
 
-    first.pole = (0.0, 0.0)
+    updated = replace(first, pole=(0.0, 0.0))
 
-    assert_array_equal(first.q0, [0, 0, 2])
-    assert not np.allclose(first.q0, first_q0)
+    assert_array_equal(updated.q0, [0, 0, 2])
+    assert not np.allclose(updated.q0, first_q0)
+    assert_array_equal(first.q0, first_q0)
     assert_array_equal(body._normals, initial_normals)
     assert_array_equal(second.normals(0.8), second_normals)
     assert_array_equal(second.q0, second_q0)
@@ -306,7 +307,7 @@ def test_shared_body_remains_independent_of_scene_poles(axis_facets):
 
 def test_scene_uses_current_mutable_material_properties(axis_facets):
     body = Body(axis_facets[:1], Material(200.0), rotation_period=100.0)
-    scene = Scene(body, 1.0)
+    scene = ConvexScene(body, 1.0)
     times = np.array([10.0, 40.0])
     before = scene.surface_temperature(times)
     before_shift = scene.temperature_shift
@@ -325,7 +326,7 @@ def test_observable_zero_temperature_facets_emit_no_radiation(
     lit = axis_facets[2]
     dark = Facet(lit.vertices[::-1])
     body = Body([lit, dark], Material(100.0, albedo=albedo), 100.0)
-    scene = Scene(body, 1.0, phase_angle=np.pi, pole=(0.0, 0.0))
+    scene = ConvexScene(body, 1.0, phase_angle=np.pi, pole=(0.0, 0.0))
     times = np.array([0.0, 25.0])
 
     with np.errstate(all='raise'):
@@ -353,7 +354,7 @@ def test_observable_zero_temperature_facets_emit_no_radiation(
     ],
 )
 def test_observer_direction(axis_facets, phase_angle, expected):
-    scene = Scene(
+    scene = ConvexScene(
         Body(axis_facets[:1], Material(100.0), 4.0),
         1.0,
         phase_angle,
@@ -378,14 +379,14 @@ def test_observer_direction(axis_facets, phase_angle, expected):
 def test_invalid_pole_is_rejected(axis_facets, pole):
     body = Body(axis_facets[:1], Material(200.0), 3600.0)
     with pytest.raises(ValueError, match='pole'):
-        Scene(body, 1.0, pole=pole)
+        ConvexScene(body, 1.0, pole=pole)
 
 
 @pytest.mark.parametrize(
     'phase_angle', [-np.pi - 0.1, np.pi + 0.1, np.nan, np.inf]
 )
 def test_invalid_phase_angle_is_rejected(axis_facets, phase_angle):
-    scene = Scene(
+    scene = ConvexScene(
         Body(axis_facets[:1], Material(100.0), 4.0), 1.0, phase_angle
     )
     with pytest.raises(ValueError, match='phase_angle'):
@@ -398,11 +399,11 @@ def test_invalid_phase_angle_is_rejected(axis_facets, phase_angle):
 def test_invalid_expansion_order_is_rejected(axis_facets, order, error):
     body = Body(axis_facets[:1], Material(100.0), 4.0)
     with pytest.raises(error, match='expansion_order'):
-        Scene(body, 1.0, expansion_order=order)
+        ConvexScene(body, 1.0, expansion_order=order)
 
 
 def test_solar_cosmu_parameters_for_polar_spin(axis_facets):
-    scene = Scene(Body(axis_facets[:2], Material(200.0), 4.0), 1.0)
+    scene = ConvexScene(Body(axis_facets[:2], Material(200.0), 4.0), 1.0)
     parameters = scene._solar_cosmu()
     assert isinstance(parameters, tuple)
     amplitude, phase, offset = parameters
@@ -413,7 +414,7 @@ def test_solar_cosmu_parameters_for_polar_spin(axis_facets):
 
 def test_solar_cosmu_reproduces_rotation_about_diagonal_axis(axis_facets):
     body = Body(axis_facets, Material(200.0), rotation_period=12.0)
-    scene = Scene(body, 1.0, pole=(np.pi / 4, np.arcsin(1 / np.sqrt(3))))
+    scene = ConvexScene(body, 1.0, pole=(np.pi / 4, np.arcsin(1 / np.sqrt(3))))
     initial = scene.normals(0)
     # Positive 120 degrees about (1, 1, 1) cycles external components.
     assert_allclose(scene.normals(4), initial[:, [2, 0, 1]], atol=1e-15)
@@ -434,7 +435,7 @@ def test_solar_cosmu_reproduces_rotation_about_diagonal_axis(axis_facets):
 
 
 def test_solar_cosmu_zero_amplitude_has_zero_phase(axis_facets):
-    scene = Scene(
+    scene = ConvexScene(
         Body(axis_facets, Material(200.0), 4.0), 1.0, pole=(0.0, 0.0)
     )
     amplitude, phase, offset = scene._solar_cosmu()
@@ -445,7 +446,9 @@ def test_solar_cosmu_zero_amplitude_has_zero_phase(axis_facets):
 
 @pytest.mark.parametrize('facet_count', [1, 2, 3])
 def test_q0_has_one_coefficient_per_facet(axis_facets, facet_count):
-    scene = Scene(Body(axis_facets[:facet_count], Material(100.0), 100.0), 1.0)
+    scene = ConvexScene(
+        Body(axis_facets[:facet_count], Material(100.0), 100.0), 1.0
+    )
     assert scene.q0.shape == (facet_count,)
     assert_allclose(
         scene.q0, np.array([2 / np.pi, 2 / np.pi, 0])[:facet_count], atol=1e-15
@@ -454,46 +457,48 @@ def test_q0_has_one_coefficient_per_facet(axis_facets, facet_count):
 
 @pytest.mark.parametrize('facet_count', [1, 2, 4])
 @pytest.mark.parametrize('pole', [(0.0, np.pi / 2), (0.4, 0.6)])
-def test_solar_cosmu_matches_rotating_facets(axis_facets, facet_count, pole):
+@pytest.mark.parametrize('expansion_order', [0, 16])
+def test_solar_cosmu_matches_rotating_facets(
+    axis_facets, facet_count, pole, expansion_order
+):
     facets = axis_facets[:2] + [
         Facet(axis_facets[0].vertices[::-1]),
         Facet(axis_facets[1].vertices[::-1]),
     ]
-    scene = Scene(
+    scene = ConvexScene(
         Body(facets[:facet_count], Material(100.0), 100.0),
         1.0,
         pole=pole,
-        expansion_order=64,
+        expansion_order=expansion_order,
     )
     times = np.linspace(-20, 120, 101)
-    expected = np.maximum(
-        np.column_stack([
-            scene.normals(time) @ scene.sun_direction for time in times
-        ]),
-        0.0,
-    )
+    expected = np.column_stack([
+        scene.normals(time) @ scene.sun_direction for time in times
+    ])
     actual = scene.solar_cosmu(times)
     assert actual.shape == (facet_count, times.size)
-    assert_allclose(actual, expected, atol=0.005, rtol=0)
+    assert np.any(actual < 0.0)
+    assert_allclose(actual, expected, atol=1e-15)
 
 
 @pytest.mark.parametrize('times', [np.array([]), np.array([0]), [0, 1, 2]])
-def test_solar_cosmu_zeroth_order_keeps_facet_and_time_axes(
+def test_solar_cosmu_keeps_facet_and_time_axes_without_heating_harmonics(
     axis_facets, times
 ):
-    scene = Scene(
+    scene = ConvexScene(
         Body(axis_facets[:1], Material(100.0), 100.0), 1.0, expansion_order=0
     )
     actual = scene.solar_cosmu(times)
     assert actual.shape == (1, len(times))
-    assert_allclose(actual, np.full((1, len(times)), 1 / np.pi))
+    expected = np.cos(scene.body.angular_frequency * np.asarray(times))
+    assert_allclose(actual, expected[np.newaxis, :], atol=1e-15)
 
 
 @pytest.mark.parametrize(
     'times', [0.0, [[0, 1]], [np.nan], [np.inf], [-np.inf]]
 )
 def test_solar_cosmu_rejects_invalid_times(axis_facets, times):
-    scene = Scene(Body(axis_facets[:1], Material(100.0), 100.0), 1.0)
+    scene = ConvexScene(Body(axis_facets[:1], Material(100.0), 100.0), 1.0)
     with pytest.raises(ValueError, match='t must'):
         scene.solar_cosmu(times)
 
@@ -505,7 +510,7 @@ def test_observer_cosmu_matches_normal_projection(
     axis_facets, facet_count, pole, phase_angle
 ):
     body = Body(axis_facets[:facet_count], Material(100.0), 4.0)
-    scene = Scene(body, 1.0, phase_angle, pole=pole)
+    scene = ConvexScene(body, 1.0, phase_angle, pole=pole)
     times = np.array([4.0, 0.7, -1.0, 2.3, 0.7, 0.0])
     expected = np.column_stack([
         scene.normals(time) @ scene.observer_direction for time in times
@@ -521,7 +526,7 @@ def test_observer_cosmu_matches_normal_projection(
 def test_observer_cosmu_keeps_facet_and_time_axes(
     axis_facets, facet_count, time_count
 ):
-    scene = Scene(
+    scene = ConvexScene(
         Body(axis_facets[:facet_count], Material(100.0), 4.0), 1.0, 0.0
     )
     times = np.ones(time_count)
@@ -538,6 +543,6 @@ def test_observer_cosmu_keeps_facet_and_time_axes(
     'times', [0.0, [[0, 1]], [np.nan], [np.inf], [-np.inf]]
 )
 def test_observer_cosmu_rejects_invalid_times(axis_facets, times):
-    scene = Scene(Body(axis_facets[:1], Material(100.0), 4.0), 1.0)
+    scene = ConvexScene(Body(axis_facets[:1], Material(100.0), 4.0), 1.0)
     with pytest.raises(ValueError, match='t must'):
         scene.observer_cosmu(times)

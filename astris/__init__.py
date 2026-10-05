@@ -4,11 +4,11 @@
 from .material import Material
 from .facet import Facet
 from .body import Body
-from .scene import Scene
+from .scene import BaseScene, ConvexScene, Scene
 
 from . import geometry
 
-__version__ = '0.0.6'
+__version__ = '0.1.0'
 
 __all__ = [
     'body',
@@ -18,5 +18,7 @@ __all__ = [
     'Body',
     'Facet',
     'Material',
+    'BaseScene',
+    'ConvexScene',
     'Scene',
 ]

@@ -5,7 +5,7 @@ package for modeling the thermal response of rotating asteroids. It
 represents the surface with triangular facets and calculates solar
 illumination, surface and subsurface temperatures, and thermal emission.
 
-Models rotate about their local +z axis. A `Scene` sets the spin pole and
+Models rotate about their local +z axis. A scene sets the spin pole and
 observation geometry in an external frame, where +x points toward the Sun
 and +z is the solar-system north pole. Sunlight is approximated as parallel
 rays. The observer lies in the external xy plane, with phase angle π/2
@@ -43,11 +43,11 @@ rotation:
 ```python
 import numpy as np
 
-from astris import Scene
+from astris import ConvexScene
 from astris.body import create_spherical_body
 
 body = create_spherical_body(nside=16, rotation_period=4.0 * 3600.0)
-scene = Scene(body, distance=1.0)
+scene = ConvexScene(body, distance=1.0)
 times = np.linspace(0.0, body.rotation_period, 24, endpoint=False)
 
 temperature = scene.surface_temperature(times)
@@ -58,6 +58,11 @@ Times are in seconds and `distance` is in astronomical units. The output
 contains temperatures in kelvin, with rows for facets and columns for
 sampling times.
 
+`ConvexScene` assumes a convex body without mutual facet occultation.
+Scene settings are immutable, while `body.material` properties can be
+updated. `BaseScene` defines the shared interface; the general-mesh
+`Scene` is currently abstract.
+
 ## Package structure
 
 | Module | Role |
@@ -65,6 +70,6 @@ sampling times.
 | `astris.facet` | `Facet`: triangular geometry, area, and unit normal. |
 | `astris.material` | `Material`: surface thermal and optical properties. |
 | `astris.body` | `Body`: surface mesh, shared material, spin period, and body factories. |
-| `astris.scene` | `Scene`: model placement, illumination, observation, and temperature calculations. |
+| `astris.scene` | `BaseScene` and `ConvexScene`: model placement, illumination, observation, and temperature calculations. |
 | `astris.geometry` | Fibonacci sphere sampling and surface tessellation. |
 | `astris.emission` | `Blackbody`: spectral radiance from Planck's law. |
