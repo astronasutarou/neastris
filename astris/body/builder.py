@@ -17,6 +17,7 @@ __all__ = [
     'create_single_facet_body',
     'create_double_facet_body',
     'create_pyramid_body',
+    'create_concave_body',
     'create_spherical_body',
     'create_random_convex_body',
 ]
@@ -169,6 +170,76 @@ def create_pyramid_body(
         facets=facets,
         material=Material(thermal_inertia=thermal_inertia),
         rotation_period=rotational_period,
+    )
+
+
+def create_concave_body(
+    thermal_inertia: float = 100.0,
+    rotation_period: float = 100.0,
+    transform_matrix: ArrayLike = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    ),
+) -> Body:
+    """Transform a square pyramid with an indented base.
+
+    The reference outer pyramid has height 1, apex [-2/3, 0, 0], and a
+    square base of side length 2 in the plane x = 1/3. The whole base is
+    indented toward -x to [0, 0, 0], giving a depth of 1/3 of the outer
+    height. The eight facets have outward normals, including those
+    facing into the cavity. Other material properties use Material defaults.
+
+    Arguments:
+        thermal_inertia (float):
+            Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
+        rotation_period (float):
+            Finite, positive spin period in seconds. Defaults to 100.0.
+        transform_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v in the initial model
+            frame. Defaults to the identity matrix.
+
+    Returns:
+        Body:
+            A closed, concave body with four outer facets and four cavity
+            facets, in that order. The cavity apex remains at the origin.
+    """
+    matrix = np.asarray(transform_matrix, dtype=np.float64)
+    if matrix.shape != (3, 3):
+        raise ValueError('transform_matrix must have shape (3, 3)')
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError('transform_matrix must contain finite values')
+    orientation, _ = np.linalg.slogdet(matrix)
+    if orientation == 0:
+        raise ValueError('transform_matrix must be nonsingular')
+
+    vertices = np.array([
+        (-2.0 / 3.0, 0.0, 0.0),
+        (1.0 / 3.0, -1.0, -1.0),
+        (1.0 / 3.0, 1.0, -1.0),
+        (1.0 / 3.0, 1.0, 1.0),
+        (1.0 / 3.0, -1.0, 1.0),
+        (0.0, 0.0, 0.0),
+    ])
+    indices = np.array([
+        (0, 2, 1),
+        (0, 3, 2),
+        (0, 4, 3),
+        (0, 1, 4),
+        (5, 1, 2),
+        (5, 2, 3),
+        (5, 3, 4),
+        (5, 4, 1),
+    ])
+    triangles = vertices[indices] @ matrix.T
+    if orientation < 0:
+        triangles = triangles[:, ::-1, :]
+    facets = [Facet(triangle) for triangle in triangles]
+    return Body(
+        facets=facets,
+        material=Material(thermal_inertia=thermal_inertia),
+        rotation_period=rotation_period,
     )
 
 

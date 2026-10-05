@@ -9,6 +9,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Body, Facet, Material
 from astris.body import (
+    create_concave_body,
     create_double_facet_body,
     create_pyramid_body,
     create_random_convex_body,
@@ -211,7 +212,12 @@ def test_factories_create_model_geometry(factory, expected_normals):
 
 @pytest.mark.parametrize(
     'factory',
-    [create_single_facet_body, create_double_facet_body, create_pyramid_body],
+    [
+        create_single_facet_body,
+        create_double_facet_body,
+        create_pyramid_body,
+        create_concave_body,
+    ],
 )
 def test_factory_default_transform_is_identity(factory):
     default = factory()
@@ -284,7 +290,12 @@ def test_factory_transforms_vertices_and_recomputes_geometry(
 
 @pytest.mark.parametrize(
     'factory',
-    [create_single_facet_body, create_double_facet_body, create_pyramid_body],
+    [
+        create_single_facet_body,
+        create_double_facet_body,
+        create_pyramid_body,
+        create_concave_body,
+    ],
 )
 @pytest.mark.parametrize(
     'matrix',
@@ -383,6 +394,90 @@ def test_pyramid_factory_preserves_transform_and_outward_normals(matrix):
 def test_pyramid_factory_rejects_flattened_body():
     with pytest.raises(ValueError, match='nondegenerate'):
         create_pyramid_body(transform_matrix=np.diag([1.0, 1.0, 0.0]))
+
+
+def test_concave_factory_creates_closed_indented_square_pyramid():
+    body = create_concave_body()
+    triangles = body.vertices()
+    vertices = np.unique(triangles.reshape(-1, 3), axis=0)
+    base = vertices[vertices[:, 0] == 1.0 / 3.0]
+    normals = body.normals()
+    centroids = triangles.mean(axis=1)
+    edges = Counter()
+    for triangle in triangles:
+        points = [tuple(vertex) for vertex in triangle]
+        edges.update(zip(points, points[1:] + points[:1]))
+
+    assert triangles.shape == (8, 3, 3)
+    assert vertices.shape == (6, 3)
+    assert body.material.thermal_inertia == 100.0
+    assert body.rotation_period == 100.0
+    assert np.any(np.all(vertices == [-2.0 / 3.0, 0.0, 0.0], axis=1))
+    assert_array_equal(base[:, 1:], [[-1, -1], [-1, 1], [1, -1], [1, 1]])
+    assert_array_equal(triangles[4:, 0], np.zeros((4, 3)))
+    outer_height = vertices[:, 0].max() - vertices[:, 0].min()
+    cavity_depth = base[0, 0]
+    assert cavity_depth / outer_height == pytest.approx(1.0 / 3.0)
+    assert np.all(body.areas > 0.0)
+    assert np.all(normals[:4, 0] < 0.0)
+    assert np.all(normals[4:, 0] > 0.0)
+    assert len(edges) == 24
+    assert all(
+        count == 1 and edges[v, u] == 1 for (u, v), count in edges.items()
+    )
+    assert body.areas @ np.sum(
+        normals * centroids, axis=1
+    ) / 3 == pytest.approx(8.0 / 9.0)
+    # A concave surface has vertices outside some outward facet half-spaces.
+    distances = np.sum(
+        (vertices[np.newaxis, :, :] - triangles[:, 0, np.newaxis, :])
+        * normals[:, np.newaxis, :],
+        axis=-1,
+    )
+    assert np.any(distances > 1e-12)
+
+
+@pytest.mark.parametrize(
+    'matrix',
+    [
+        np.diag([2.0, 3.0, 4.0]),
+        np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], dtype=float),
+        np.array([[2, 0.5, 0], [0, 3, 0.2], [0, 0, -4]], dtype=float),
+    ],
+    ids=['scale', 'rotation', 'shear-and-reflection'],
+)
+def test_concave_factory_preserves_transform_and_outward_normals(matrix):
+    reference = create_concave_body()
+    expected_vertices = reference.vertices() @ matrix.T
+    expected_normals = reference.normals() @ np.linalg.inv(matrix)
+    expected_normals /= np.linalg.norm(expected_normals, axis=1, keepdims=True)
+    expected_volume = abs(np.linalg.det(matrix)) * 8.0 / 9.0
+    if np.linalg.det(matrix) < 0.0:
+        expected_vertices = expected_vertices[:, ::-1, :]
+    body = create_concave_body(
+        thermal_inertia=250.0,
+        rotation_period=3600.0,
+        transform_matrix=matrix,
+    )
+    matrix[:] = 0.0
+    normals = body.normals()
+    centroids = body.vertices().mean(axis=1)
+
+    assert body.material.thermal_inertia == 250.0
+    assert body.rotation_period == 3600.0
+    assert_allclose(body.vertices(), expected_vertices)
+    assert_allclose(normals, expected_normals)
+    assert body.areas @ np.sum(
+        normals * centroids, axis=1
+    ) / 3 == pytest.approx(expected_volume)
+
+
+@pytest.mark.parametrize(
+    'matrix', [np.zeros((3, 3)), np.diag([1.0, 1.0, 0.0])]
+)
+def test_concave_factory_rejects_singular_transform(matrix):
+    with pytest.raises(ValueError, match='nonsingular'):
+        create_concave_body(transform_matrix=matrix)
 
 
 @pytest.mark.parametrize('nside', [2, np.int64(10)])
