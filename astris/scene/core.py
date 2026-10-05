@@ -156,6 +156,21 @@ class Scene:
         """
         return self.body.normals(t) @ self._rotation_matrix.T
 
+    def vertices(self, t: float = 0.0) -> NDArray:
+        """Return external-frame facet vertices after model spin and placement.
+
+        Arguments:
+            t (float):
+                Finite scalar time in seconds from the initial model
+                geometry. Negative times rotate in the opposite direction.
+
+        Returns:
+            NDArray:
+                External-frame vertices with shape (N, 3, 3), in facet
+                order, using Q @ Rz(body.angular_frequency * t).
+        """
+        return self.body.vertices(t) @ self._rotation_matrix.T
+
     def _incidence_coefficients(
         self, direction: NDArray
     ) -> tuple[NDArray, NDArray, NDArray]:

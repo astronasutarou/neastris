@@ -39,6 +39,7 @@ class Body:
     facets: Sequence[Facet]
     material: Material
     rotation_period: float
+    _vertices: NDArray = field(init=False, repr=False, compare=False)
     _normals: NDArray = field(init=False, repr=False, compare=False)
     _areas: NDArray = field(init=False, repr=False, compare=False)
 
@@ -56,14 +57,19 @@ class Body:
         if not np.isfinite(rotation_period) or rotation_period <= 0:
             raise ValueError('rotation_period must be finite and positive')
 
+        vertices = np.asarray(
+            [facet.vertices for facet in facets], dtype=np.float64
+        )
         normals = np.asarray(
             [facet.normal for facet in facets], dtype=np.float64
         )
         areas = np.asarray([facet.area for facet in facets], dtype=np.float64)
+        vertices.setflags(write=False)
         normals.setflags(write=False)
         areas.setflags(write=False)
         object.__setattr__(self, 'facets', facets)
         object.__setattr__(self, 'rotation_period', rotation_period)
+        object.__setattr__(self, '_vertices', vertices)
         object.__setattr__(self, '_normals', normals)
         object.__setattr__(self, '_areas', areas)
 
@@ -88,7 +94,27 @@ class Body:
         """The spin angular frequency in rad/s, equal to 2 pi / period."""
         return 2.0 * np.pi / self.rotation_period
 
-    def normals(self, t: float) -> NDArray:
+    def _rotation_matrix(self, t: float) -> NDArray:
+        """Return the model-frame rotation Rz(angular_frequency * t).
+
+        Arguments:
+            t (float):
+                Finite scalar time in seconds from the initial geometry.
+
+        Returns:
+            NDArray:
+                Rotation matrix with shape (3, 3), acting on column
+                vectors. Positive rotation takes model +x toward +y.
+        """
+        time = np.asarray(t, dtype=np.float64)
+        if time.ndim != 0 or not np.isfinite(time):
+            raise ValueError('t must be a finite scalar time in seconds')
+
+        phase = self.angular_frequency * float(time)
+        c, s = np.cos(phase), np.sin(phase)
+        return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+    def normals(self, t: float = 0.0) -> NDArray:
         """Return normals rotated about +z in the model coordinate frame.
 
         Positive rotation takes model +x toward +y. The Scene pole is
@@ -98,18 +124,27 @@ class Body:
             t (float):
                 Finite scalar time in seconds, measured from the initial
                 model geometry. Negative times rotate in the opposite
-                direction.
+                direction. Defaults to 0.0.
 
         Returns:
             NDArray:
                 Model-frame unit normals with shape (N, 3), in facet
                 order.
         """
-        time = np.asarray(t, dtype=np.float64)
-        if time.ndim != 0 or not np.isfinite(time):
-            raise ValueError('t must be a finite scalar time in seconds')
+        return self._normals @ self._rotation_matrix(t).T
 
-        angle = self.angular_frequency * float(time)
-        c, s = np.cos(angle), np.sin(angle)
-        vx, vy, vz = self._normals.T
-        return np.column_stack((vx * c - vy * s, vx * s + vy * c, vz))
+    def vertices(self, t: float = 0.0) -> NDArray:
+        """Return vertices rotated about +z in the model coordinate frame.
+
+        Arguments:
+            t (float):
+                Finite scalar time in seconds, measured from the initial
+                model geometry. Negative times rotate in the opposite
+                direction. Defaults to 0.0.
+
+        Returns:
+            NDArray:
+                Model-frame vertices with shape (N, 3, 3), in facet
+                order.
+        """
+        return self._vertices @ self._rotation_matrix(t).T
