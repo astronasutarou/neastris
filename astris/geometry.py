@@ -15,30 +15,46 @@ from scipy.spatial import ConvexHull, QhullError
 __all__ = [
     'fibonacci_sphere',
     'tessellation',
-    'sample_facet_points',
 ]
 
-_FACET_SAMPLE_WEIGHTS = (
-    np.array([(7 - i - j, j, i) for i in range(8) for j in range(8 - i)]) / 7.0
-)
-_FACET_SAMPLE_WEIGHTS.setflags(write=False)
 
-# Centroids of the 36 equal-area triangles from six divisions per edge.
-_FACET_CENTROID_WEIGHTS = (
-    np.array(
-        [
-            (6 - i - j - 2 / 3, j + 1 / 3, i + 1 / 3)
-            for i in range(6)
-            for j in range(6 - i)
-        ]
-        + [
-            (6 - i - j - 4 / 3, j + 2 / 3, i + 2 / 3)
-            for i in range(5)
-            for j in range(5 - i)
-        ]
-    )
-    / 6.0
-)
+def _equal_area_subtriangles(n: int) -> NDArray:
+    """Partition a barycentric reference triangle into equal-area triangles.
+
+    Each edge is divided into n equal intervals, producing n² triangles.
+
+    Arguments:
+        n (int):
+            Positive number of divisions per edge.
+
+    Returns:
+        NDArray:
+            Barycentric vertex coordinates with shape (n², 3, 3).
+            Each subtriangle has 1 / n² of the reference triangle's area.
+    """
+    if not isinstance(n, (int, np.integer)) or isinstance(n, (bool, np.bool_)):
+        raise TypeError('n must be an integer')
+    if n < 1:
+        raise ValueError('n must be positive')
+    triangles = []
+    for i in range(n):
+        for j in range(n - i):
+            k = n - i - j
+            triangles.append([
+                (k, j, i),
+                (k - 1, j + 1, i),
+                (k - 1, j, i + 1),
+            ])
+            if k > 1:
+                triangles.append([
+                    (k - 1, j + 1, i),
+                    (k - 2, j + 1, i + 1),
+                    (k - 1, j, i + 1),
+                ])
+    return np.asarray(triangles, dtype=np.float64) / n
+
+
+_FACET_CENTROID_WEIGHTS = _equal_area_subtriangles(8).mean(axis=1)
 _FACET_CENTROID_WEIGHTS.setflags(write=False)
 
 
@@ -146,36 +162,12 @@ def tessellation(points: NDArray) -> list[NDArray]:
     return list(triangles)
 
 
-def sample_facet_points(vertices: NDArray) -> NDArray:
-    """Return 36 uniformly spaced barycentric samples of each triangle.
-
-    Each edge is divided into seven equal intervals. The lattice includes
-    three vertices, 18 additional edge points, and 15 interior points.
-
-    Arguments:
-        vertices (NDArray):
-            Finite Cartesian vertex coordinates with shape (N, 3, 3),
-            where N is the number of facets.
-
-    Returns:
-        NDArray:
-            Sample coordinates with shape (N, 36, 3), preserving facet
-            order, coordinate frame, and units.
-    """
-    vertices = np.asarray(vertices, dtype=np.float64)
-    if vertices.ndim != 3 or vertices.shape[1:] != (3, 3):
-        raise ValueError('vertices must have shape (N, 3, 3)')
-    if not np.all(np.isfinite(vertices)):
-        raise ValueError('vertices must contain only finite coordinates')
-
-    return _FACET_SAMPLE_WEIGHTS @ vertices
-
-
 @dataclass(frozen=True, eq=False)
 class Raycaster:
     """Estimate the occluded area fraction of each triangular facet.
 
-    Each facet is sampled at the centroids of 36 equal-area subtriangles.
+    Each facet is sampled at the centroids of 64 equal-area subtriangles,
+    formed by dividing each edge into eight equal intervals.
     A sample is occluded if its ray intersects this mesh, including the
     body itself. Rays and vertices share the initial model frame.
 
@@ -248,10 +240,9 @@ class Raycaster:
 
     @staticmethod
     def _build_samples(vertices: NDArray) -> NDArray:
-        """Return centroids of 36 equal-area subtriangles per facet.
+        """Return centroids of 64 equal-area subtriangles per facet.
 
-        Each edge is divided into six equal intervals. All samples lie
-        strictly inside a nondegenerate facet.
+        All samples lie strictly inside a nondegenerate facet.
 
         Arguments:
             vertices (NDArray):
@@ -259,7 +250,7 @@ class Raycaster:
 
         Returns:
             NDArray:
-                Interior coordinates with shape (N, 36, 3), preserving
+                Interior coordinates with shape (N, 64, 3), preserving
                 facet order, coordinate frame, and units.
         """
         vertices = np.asarray(vertices, dtype=np.float64)
@@ -331,7 +322,7 @@ class Raycaster:
         Returns:
             NDArray:
                 Fractions with shape (N,), in facet order. Each value is
-                the number of occluded samples divided by 36: 0 means
+                the number of occluded samples divided by 64: 0 means
                 unobscured and 1 means fully occluded.
         """
         direction = np.asarray(direction, dtype=np.float64)
