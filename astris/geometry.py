@@ -1,17 +1,45 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Fibonacci sphere sampling and outward-oriented surface triangles."""
+"""Sphere sampling, surface triangulation, and facet point sampling."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 import numpy as np
+import open3d as o3d
 from numpy.typing import NDArray
 from scipy.spatial import ConvexHull, QhullError
+
 
 __all__ = [
     'fibonacci_sphere',
     'tessellation',
+    'sample_facet_points',
 ]
+
+_FACET_SAMPLE_WEIGHTS = (
+    np.array([(7 - i - j, j, i) for i in range(8) for j in range(8 - i)]) / 7.0
+)
+_FACET_SAMPLE_WEIGHTS.setflags(write=False)
+
+# Centroids of the 36 equal-area triangles from six divisions per edge.
+_FACET_CENTROID_WEIGHTS = (
+    np.array(
+        [
+            (6 - i - j - 2 / 3, j + 1 / 3, i + 1 / 3)
+            for i in range(6)
+            for j in range(6 - i)
+        ]
+        + [
+            (6 - i - j - 4 / 3, j + 2 / 3, i + 2 / 3)
+            for i in range(5)
+            for j in range(5 - i)
+        ]
+    )
+    / 6.0
+)
+_FACET_CENTROID_WEIGHTS.setflags(write=False)
 
 
 def fibonacci_sphere(
@@ -116,3 +144,157 @@ def tessellation(points: NDArray) -> list[NDArray]:
     inward = np.sum(normals * hull.equations[:, :3], axis=1) < 0.0
     triangles[inward] = triangles[inward, ::-1]
     return list(triangles)
+
+
+def sample_facet_points(vertices: NDArray) -> NDArray:
+    """Return 36 uniformly spaced barycentric samples of each triangle.
+
+    Each edge is divided into seven equal intervals. The lattice includes
+    three vertices, 18 additional edge points, and 15 interior points.
+
+    Arguments:
+        vertices (NDArray):
+            Finite Cartesian vertex coordinates with shape (N, 3, 3),
+            where N is the number of facets.
+
+    Returns:
+        NDArray:
+            Sample coordinates with shape (N, 36, 3), preserving facet
+            order, coordinate frame, and units.
+    """
+    vertices = np.asarray(vertices, dtype=np.float64)
+    if vertices.ndim != 3 or vertices.shape[1:] != (3, 3):
+        raise ValueError('vertices must have shape (N, 3, 3)')
+    if not np.all(np.isfinite(vertices)):
+        raise ValueError('vertices must contain only finite coordinates')
+
+    return _FACET_SAMPLE_WEIGHTS @ vertices
+
+
+@dataclass(frozen=True, eq=False)
+class Raycaster:
+    vertices: o3d.core.Tensor = field(compare=False)
+    indices: o3d.core.Tensor = field(init=False, repr=False, compare=False)
+    samples: NDArray = field(init=False, repr=False, compare=False)
+    scene: o3d.t.geometry.RaycastingScene = field(init=False, compare=False)
+
+    def __post_init__(self):
+        vertices = np.asarray(self.vertices)
+        if vertices.ndim != 3 or vertices.shape[1:] != (3, 3):
+            raise ValueError('vertices must have shape (N, 3, 3)')
+        if not np.all(np.isfinite(vertices)):
+            raise ValueError('vertices must contain only finite coordinates')
+
+        samples = self._build_samples(vertices)
+        indices = self._build_indices(vertices)
+        vertices = self._build_vertices(vertices)
+
+        mesh = o3d.t.geometry.TriangleMesh(
+            vertex_positions=vertices,
+            triangle_indices=indices,
+        )
+        scene = o3d.t.geometry.RaycastingScene()
+        _ = scene.add_triangles(mesh)
+
+        object.__setattr__(self, 'vertices', vertices)
+        object.__setattr__(self, 'indices', indices)
+        object.__setattr__(self, 'samples', samples)
+        object.__setattr__(self, 'scene', scene)
+
+    @staticmethod
+    def _build_vertices(vertices: NDArray) -> o3d.core.Tensor:
+        vertices = np.asarray(vertices).reshape(-1, 3)
+        return o3d.core.Tensor(vertices, dtype=o3d.core.Dtype.Float32)
+
+    @staticmethod
+    def _build_indices(vertices: NDArray) -> o3d.core.Tensor:
+        vertices = np.asarray(vertices).reshape(-1, 3)
+        vertex_indices = np.arange(vertices.shape[0]).reshape(-1, 3)
+        return o3d.core.Tensor(vertex_indices, dtype=o3d.core.Dtype.Int32)
+
+    @staticmethod
+    def _build_samples(vertices: NDArray) -> NDArray:
+        """Return centroids of 36 equal-area subtriangles per facet.
+
+        Arguments:
+            vertices (NDArray):
+                Facet vertex coordinates with shape (N, 3, 3).
+
+        Returns:
+            NDArray:
+                Interior sample coordinates with shape (N, 36, 3).
+        """
+        vertices = np.asarray(vertices, dtype=np.float64)
+        return _FACET_CENTROID_WEIGHTS @ vertices
+
+    @staticmethod
+    def sun_direction(phase: NDArray, pole: tuple[float, float]) -> NDArray:
+        """Return unit directions toward the Sun in the initial model frame.
+
+        External +x is transformed by Rz(-phase) @ Q.T, where
+        Q = Rz(longitude) @ Ry(pi / 2 - latitude), as in Scene.
+
+        Arguments:
+            phase (NDArray):
+                Finite spin phases in radians with shape (N,), measured
+                from the initial model orientation. Positive rotation
+                takes model +x toward +y.
+            pole (tuple[float, float]):
+                Finite spin-axis longitude and latitude in the external
+                frame, in radians. Latitude must lie in [-pi / 2, pi / 2],
+                as in Scene.pole.
+
+        Returns:
+            NDArray:
+                Unit directions toward the Sun with shape (N, 3), where
+                N = phase.size, in phase order and expressed in the
+                coordinate frame of the unrotated model geometry.
+        """
+        phase = np.asarray(phase, dtype=np.float64)
+        if phase.ndim != 1 or not np.all(np.isfinite(phase)):
+            raise ValueError(
+                'phase must be a finite one-dimensional array in radians'
+            )
+        pole = np.asarray(pole, dtype=np.float64)
+        if pole.shape != (2,) or not np.all(np.isfinite(pole)):
+            raise ValueError(
+                'pole must contain a finite longitude and latitude'
+            )
+        if not -np.pi / 2 <= pole[1] <= np.pi / 2:
+            raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
+
+        longitude, latitude = pole
+        dx = np.cos(longitude) * np.sin(latitude)
+        dy = -np.sin(longitude)
+        dz = np.cos(longitude) * np.cos(latitude)
+        c, s = np.cos(phase), np.sin(phase)
+        return np.column_stack((
+            c * dx + s * dy,
+            -s * dx + c * dy,
+            np.full_like(phase, dz),
+        ))
+
+    def _eval(self, direction: NDArray, offset: float = 1e-3) -> NDArray:
+        direction = np.asarray(direction, dtype=np.float64)
+        if direction.shape != (3,):
+            raise ValueError('direction must have shape (3,)')
+        if not np.all(np.isfinite(direction)):
+            raise ValueError('direction must contain only finite coordinates')
+
+        rays = np.empty((self.samples.shape[:-1] + (6,)), dtype=np.float32)
+        rays[..., :3] = self.samples
+        rays[..., 3:] = direction
+        rays = o3d.core.Tensor(rays)
+
+        hit = self.scene.test_occlusions(rays, tnear=offset).numpy()
+        return hit.mean(axis=1)
+
+    def evaluate(
+        self,
+        pole: tuple[float, float],
+        n_sampling: int = 3600,
+        offset: float = 1e-3,
+    ) -> NDArray:
+        phase = np.linspace(0, 2 * np.pi, n_sampling, endpoint=False)
+        direction = self.sun_direction(phase, pole)
+        return np.array([self._eval(d, offset=offset) for d in direction]).T
