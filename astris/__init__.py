@@ -8,7 +8,7 @@ from .scene import Scene
 
 from . import geometry
 
-__version__ = '0.0.3'
+__version__ = '0.0.4'
 
 __all__ = [
     'body',
