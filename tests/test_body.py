@@ -11,6 +11,7 @@ from astris import Body, Facet, Material
 from astris.body import (
     create_double_facet_body,
     create_pyramid_body,
+    create_random_convex_body,
     create_single_facet_body,
     create_spherical_body,
 )
@@ -397,3 +398,49 @@ def test_spherical_factory_rejects_insufficient_points(nside):
 def test_spherical_factory_rejects_invalid_transform(matrix):
     with pytest.raises(ValueError):
         create_spherical_body(10, transform_matrix=matrix)
+
+
+def test_random_convex_factory_creates_closed_outward_convex_body():
+    body = create_random_convex_body(n_points=64)
+    triangles = body.vertices()
+    vertices = np.unique(triangles.reshape(-1, 3), axis=0)
+    normals = body.normals()
+    distances = np.sum(
+        (vertices[np.newaxis, :, :] - triangles[:, 0, np.newaxis, :])
+        * normals[:, np.newaxis, :],
+        axis=-1,
+    )
+    edges = Counter()
+    for triangle in triangles:
+        indices = [tuple(vertex) for vertex in triangle]
+        edges.update(zip(indices, indices[1:] + indices[:1]))
+
+    assert len(body.facets) >= 4
+    assert np.all(body.areas > 0.0)
+    assert np.all(distances <= 1e-12)
+    assert all(
+        count == 1 and edges[v, u] == 1 for (u, v), count in edges.items()
+    )
+
+
+def test_random_convex_factory_is_reproducible_with_seed():
+    first = create_random_convex_body(n_points=64, random_seed=9)
+    repeated = create_random_convex_body(n_points=64, random_seed=9)
+    different = create_random_convex_body(n_points=64, random_seed=10)
+
+    assert_array_equal(first.vertices(), repeated.vertices())
+    assert not np.array_equal(first.vertices(), different.vertices())
+
+
+def test_random_convex_factory_preserves_transform_and_body_parameters():
+    reference = create_random_convex_body(n_points=64, random_seed=9)
+    matrix = np.array([[2.0, 0.5, 0.0], [0.0, 3.0, 0.2], [0.0, 0.0, 4.0]])
+    expected_vertices = reference.vertices() @ matrix.T
+    body = create_random_convex_body(
+        250.0, 3600.0, matrix, n_points=64, random_seed=9
+    )
+    matrix[:] = 0.0
+
+    assert body.material.thermal_inertia == 250.0
+    assert body.rotation_period == 3600.0
+    assert_allclose(body.vertices(), expected_vertices)

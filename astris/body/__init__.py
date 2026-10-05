@@ -8,6 +8,7 @@ from .builder import (
     create_double_facet_body,
     create_pyramid_body,
     create_spherical_body,
+    create_random_convex_body,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     'create_double_facet_body',
     'create_pyramid_body',
     'create_spherical_body',
+    'create_random_convex_body',
 ]
