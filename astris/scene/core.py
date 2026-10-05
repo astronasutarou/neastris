@@ -182,6 +182,7 @@ class Scene:
         ec: str = 'black',
         lw: float = 0.1,
         wavelength: float = 5.0,
+        percentile: tuple[float, float] = (2.0, 98.0),
     ) -> Poly3DCollection:
         """Return colored facet polygons in the external coordinate frame.
 
@@ -210,6 +211,9 @@ class Scene:
             wavelength (float):
                 Wavelength in micrometers, used only by 'thermal' and
                 'intensity'. Defaults to 5.0.
+            percentile (tuple[float, float]):
+                Lower and upper percentiles for scalar color limits.
+                Defaults to (2.0, 98.0).
 
         Returns:
             Poly3DCollection:
@@ -224,15 +228,15 @@ class Scene:
             fc = 1 / (1 + np.exp(-nmr))
         elif mode in ('temp', 'temperature'):
             ts = self.surface_temperature(t)
-            tm, tM = np.percentile(ts, [5, 95])
+            tm, tM = np.percentile(ts, percentile)
             fc = get_cmap(cmap)((ts - tm) / (tM - tm))
         elif mode in ('visible', 'lambert'):
             lx = self.lambert_reflection(t)
-            lm, lM = np.percentile(lx, [5, 95])
+            lm, lM = np.percentile(lx, percentile)
             fc = get_cmap(cmap)((lx - lm) / (lM - lm))
         elif mode in ('thermal', 'intensity'):
             lx = self.intensity(t, wavelength * 1e-6)[:, 0]
-            lm, lM = np.percentile(lx, [5, 95])
+            lm, lM = np.percentile(lx, percentile)
             fc = get_cmap(cmap)((lx - lm) / (lM - lm))
         else:
             raise ValueError(f'Unsupported mode: {mode}')
