@@ -68,6 +68,7 @@ def _thermal_parameter(Γ: float, ε: float, T0: NDArray, ω: float):
             Dimensionless thermal parameters with the shape of T0.
             Zero for nonpositive T0; scalar T0 gives a scalar result.
     """
+
     # Use a safe denominator for inactive, nonpositive T0 entries.
     hr = np.where(T0 > 0, 4 * ε * _SIGMA_SB * T0**3, 1.0)
 
@@ -96,6 +97,7 @@ def _thermal_amplitude(Γ: float, ε: float, T0: NDArray, ω: float):
             Response amplitudes in K·m²/W, with the shape of T0.
             Zero for nonpositive T0; scalar T0 gives a scalar result.
     """
+
     hr = np.where(T0 > 0, 4 * ε * _SIGMA_SB * T0**3, 1.0)
     Θ = _thermal_parameter(Γ, ε, T0, ω)
     return np.where(
@@ -125,5 +127,6 @@ def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float):
             Phase delays in radians, with the shape of T0.
             Zero for nonpositive T0; scalar T0 gives a scalar result.
     """
+
     Θ = _thermal_parameter(Γ, ε, T0, ω)
     return np.arctan2(Θ, Θ + 1)

@@ -94,4 +94,5 @@ class Blackbody:
                 Blackbody spectral radiance in W/(sr·m²·μm), with the
                 same broadcast shape as radiance(wavelength).
         """
+
         return self.radiance(wavelength)

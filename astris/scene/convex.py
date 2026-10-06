@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .base import BaseScene
-from .fourier import _cosmu_fourier_coefficients
+from .fourier import _mu_fourier_coefficients
 
 __all__ = ['ConvexScene']
 
@@ -20,7 +20,7 @@ class ConvexScene(BaseScene):
     """Immutable scene with analytic illumination for a convex body.
 
     Facets are assumed to have no mutual occultation. Heating uses the
-    Fourier series of max(solar_cosmu, 0), with harmonic k taking k times
+    Fourier series of max(solar_mu, 0), with harmonic k taking k times
     the fundamental phase. Arguments are the same as BaseScene.
     """
 
@@ -29,9 +29,10 @@ class ConvexScene(BaseScene):
 
     def __post_init__(self) -> None:
         """Initialize placement and the convex solar-heating spectrum."""
+
         super().__post_init__()
-        amplitude, phase, offset = self._solar_cosmu()
-        coefficients = _cosmu_fourier_coefficients(
+        amplitude, phase, offset = self._solar_mu()
+        coefficients = _mu_fourier_coefficients(
             self.expansion_order, amplitude, offset
         )
         coefficients.setflags(write=False)
@@ -39,7 +40,7 @@ class ConvexScene(BaseScene):
         object.__setattr__(self, '_coefficients', coefficients)
         object.__setattr__(self, '_phase', phase)
 
-    def _solar_cosmu(self) -> tuple[NDArray, NDArray, NDArray]:
+    def _solar_mu(self) -> tuple[NDArray, NDArray, NDArray]:
         """Return amplitude, phase, and offset for signed solar incidence.
 
         The signed incidence cosine is
@@ -52,6 +53,7 @@ class ConvexScene(BaseScene):
                 nonnegative, phases are radians, and offsets are
                 dimensionless. Zero amplitude has phase zero.
         """
+
         cos_coeff, sin_coeff, offset = self._incidence_coefficients(
             self.sun_direction
         )
@@ -72,6 +74,7 @@ class ConvexScene(BaseScene):
                 and fundamental phases with shape (N,), in facet order.
                 Coefficients are dimensionless and phases are radians.
         """
+
         return self._coefficients, self._phase
 
     def _harmonic_parameters(self, order: int) -> tuple[NDArray, NDArray]:
@@ -87,6 +90,7 @@ class ConvexScene(BaseScene):
                 with shape (N,). Phase is order times the fundamental
                 phase; order zero has constant contribution a_0 / 2.
         """
+
         return self._coefficients[:, order], order * self._phase
 
     def _observer_visibility(self, t: NDArray) -> NDArray:
@@ -100,6 +104,7 @@ class ConvexScene(BaseScene):
         Returns:
             NDArray:
                 Ones with shape (N, t.size), in facet and time order.
-                Facet orientation is accounted for by observer_cosmu.
+                Facet orientation is accounted for by observer_mu.
         """
+
         return np.ones((len(self.body.facets), t.size))

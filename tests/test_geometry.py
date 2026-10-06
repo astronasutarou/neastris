@@ -12,6 +12,8 @@ from astris.geometry import (
     Raycaster,
     _equal_area_subtriangles,
     fibonacci_sphere,
+    observer_direction,
+    sun_direction,
     tessellation,
 )
 
@@ -133,9 +135,7 @@ def test_tessellation_rejects_invalid_or_degenerate_points(points):
         (0.4, -0.3),
     ],
 )
-def test_raycaster_sun_direction_matches_scene_incidence(
-    axis_facets, phase, pole
-):
+def test_sun_direction_matches_scene_incidence(axis_facets, phase, pole):
     body = Body(axis_facets, Material(100.0), rotation_period=13.0)
     scene = ConvexScene(body, 1.0, pole=pole)
     times = phase / body.angular_frequency
@@ -143,7 +143,7 @@ def test_raycaster_sun_direction_matches_scene_incidence(
         scene.normals(time) @ scene.sun_direction for time in times
     ]).reshape(phase.size, len(body.facets))
 
-    direction = Raycaster.sun_direction(phase, pole)
+    direction = sun_direction(phase, pole)
 
     assert direction.shape == (phase.size, 3)
     assert_allclose(
@@ -156,14 +156,66 @@ def test_raycaster_sun_direction_matches_scene_incidence(
     )
 
 
-def test_raycaster_sun_direction_rotates_opposite_to_model_spin():
+def test_sun_direction_rotates_opposite_to_model_spin():
     assert_allclose(
-        Raycaster.sun_direction(np.array([np.pi / 2]), (0.0, np.pi / 2)),
+        sun_direction(np.array([np.pi / 2]), (0.0, np.pi / 2)),
         [[0.0, -1.0, 0.0]],
         atol=1e-15,
     )
 
 
+@pytest.mark.parametrize(
+    'phase',
+    [
+        np.array([]),
+        np.array([0.73]),
+        np.array([0.0, 0.73, -2.1, 2 * np.pi + 0.73]),
+    ],
+)
+@pytest.mark.parametrize(
+    'pole',
+    [(0.0, np.pi / 2), (0.0, 0.0), (0.0, -np.pi / 2), (0.4, -0.3)],
+)
+@pytest.mark.parametrize('phase_angle', [-np.pi, -np.pi / 2, 0.0, 0.7])
+def test_observer_direction_matches_scene_incidence(
+    axis_facets, phase, pole, phase_angle
+):
+    body = Body(axis_facets, Material(100.0), rotation_period=13.0)
+    scene = ConvexScene(body, 1.0, phase_angle=phase_angle, pole=pole)
+    times = phase / body.angular_frequency
+    expected = np.array([
+        scene.normals(time) @ scene.observer_direction for time in times
+    ]).reshape(phase.size, len(body.facets))
+
+    direction = observer_direction(phase, pole, phase_angle)
+
+    assert direction.shape == (phase.size, 3)
+    assert_allclose(np.linalg.norm(direction, axis=1), 1.0, atol=1e-15)
+    assert_allclose(direction @ body.normals(0.0).T, expected, atol=1e-15)
+
+
+def test_observer_direction_rotates_opposite_to_model_spin():
+    phase = np.array([0.0, np.pi / 2, np.pi])
+    assert_allclose(
+        observer_direction(phase, (0.0, np.pi / 2), np.pi / 2),
+        [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
+        atol=1e-15,
+    )
+
+
+@pytest.mark.parametrize(
+    'phase_angle', [np.nan, np.inf, -np.inf, np.pi + 0.1, -np.pi - 0.1]
+)
+def test_observer_direction_rejects_invalid_phase_angle(phase_angle):
+    with pytest.raises(ValueError, match='phase_angle'):
+        observer_direction(np.array([0.0]), (0.0, np.pi / 2), phase_angle)
+
+
+@pytest.mark.parametrize(
+    'direction_function',
+    [sun_direction, lambda phase, pole: observer_direction(phase, pole, 0.7)],
+    ids=['sun', 'observer'],
+)
 @pytest.mark.parametrize(
     'phase',
     [
@@ -174,11 +226,16 @@ def test_raycaster_sun_direction_rotates_opposite_to_model_spin():
         np.array([[0.0]]),
     ],
 )
-def test_raycaster_sun_direction_rejects_invalid_phase(phase):
+def test_model_direction_rejects_invalid_phase(direction_function, phase):
     with pytest.raises(ValueError, match='phase'):
-        Raycaster.sun_direction(phase, (0.0, np.pi / 2))
+        direction_function(phase, (0.0, np.pi / 2))
 
 
+@pytest.mark.parametrize(
+    'direction_function',
+    [sun_direction, lambda phase, pole: observer_direction(phase, pole, 0.7)],
+    ids=['sun', 'observer'],
+)
 @pytest.mark.parametrize(
     'pole',
     [
@@ -191,9 +248,9 @@ def test_raycaster_sun_direction_rejects_invalid_phase(phase):
         (0.0, -np.pi),
     ],
 )
-def test_raycaster_sun_direction_rejects_invalid_pole(pole):
+def test_model_direction_rejects_invalid_pole(direction_function, pole):
     with pytest.raises(ValueError, match='pole'):
-        Raycaster.sun_direction(np.array([0.0]), pole)
+        direction_function(np.array([0.0]), pole)
 
 
 @pytest.mark.parametrize('n', [1, 2, 8])
@@ -268,6 +325,7 @@ def test_raycaster_convex_facets_have_binary_visibility(pole, offset):
 @pytest.fixture
 def partially_visible_caster():
     """Parallel triangles with 3/4 of the rear triangle visible toward +x."""
+
     vertices = np.array([
         [[0, 0, 0], [0, 6, 0], [0, 0, 6]],
         [[1, 3, 0], [1, 6, 0], [1, 3, 3]],

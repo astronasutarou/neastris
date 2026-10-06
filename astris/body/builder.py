@@ -55,6 +55,7 @@ def create_single_facet_body(
             With the identity matrix, it is equilateral with area 1 and
             model-frame unit normal [1, 0, 0].
     """
+
     matrix = np.asarray(transform_matrix, dtype=np.float64)
     if matrix.shape != (3, 3):
         raise ValueError('transform_matrix must have shape (3, 3)')
@@ -107,6 +108,7 @@ def create_double_facet_body(
             with area 1 and their model-frame unit normals are [1, 0, 0]
             and [-1, 0, 0], in that order.
     """
+
     body = create_single_facet_body(
         thermal_inertia, rotational_period, transform_matrix
     )
@@ -151,6 +153,7 @@ def create_pyramid_body(
             tetrahedron centered at the origin. With the identity matrix,
             it is regular, with circumradius 1 and facet areas 2 / sqrt(3).
     """
+
     matrix = np.asarray(transform_matrix, dtype=np.float64)
     if matrix.shape != (3, 3):
         raise ValueError('transform_matrix must have shape (3, 3)')
@@ -205,6 +208,7 @@ def create_concave_body(
             A closed, concave body with four outer facets and four cavity
             facets, in that order. The cavity apex remains at the origin.
     """
+
     matrix = np.asarray(transform_matrix, dtype=np.float64)
     if matrix.shape != (3, 3):
         raise ValueError('transform_matrix must have shape (3, 3)')
@@ -277,6 +281,7 @@ def create_spherical_body(
             A body with a closed, outward-oriented triangular surface.
             With the identity matrix, all vertices lie on the unit sphere.
     """
+
     matrix = np.asarray(transform_matrix, dtype=np.float64)
     if matrix.shape != (3, 3):
         raise ValueError('transform_matrix must have shape (3, 3)')
@@ -329,6 +334,7 @@ def create_random_convex_body(
             A body with a closed, outward-oriented triangular surface.
             With the identity matrix, all vertices lie on the unit sphere.
     """
+
     matrix = np.asarray(transform_matrix, dtype=np.float64)
     if matrix.shape != (3, 3):
         raise ValueError('transform_matrix must have shape (3, 3)')

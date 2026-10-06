@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Sphere sampling, surface triangulation, and mesh visibility."""
+"""Surface geometry, model-frame directions, and mesh visibility."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from scipy.spatial import ConvexHull, QhullError
 __all__ = [
     'fibonacci_sphere',
     'tessellation',
+    'sun_direction',
+    'observer_direction',
 ]
 
 
@@ -32,6 +34,7 @@ def _equal_area_subtriangles(n: int) -> NDArray:
             Barycentric vertex coordinates with shape (n², 3, 3).
             Each subtriangle has 1 / n² of the reference triangle's area.
     """
+
     if not isinstance(n, (int, np.integer)) or isinstance(n, (bool, np.bool_)):
         raise TypeError('n must be an integer')
     if n < 1:
@@ -95,6 +98,7 @@ def fibonacci_sphere(
         Mathematical Geosciences, 42, 49–64.
         https://doi.org/10.1007/s11004-009-9257-x
     """
+
     if not isinstance(n_side, (int, np.integer)) or isinstance(
         n_side, (bool, np.bool_)
     ):
@@ -139,6 +143,7 @@ def tessellation(points: NDArray) -> list[NDArray]:
             Triangle vertex arrays, each with shape (3, 3), suitable for
             ``[Facet(vertices) for vertices in tessellation(points)]``.
     """
+
     points = np.asarray(points, dtype=np.float64)
     if points.ndim != 2 or points.shape[1] != 3 or points.shape[0] < 4:
         raise ValueError('points must have shape (N, 3) with N >= 4')
@@ -160,6 +165,91 @@ def tessellation(points: NDArray) -> list[NDArray]:
     inward = np.sum(normals * hull.equations[:, :3], axis=1) < 0.0
     triangles[inward] = triangles[inward, ::-1]
     return list(triangles)
+
+
+def sun_direction(phase: NDArray, pole: tuple[float, float]) -> NDArray:
+    """Return unit directions toward the Sun in the initial model frame.
+
+    External +x is transformed by Rz(-phase) @ Q.T, where
+    Q = Rz(longitude) @ Ry(pi / 2 - latitude), as in Scene.
+
+    Arguments:
+        phase (NDArray):
+            Finite spin phases in radians with shape (N,), measured
+            from the initial model orientation. Positive rotation
+            takes model +x toward +y.
+        pole (tuple[float, float]):
+            Finite spin-axis longitude and latitude in the external
+            frame, in radians. Latitude must lie in [-pi / 2, pi / 2],
+            as in Scene.pole.
+
+    Returns:
+        NDArray:
+            Unit directions toward the Sun with shape (N, 3), where
+            N = phase.size, in phase order and expressed in the
+            coordinate frame of the unrotated model geometry.
+    """
+
+    return observer_direction(phase, pole, 0.0)
+
+
+def observer_direction(
+    phase: NDArray, pole: tuple[float, float], phase_angle: float
+) -> NDArray:
+    """Return unit observer directions in the initial model frame.
+
+    The observer lies in the external xy plane at
+    [cos(phase_angle), sin(phase_angle), 0], with +y at pi / 2.
+    This external direction is transformed by Rz(-phase) @ Q.T, where
+    Q = Rz(longitude) @ Ry(pi / 2 - latitude), as in Scene.
+
+    Arguments:
+        phase (NDArray):
+            Finite spin phases in radians with shape (N,), measured
+            from the initial model orientation. Positive rotation
+            takes model +x toward +y.
+        pole (tuple[float, float]):
+            Finite spin-axis longitude and latitude in the external
+            frame, in radians. Latitude must lie in [-pi / 2, pi / 2],
+            as in Scene.pole.
+        phase_angle (float):
+            Finite observer angle in radians from external +x toward
+            +y. Must lie in [-pi, pi], as in Scene.phase_angle.
+
+    Returns:
+        NDArray:
+            Unit observer directions with shape (N, 3), where
+            N = phase.size, in phase order and expressed in the
+            coordinate frame of the unrotated model geometry.
+    """
+
+    phase = np.asarray(phase, dtype=np.float64)
+    if phase.ndim != 1 or not np.all(np.isfinite(phase)):
+        raise ValueError(
+            'phase must be a finite one-dimensional array in radians'
+        )
+    pole = np.asarray(pole, dtype=np.float64)
+    if pole.shape != (2,) or not np.all(np.isfinite(pole)):
+        raise ValueError(
+            'pole must contain a finite longitude and latitude'
+        )
+    if not -np.pi / 2 <= pole[1] <= np.pi / 2:
+        raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
+    phase_angle = float(phase_angle)
+    if not np.isfinite(phase_angle) or not -np.pi <= phase_angle <= np.pi:
+        raise ValueError('phase_angle must lie in [-pi, pi] radians')
+
+    longitude, latitude = pole
+    relative_angle = phase_angle - longitude
+    dx = np.cos(relative_angle) * np.sin(latitude)
+    dy = np.sin(relative_angle)
+    dz = np.cos(relative_angle) * np.cos(latitude)
+    c, s = np.cos(phase), np.sin(phase)
+    return np.column_stack((
+        c * dx + s * dy,
+        -s * dx + c * dy,
+        np.full_like(phase, dz),
+    ))
 
 
 @dataclass(frozen=True, eq=False)
@@ -187,6 +277,7 @@ class Raycaster:
 
     def __post_init__(self):
         """Initialize the triangle mesh and interior facet samples."""
+
         vertices = np.asarray(self.vertices)
         if vertices.ndim != 3 or vertices.shape[1:] != (3, 3):
             raise ValueError('vertices must have shape (N, 3, 3)')
@@ -221,6 +312,7 @@ class Raycaster:
             o3d.core.Tensor:
                 Float32 coordinates with shape (3 * N, 3).
         """
+
         vertices = np.asarray(vertices).reshape(-1, 3)
         return o3d.core.Tensor(vertices, dtype=o3d.core.Dtype.Float32)
 
@@ -237,6 +329,7 @@ class Raycaster:
                 Int32 indices with shape (N, 3), in facet order. Each
                 triangle refers to its three consecutive mesh vertices.
         """
+
         vertices = np.asarray(vertices).reshape(-1, 3)
         vertex_indices = np.arange(vertices.shape[0]).reshape(-1, 3)
         return o3d.core.Tensor(vertex_indices, dtype=o3d.core.Dtype.Int32)
@@ -256,55 +349,9 @@ class Raycaster:
                 Interior coordinates with shape (N, 64, 3), preserving
                 facet order, coordinate frame, and units.
         """
+
         vertices = np.asarray(vertices, dtype=np.float64)
         return _FACET_CENTROID_WEIGHTS @ vertices
-
-    @staticmethod
-    def sun_direction(phase: NDArray, pole: tuple[float, float]) -> NDArray:
-        """Return unit directions toward the Sun in the initial model frame.
-
-        External +x is transformed by Rz(-phase) @ Q.T, where
-        Q = Rz(longitude) @ Ry(pi / 2 - latitude), as in Scene.
-
-        Arguments:
-            phase (NDArray):
-                Finite spin phases in radians with shape (N,), measured
-                from the initial model orientation. Positive rotation
-                takes model +x toward +y.
-            pole (tuple[float, float]):
-                Finite spin-axis longitude and latitude in the external
-                frame, in radians. Latitude must lie in [-pi / 2, pi / 2],
-                as in Scene.pole.
-
-        Returns:
-            NDArray:
-                Unit directions toward the Sun with shape (N, 3), where
-                N = phase.size, in phase order and expressed in the
-                coordinate frame of the unrotated model geometry.
-        """
-        phase = np.asarray(phase, dtype=np.float64)
-        if phase.ndim != 1 or not np.all(np.isfinite(phase)):
-            raise ValueError(
-                'phase must be a finite one-dimensional array in radians'
-            )
-        pole = np.asarray(pole, dtype=np.float64)
-        if pole.shape != (2,) or not np.all(np.isfinite(pole)):
-            raise ValueError(
-                'pole must contain a finite longitude and latitude'
-            )
-        if not -np.pi / 2 <= pole[1] <= np.pi / 2:
-            raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
-
-        longitude, latitude = pole
-        dx = np.cos(longitude) * np.sin(latitude)
-        dy = -np.sin(longitude)
-        dz = np.cos(longitude) * np.cos(latitude)
-        c, s = np.cos(phase), np.sin(phase)
-        return np.column_stack((
-            c * dx + s * dy,
-            -s * dx + c * dy,
-            np.full_like(phase, dz),
-        ))
 
     def _eval(self, direction: NDArray, offset: float = 1e-3) -> NDArray:
         """Estimate visible facet fractions for parallel rays.
@@ -328,6 +375,7 @@ class Raycaster:
                 value is the number of unoccluded samples divided by 64:
                 0 means fully occluded and 1 means unobscured.
         """
+
         direction = np.asarray(direction, dtype=np.float64)
         if direction.shape != (3,):
             raise ValueError('direction must have shape (3,)')
@@ -367,6 +415,7 @@ class Raycaster:
                 segment; False means blocked. Diagonal entries and pairs
                 with coincident centroids are False.
         """
+
         margin = float(margin)
         if not np.isfinite(margin) or not 0.0 < margin < 0.5:
             raise ValueError('margin must be finite and lie in (0, 0.5)')
@@ -438,6 +487,7 @@ class Raycaster:
                 and phase order. Values range from 0 (fully occluded) to
                 1 (unobscured). The body itself can also block visibility.
         """
+
         phase = np.linspace(0, 2 * np.pi, n_sampling, endpoint=False)
-        direction = self.sun_direction(phase, pole)
+        direction = sun_direction(phase, pole)
         return np.array([self._eval(d, offset=offset) for d in direction]).T

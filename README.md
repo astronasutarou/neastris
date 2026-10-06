@@ -60,8 +60,9 @@ sampling times.
 
 `ConvexScene` assumes a convex body without mutual facet occultation.
 Scene settings are immutable, while `body.material` properties can be
-updated. `BaseScene` defines the shared interface; the general-mesh
-`Scene` is currently abstract.
+updated. `BaseScene` defines the shared interface. The general-mesh `Scene`
+accounts for mutual facet occultation and radiative coupling in equilibrium
+temperatures.
 
 ## Package structure
 
@@ -70,6 +71,6 @@ updated. `BaseScene` defines the shared interface; the general-mesh
 | `astris.facet` | `Facet`: triangular geometry, area, and unit normal. |
 | `astris.material` | `Material`: surface thermal and optical properties. |
 | `astris.body` | `Body`: surface mesh, shared material, spin period, and body factories. |
-| `astris.scene` | `BaseScene` and `ConvexScene`: model placement, illumination, observation, and temperature calculations. |
+| `astris.scene` | `BaseScene`, `ConvexScene`, and `Scene`: model placement, illumination, observation, and temperature calculations. |
 | `astris.geometry` | Fibonacci sphere sampling, surface tessellation, and facet visibility with `Raycaster`. |
 | `astris.emission` | `Blackbody`: spectral radiance from Planck's law. |

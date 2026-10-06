@@ -26,13 +26,19 @@ class IndependentPhaseScene(BaseScene):
         )
 
 
-@pytest.mark.parametrize('scene_class', [BaseScene, Scene])
-def test_abstract_scenes_require_heating_and_visibility_models(
-    axis_facets, scene_class
-):
+def test_base_scene_requires_heating_and_visibility_models(axis_facets):
     body = Body(axis_facets, Material(100.0), 4.0)
     with pytest.raises(TypeError, match='abstract'):
-        scene_class(body, distance=1.0)
+        BaseScene(body, distance=1.0)
+
+
+def test_general_scene_provides_heating_and_visibility_models(axis_facets):
+    body = Body(axis_facets, Material(100.0), 4.0)
+    scene = Scene(body, distance=1.0, n_sampling=64)
+
+    assert isinstance(scene, BaseScene)
+    assert scene.q0.shape == (len(body.facets),)
+    assert scene._observer_visibility(np.array([0.0])).shape == (3, 1)
 
 
 @pytest.mark.parametrize(
@@ -103,7 +109,7 @@ def test_convex_heating_harmonics_match_clipped_geometric_incidence(
         expansion_order=6,
     )
     times = np.linspace(0, scene.body.rotation_period, 8192, endpoint=False)
-    heating = np.maximum(scene.solar_cosmu(times), 0.0)
+    heating = np.maximum(scene.solar_mu(times), 0.0)
     spectrum = 2.0 * np.fft.rfft(heating, axis=1) / times.size
 
     for order in range(scene.expansion_order + 1):
@@ -142,6 +148,30 @@ def test_base_temperature_uses_independent_harmonic_phases(axis_facets):
     )
 
 
+@pytest.mark.parametrize('emissivity', [0.2, 0.7, 1.0])
+def test_equilibrium_temperature_satisfies_uncoupled_energy_balance(
+    axis_facets, emissivity
+):
+    material = Material(100.0, emissivity=emissivity)
+    scene = ConvexScene(Body(axis_facets, material, 100.0), 1.0)
+    emitted_flux = (
+        emissivity * 5.670374419e-8 * scene.equilibrium_temperature**4
+    )
+    absorbed_flux = scene.solar_flux * (1 - material.albedo) * scene.q0 / 2
+
+    assert_allclose(emitted_flux, absorbed_flux, rtol=1e-14)
+
+
+def test_equilibrium_temperature_uses_current_emissivity(axis_facets):
+    material = Material(100.0, emissivity=0.7)
+    scene = ConvexScene(Body(axis_facets, material, 100.0), 1.0)
+    before = scene.equilibrium_temperature
+
+    material.emissivity = 0.35
+
+    assert_allclose(scene.equilibrium_temperature, before * 2**0.25)
+
+
 def test_base_observables_use_mean_visibility_and_positive_incidence(
     axis_facets,
 ):
@@ -164,8 +194,8 @@ def test_base_observables_use_mean_visibility_and_positive_incidence(
         expected_area * scene.body.material.albedo,
         atol=1e-15,
     )
-    assert_allclose(scene.solar_cosmu(times)[0, 2], -1.0)
-    assert_allclose(scene.observer_cosmu(times)[0, 2], -1.0)
+    assert_allclose(scene.solar_mu(times)[0, 2], -1.0)
+    assert_allclose(scene.observer_mu(times)[0, 2], -1.0)
 
     dark_side = replace(scene, phase_angle=np.pi)
     assert dark_side.projected_area(times)[0, 2] > 0.0
