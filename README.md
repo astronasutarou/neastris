@@ -21,6 +21,14 @@ Python 3.11 or later and Git are required. Install directly from GitHub:
 python -m pip install 'git+https://github.com/astronasutarou/astiris.git'
 ```
 
+On Ubuntu or Debian, install the system libraries required by
+[Open3D](https://www.open3d.org/docs/latest/docker.html):
+
+```bash
+sudo apt-get update
+sudo apt-get install --no-install-recommends -y libegl1 libgl1
+```
+
 To work with a local checkout, clone the repository and install it:
 
 ```bash
