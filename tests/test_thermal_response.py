@@ -8,7 +8,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Body, ConvexScene, Material, Scene
-from astris.scene import base
+from astris.scene import convex
 from astris.scene.thermal import _normalized_thermal_profile
 
 
@@ -40,11 +40,11 @@ def scene_factory(request, axis_facets):
 def test_response_matrices_are_ready_at_initialization(
     scene_factory, facet_count, order, monkeypatch,
 ):
-    amplitude = Mock(wraps=base._thermal_amplitude)
-    delay = Mock(wraps=base._thermal_delay)
+    amplitude = Mock(wraps=convex._thermal_amplitude)
+    delay = Mock(wraps=convex._thermal_delay)
     solve = Mock(wraps=np.linalg.solve)
-    monkeypatch.setattr(base, '_thermal_amplitude', amplitude)
-    monkeypatch.setattr(base, '_thermal_delay', delay)
+    monkeypatch.setattr(convex, '_thermal_amplitude', amplitude)
+    monkeypatch.setattr(convex, '_thermal_delay', delay)
     monkeypatch.setattr(np.linalg, 'solve', solve)
 
     scene = scene_factory(facet_count, order)
@@ -126,11 +126,11 @@ def test_material_change_refreshes_response_once(
     scene = scene_factory()
     times, depths = np.array([5.0, 15.0]), np.array([0.0, 0.0003])
     before = scene.temperature_profile(times, depths)
-    amplitude = Mock(wraps=base._thermal_amplitude)
-    delay = Mock(wraps=base._thermal_delay)
+    amplitude = Mock(wraps=convex._thermal_amplitude)
+    delay = Mock(wraps=convex._thermal_delay)
     solve = Mock(wraps=np.linalg.solve)
-    monkeypatch.setattr(base, '_thermal_amplitude', amplitude)
-    monkeypatch.setattr(base, '_thermal_delay', delay)
+    monkeypatch.setattr(convex, '_thermal_amplitude', amplitude)
+    monkeypatch.setattr(convex, '_thermal_delay', delay)
     monkeypatch.setattr(np.linalg, 'solve', solve)
 
     setattr(scene.body.material, name, value)
