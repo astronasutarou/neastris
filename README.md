@@ -71,5 +71,5 @@ updated. `BaseScene` defines the shared interface; the general-mesh
 | `astris.material` | `Material`: surface thermal and optical properties. |
 | `astris.body` | `Body`: surface mesh, shared material, spin period, and body factories. |
 | `astris.scene` | `BaseScene` and `ConvexScene`: model placement, illumination, observation, and temperature calculations. |
-| `astris.geometry` | Fibonacci sphere sampling and surface tessellation. |
+| `astris.geometry` | Fibonacci sphere sampling, surface tessellation, and facet visibility with `Raycaster`. |
 | `astris.emission` | `Blackbody`: spectral radiance from Planck's law. |
