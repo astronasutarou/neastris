@@ -135,9 +135,12 @@ class Scene(BaseScene):
     _equilibrium_cache: tuple[tuple[float, float], NDArray] | None = field(
         default=None, init=False, repr=False,
     )
+    _thermal_response_cache: (
+        tuple[tuple[float, float, float], NDArray, NDArray] | None
+    ) = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        """Initialize visibility spectra, placement, and thermal coupling."""
+        """Initialize placement, visibility spectra, and thermal response."""
 
         super().__post_init__()
         if not isinstance(self.n_sampling, (int, np.integer)) or isinstance(
@@ -181,6 +184,7 @@ class Scene(BaseScene):
         ):
             values.setflags(write=False)
             object.__setattr__(self, name, values)
+        self._thermal_response_parameters()
 
     def _fourier_parameters(self) -> tuple[NDArray, NDArray]:
         """Return the cached visibility-weighted solar-heating spectrum.
@@ -323,3 +327,90 @@ class Scene(BaseScene):
         temperature.setflags(write=False)
         object.__setattr__(self, '_equilibrium_cache', (key, temperature))
         return temperature
+
+    def _thermal_response_parameters(self) -> tuple[NDArray, NDArray]:
+        """Return harmonic temperature amplitudes and delays with coupling.
+
+        The response is linearized about T0 = equilibrium_temperature.
+        For harmonic n, the complex surface-temperature response u_n obeys
+        (R + (1+i)*Gamma*sqrt(n*omega/2)*I) @ u_n
+        = thermal_input * a_n * exp(-i*phi_n), where
+        R = (I - emissivity*lambda)
+        @ diag(4*emissivity*SIGMA_SB*T0**3).
+        Here lambda is the radiative coupling matrix, omega is the body's
+        angular frequency, Gamma is thermal inertia, and a_n and phi_n
+        are the heating Fourier coefficient and phase. The surface
+        contribution is amplitude * cos(n*omega*t - phi_n - delay).
+
+        Returns:
+            tuple[NDArray, NDArray]:
+                Read-only, nonnegative amplitudes in kelvin and phase
+                delays in radians, each with shape (N, expansion_order),
+                in facet order. Columns correspond to orders 1 through
+                expansion_order. For expansion_order = 0, both arrays
+                have shape (N, 0). Delays are relative to each facet's
+                heating phase and can be positive or negative. Phase
+                is undefined when the amplitude is zero.
+        """
+
+        material = self.body.material
+        key = (
+            material.thermal_inertia,
+            material.emissivity,
+            material.albedo,
+        )
+        cache = self._thermal_response_cache
+        if cache is not None and cache[0] == key:
+            return cache[1], cache[2]
+
+        if self.expansion_order > 0:
+            N = len(self.body.facets)
+            inertia, emissivity, albedo = key
+            t0 = self.equilibrium_temperature[..., np.newaxis]
+
+            frequency = (
+                self.body.angular_frequency
+                * np.arange(1, self.expansion_order + 1)[
+                    ..., np.newaxis, np.newaxis
+                ]
+            )
+
+            hr = 4 * emissivity * _SIGMA_SB * t0**3
+            λ = (np.eye(N) - emissivity * self._thermal_coupling) * hr.T
+            Φ = inertia * np.sqrt(frequency / 2) * np.eye(N)
+            Σ = Φ + λ
+
+            b = np.column_stack([
+                self._harmonic_parameters(order)[0] * self.thermal_input
+                for order in range(1, self.expansion_order + 1)
+            ]).T[..., np.newaxis]
+            φ = np.column_stack([
+                self._harmonic_parameters(order)[1]
+                for order in range(1, self.expansion_order + 1)
+            ]).T[..., np.newaxis]
+
+            q = np.linalg.solve(
+                np.block([[Σ, -Φ], [Φ, Σ]]),
+                np.concatenate([b * np.cos(φ), -b * np.sin(φ)], axis=1),
+            )
+            qx, qy = np.split(q, 2, axis=1)
+
+            amplitude = np.hypot(qx, qy).T.reshape(N, -1)
+            delay = np.arctan2(-qy, qx).T.reshape(N, -1) - φ[..., 0].T
+        else:
+            shape = (len(self.body.facets), 0)
+            amplitude = np.empty(shape, dtype=np.float64)
+            delay = np.empty(shape, dtype=np.float64)
+
+        amplitude.setflags(write=False)
+        delay.setflags(write=False)
+        object.__setattr__(
+            self,
+            '_thermal_response_cache',
+            (
+                key,
+                amplitude,
+                delay,
+            ),
+        )
+        return amplitude, delay
