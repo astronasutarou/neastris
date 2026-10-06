@@ -8,6 +8,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from astris.body import (
+    create_binary_body,
     create_concave_body,
     create_pyramid_body,
     create_random_convex_body,
@@ -105,10 +106,40 @@ def test_spherical_factory_creates_outward_unit_sphere(nside):
     assert np.all(np.sum(body.normals(0.0) * centroids, axis=1) > 0.0)
 
 
+@pytest.mark.parametrize(
+    'factory', [create_spherical_body, create_binary_body],
+)
 @pytest.mark.parametrize('nside', [0, 1])
-def test_spherical_factory_rejects_insufficient_points(nside):
+def test_sphere_based_factories_reject_insufficient_points(factory, nside):
     with pytest.raises(ValueError, match='nside'):
-        create_spherical_body(nside)
+        factory(nside)
+
+
+@pytest.mark.parametrize('nside', [2, np.int64(10)])
+def test_binary_factory_creates_two_separate_outward_spheres(nside):
+    body = create_binary_body(nside)
+    triangles = body.vertices()
+    normals = body.normals()
+    facet_count = 4 * nside - 2
+
+    assert triangles.shape == (2 * facet_count, 3, 3)
+    assert body.material.thermal_inertia == 100.0
+    assert body.rotation_period == 100.0
+    for index, (center, radius) in enumerate([
+        ([-0.4, 0.0, 0.0], 1.0), ([1.6, 0.0, 0.0], 0.5),
+    ]):
+        component = slice(index * facet_count, (index + 1) * facet_count)
+        surface = triangles[component]
+        vertices = np.unique(surface.reshape(-1, 3), axis=0)
+        assert vertices.shape == (2 * nside + 1, 3)
+        assert_allclose(np.linalg.norm(vertices - center, axis=1), radius)
+        assert np.all(np.sum(
+            normals[component] * (surface.mean(axis=1) - center), axis=1
+        ) > 0.0)
+        _assert_closed_surface(surface)
+    assert body.areas[:facet_count].sum() == pytest.approx(
+        4 * body.areas[facet_count:].sum()
+    )
 
 
 def test_random_convex_factory_creates_closed_outward_convex_body():
@@ -158,6 +189,7 @@ def test_random_convex_factory_preserves_transform_and_body_parameters():
         ),
         pytest.param(create_concave_body, 8.0 / 9.0, id='concave'),
         pytest.param(partial(create_spherical_body, 10), None, id='spherical'),
+        pytest.param(partial(create_binary_body, 10), None, id='binary'),
     ],
 )
 @pytest.mark.parametrize(
@@ -205,9 +237,9 @@ def test_closed_mesh_transform_preserves_geometry_and_volume(
             expected_triangles = expected_triangles[:, ::-1, :]
         assert_allclose(triangles, expected_triangles)
         assert_allclose(normals, expected_normals)
-    else:
+    elif factory is create_pyramid_body:
         assert np.all(heights > 0.0)
-        if factory is create_pyramid_body:
-            assert_allclose(vertices.mean(axis=0), 0.0, atol=1e-15)
-        else:
-            assert_allclose(np.linalg.norm(vertices @ inverse.T, axis=1), 1.0)
+        assert_allclose(vertices.mean(axis=0), 0.0, atol=1e-15)
+    elif factory.func is create_spherical_body:
+        assert np.all(heights > 0.0)
+        assert_allclose(np.linalg.norm(vertices @ inverse.T, axis=1), 1.0)

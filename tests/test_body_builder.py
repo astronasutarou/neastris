@@ -7,6 +7,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from astris.body import (
+    create_binary_body,
     create_concave_body,
     create_double_facet_body,
     create_pyramid_body,
@@ -22,6 +23,7 @@ from astris.body import (
     pytest.param(create_pyramid_body, id='pyramid'),
     pytest.param(create_concave_body, id='concave'),
     pytest.param(partial(create_spherical_body, 10), id='spherical'),
+    pytest.param(partial(create_binary_body, 10), id='binary'),
     pytest.param(
         partial(create_random_convex_body, n_points=64, random_seed=9),
         id='random-convex',
@@ -168,6 +170,10 @@ def test_factory_rejects_invalid_transform_matrix(body_factory, matrix):
         pytest.param(
             partial(create_spherical_body, 10), np.diag([1.0, 1.0, 0.0]),
             None, id='spherical-flatten',
+        ),
+        pytest.param(
+            partial(create_binary_body, 10), np.diag([1.0, 1.0, 0.0]),
+            None, id='binary-flatten',
         ),
     ],
 )

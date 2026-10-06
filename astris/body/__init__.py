@@ -9,6 +9,7 @@ from .builder import (
     create_pyramid_body,
     create_concave_body,
     create_spherical_body,
+    create_binary_body,
     create_random_convex_body,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     'create_pyramid_body',
     'create_concave_body',
     'create_spherical_body',
+    'create_binary_body',
     'create_random_convex_body',
 ]
