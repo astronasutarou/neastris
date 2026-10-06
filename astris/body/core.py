@@ -6,13 +6,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO, Self
+
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from ..facet import Facet
 from ..material import Material
+from .loader import _read_damit
 
 __all__ = ['Body']
 
@@ -95,6 +99,69 @@ class Body:
         object.__setattr__(self, '_vertices', vertices)
         object.__setattr__(self, '_normals', normals)
         object.__setattr__(self, '_areas', areas)
+
+    @classmethod
+    def from_DAMIT(
+        cls,
+        source: str | Path | IO[str] | IO[bytes],
+        thermal_inertia: float = 100.0,
+        rotational_period: float = 100.0,
+        transform_matrix: ArrayLike = (
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+        ),
+    ) -> Self:
+        """Load a triangular body from a DAMIT shape file.
+
+        The first record gives vertex and facet counts, followed by xyz
+        vertex coordinates and three one-based vertex indices per facet.
+        Coordinates retain the file's scale; transform_matrix can scale
+        them to meters. Facet order and surface-normal orientation are
+        preserved, including under reflections.
+
+        Arguments:
+            source (str, Path, or file object):
+                Local filename, HTTP(S) URL, pathlib.Path, or readable
+                text or binary file. Supplied files are read from their
+                current position and remain open.
+            thermal_inertia (float):
+                Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
+            rotational_period (float):
+                Finite, positive spin period in seconds. Defaults to 100.0.
+            transform_matrix (ArrayLike):
+                Finite, nonsingular matrix M with shape (3, 3), mapping
+                file coordinates v to M @ v in the initial model frame.
+                Defaults to the identity matrix.
+
+        Returns:
+            Body:
+                An immutable body with the imported facets, a shared
+                mutable Material, and the specified spin period.
+
+        Raises:
+            ValueError:
+                Invalid shape data, transform, material, or spin period.
+        """
+
+        matrix = np.asarray(transform_matrix, dtype=np.float64)
+        if matrix.shape != (3, 3):
+            raise ValueError('transform_matrix must have shape (3, 3)')
+        if not np.all(np.isfinite(matrix)):
+            raise ValueError('transform_matrix must contain finite values')
+        orientation, _ = np.linalg.slogdet(matrix)
+        if orientation == 0:
+            raise ValueError('transform_matrix must be nonsingular')
+
+        vertices, indices = _read_damit(source)
+        triangles = (vertices @ matrix.T)[indices]
+        if orientation < 0:
+            triangles = triangles[:, ::-1, :]
+        return cls(
+            facets=[Facet(triangle) for triangle in triangles],
+            material=Material(thermal_inertia=thermal_inertia),
+            rotation_period=rotational_period,
+        )
 
     @property
     def areas(self) -> NDArray:
