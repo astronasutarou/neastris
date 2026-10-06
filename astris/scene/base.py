@@ -15,12 +15,7 @@ from numpy.typing import NDArray
 
 from ..body import Body
 from ..emission import Blackbody
-from .thermal import (
-    _SIGMA_SB,
-    _normalized_thermal_profile,
-    _thermal_amplitude,
-    _thermal_delay,
-)
+from .thermal import _normalized_thermal_profile
 
 __all__ = ['BaseScene']
 
@@ -43,9 +38,9 @@ class BaseScene(ABC):
     model +x and +y.
 
     Scene attributes are immutable; body.material properties remain
-    mutable. Subclasses provide heating harmonics and facet-averaged
-    incidence-weighted observer visibility. Incidence cosines are signed
-    geometric values.
+    mutable. Subclasses provide heating harmonics, incidence-weighted
+    observer visibility, equilibrium temperatures, and thermal responses.
+    Incidence cosines are signed geometric values.
 
     Arguments:
         body (Body):
@@ -446,81 +441,32 @@ class BaseScene(ABC):
         return self.solar_flux * (1.0 - self.body.material.albedo)
 
     @property
+    @abstractmethod
     def equilibrium_temperature(self) -> NDArray:
-        """Return each facet's temperature derived from its q0 coefficient.
-
-        The definition is
-        ``(thermal_input * q0 / (2 * emissivity * SIGMA_SB))**0.25``.
-        The mean illumination contribution is q0 / 2.
+        """Return baseline facet temperatures from the scene's thermal model.
 
         Returns:
             NDArray:
-                Baseline temperatures in kelvin with shape (N,), in
-                initial facet order.
+                Nonnegative baseline temperatures in kelvin with shape
+                (N,), in facet order, using current material properties.
         """
 
-        emissivity = self.body.material.emissivity
-        return (
-            self.thermal_input * self.q0 / (2.0 * emissivity * _SIGMA_SB)
-        ) ** 0.25
-
+    @abstractmethod
     def _thermal_response_parameters(self) -> tuple[NDArray, NDArray]:
-        """Return facet-by-harmonic temperature amplitudes and phase delays.
+        """Return harmonic temperature amplitudes and phase delays.
 
         Amplitudes include the absorbed solar flux and heating Fourier
-        coefficients. The response is evaluated at equilibrium_temperature.
+        coefficients. Delays are relative to each harmonic's heating
+        phase, evaluated about equilibrium_temperature.
 
         Returns:
             tuple[NDArray, NDArray]:
                 Read-only amplitudes in kelvin and delays in radians,
-                each with shape (N, expansion_order). Columns correspond
-                to harmonic orders 1 through expansion_order. Nonpositive
-                equilibrium temperatures have zero amplitude and delay.
+                each with shape (N, expansion_order), in
+                facet order. Columns correspond to orders 1 through
+                expansion_order; order zero gives shape (N, 0). Phase
+                is undefined when the amplitude is zero.
         """
-
-        material = self.body.material
-        key = (
-            material.thermal_inertia,
-            material.emissivity,
-            material.albedo,
-        )
-        cache = self._thermal_response_cache
-        if cache is not None and cache[0] == key:
-            return cache[1], cache[2]
-
-        if self.expansion_order > 0:
-            coefficients = np.column_stack([
-                self._harmonic_parameters(order)[0]
-                for order in range(1, self.expansion_order + 1)
-            ])
-            frequency = self.body.angular_frequency * np.arange(
-                1, self.expansion_order + 1
-            )
-            t0 = self.equilibrium_temperature[..., np.newaxis]
-            inertia, emissivity, albedo = key
-            amplitude = (
-                coefficients
-                * self.thermal_input
-                * _thermal_amplitude(inertia, emissivity, t0, frequency)
-            )
-            delay = _thermal_delay(inertia, emissivity, t0, frequency)
-        else:
-            shape = (len(self.body.facets), 0)
-            amplitude = np.empty(shape, dtype=np.float64)
-            delay = np.empty(shape, dtype=np.float64)
-
-        amplitude.setflags(write=False)
-        delay.setflags(write=False)
-        object.__setattr__(
-            self,
-            '_thermal_response_cache',
-            (
-                key,
-                amplitude,
-                delay,
-            ),
-        )
-        return amplitude, delay
 
     @property
     def temperature_shift(self) -> NDArray:

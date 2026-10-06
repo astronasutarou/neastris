@@ -7,7 +7,10 @@ from numpy.testing import assert_allclose, assert_array_equal
 from astris import ConvexScene
 from astris.body import create_concave_body, create_pyramid_body
 from astris.geometry import Raycaster, sun_direction
-from astris.scene.general import _visibility_fourier_parameters
+from astris.scene.fourier import (
+    _evaluate_fourier_series,
+    _visibility_fourier_parameters,
+)
 
 
 @pytest.mark.parametrize('sample_count', [7, 8, 64])
@@ -41,13 +44,7 @@ def test_visibility_fourier_parameters_recover_independent_phases(
     assert_allclose(phase, expected_phase, atol=1e-14)
     assert_array_equal(visibility, original)
 
-    reconstructed = np.broadcast_to(
-        amplitude[..., 0, np.newaxis] / 2.0, visibility.shape
-    ).copy()
-    for order in range(1, 4):
-        reconstructed += amplitude[..., order, np.newaxis] * np.cos(
-            order * spin_phase - phase[..., order, np.newaxis]
-        )
+    reconstructed = _evaluate_fourier_series(amplitude, phase, spin_phase)
     assert_allclose(reconstructed, visibility * mu, atol=1e-15)
 
 

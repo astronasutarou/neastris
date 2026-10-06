@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Fourier coefficients for clipped solar-incidence cosines."""
+"""Analytic and sampled Fourier parameters for facet illumination."""
 
 from __future__ import annotations
 
@@ -79,3 +79,125 @@ def _mu_fourier_coefficients(
         )
     )
     return coefficients
+
+
+def _sampled_fourier_parameters(
+    m: int, samples: NDArray
+) -> tuple[NDArray, NDArray]:
+    """Return cosine amplitudes and phases of a sampled periodic series.
+
+    The series is a_0 / 2 + sum(a_k * cos(k * spin_phase - delta_k)).
+    Samples cover one rotation at spin_phase = 2*pi*j/P for j=0,...,P-1,
+    excluding the repeated endpoint.
+
+    Arguments:
+        m (int):
+            Nonnegative maximum harmonic order.
+        samples (NDArray):
+            Finite dimensionless real samples with shape (N, P), in
+            facet and phase order. P must be at least 2*m + 1.
+
+    Returns:
+        tuple[NDArray, NDArray]:
+            Dimensionless coefficients and phases in radians, each
+            with shape (N, m + 1). The zeroth coefficient is twice the
+            mean; higher-order amplitudes are nonnegative. Phases lie
+            in [-pi, pi], independently for each order. Order zero
+            and zero-amplitude terms have phase zero.
+    """
+
+    if not isinstance(m, (int, np.integer)) or isinstance(m, (bool, np.bool_)):
+        raise TypeError('m must be an integer')
+    if m < 0:
+        raise ValueError('m must be nonnegative')
+    m = int(m)
+    samples = np.asarray(samples, dtype=np.float64)
+    if samples.ndim != 2 or not np.all(np.isfinite(samples)):
+        raise ValueError('samples must be a finite array with shape (N, P)')
+    if samples.shape[1] < 2 * m + 1:
+        raise ValueError('at least 2*m + 1 samples are required')
+
+    spectrum = np.fft.rfft(samples, axis=1, norm='forward')[:, : m + 1]
+    amplitude = 2.0 * np.abs(spectrum)
+    # cos(k*phase - delta) has complex coefficient a_k * exp(-i*delta) / 2.
+    phase = np.where(amplitude == 0.0, 0.0, -np.angle(spectrum))
+    amplitude[:, 0] = 2.0 * spectrum[:, 0].real
+    phase[:, 0] = 0.0
+    return amplitude, phase
+
+
+def _visibility_fourier_parameters(
+    m: int, visibility: NDArray, mu: NDArray
+) -> tuple[NDArray, NDArray]:
+    """Return amplitudes and phases of incidence-weighted visibility.
+
+    The sampled projection factor is visibility * max(mu, 0). Its series
+    is a_0 / 2 + sum(a_k * cos(k * spin_phase - delta_k), k=1,...,m).
+    Samples cover one rotation at spin_phase = 2*pi*j/P for j=0,...,P-1,
+    excluding the repeated endpoint. The zeroth coefficient is twice
+    the mean projection factor.
+
+    Arguments:
+        m (int):
+            Nonnegative maximum harmonic order.
+        visibility (NDArray):
+            Finite visible fractions in [0, 1] with shape (N, P), as
+            returned by Raycaster. P must be at least 2*m + 1.
+        mu (NDArray):
+            Finite signed incidence cosines with shape (N, P), at the
+            same spin phases and in the same facet order as visibility.
+            Negative cosines contribute zero.
+
+    Returns:
+        tuple[NDArray, NDArray]:
+            Nonnegative dimensionless amplitudes and phases in radians,
+            each with shape (N, m + 1). Columns are orders 0 through m.
+            Phases lie in [-pi, pi] and are independent for each order.
+            Order zero and zero-amplitude terms have phase zero.
+    """
+
+    visibility = np.asarray(visibility, dtype=np.float64)
+    mu = np.asarray(mu, dtype=np.float64)
+    if visibility.ndim != 2 or mu.shape != visibility.shape:
+        raise ValueError('visibility and mu must have the same shape (N, P)')
+    if not np.all(np.isfinite(visibility)) or np.any(
+        (visibility < 0.0) | (visibility > 1.0)
+    ):
+        raise ValueError('visibility must contain finite fractions in [0, 1]')
+    if not np.all(np.isfinite(mu)):
+        raise ValueError('mu must contain only finite cosines')
+    projection = visibility * np.maximum(mu, 0.0)
+    return _sampled_fourier_parameters(m, projection)
+
+
+def _evaluate_fourier_series(
+    coefficients: NDArray, phase: NDArray, spin_phase: NDArray
+) -> NDArray:
+    """Evaluate a_0/2 + sum(a_k*cos(k*spin_phase - phase_k)).
+
+    Arguments:
+        coefficients (NDArray):
+            Fourier coefficients with shape (N, m + 1), in facet and
+            harmonic order. The zeroth coefficient is twice the mean.
+        phase (NDArray):
+            Harmonic phases in radians with shape (N, m + 1).
+            The zeroth phase is ignored.
+        spin_phase (NDArray):
+            Sampling phases in radians with shape (T,).
+
+    Returns:
+        NDArray:
+            Series values with shape (N, T), in facet and phase order,
+            in the same units as the coefficients.
+    """
+
+    spin_phase = spin_phase[np.newaxis, ...]
+    values = np.broadcast_to(
+        coefficients[..., 0, np.newaxis] / 2,
+        (coefficients.shape[0], spin_phase.size),
+    ).copy()
+    for order in range(1, coefficients.shape[1]):
+        values += coefficients[..., order, np.newaxis] * np.cos(
+            order * spin_phase - phase[..., order, np.newaxis]
+        )
+    return values

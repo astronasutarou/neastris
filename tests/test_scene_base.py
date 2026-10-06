@@ -10,7 +10,7 @@ from astris import BaseScene, Body, ConvexScene, Material, Scene
 
 
 @dataclass(frozen=True, eq=False)
-class IndependentPhaseScene(BaseScene):
+class IndependentPhaseScene(ConvexScene):
     """Synthetic heating with independent phases and partial visibility."""
 
     def _harmonic_parameters(self, order):
@@ -26,10 +26,29 @@ class IndependentPhaseScene(BaseScene):
         )
 
 
-def test_base_scene_requires_heating_and_visibility_models(axis_facets):
+def test_base_scene_requires_scene_specific_models(axis_facets):
     body = Body(axis_facets, Material(100.0), 4.0)
     with pytest.raises(TypeError, match='abstract'):
         BaseScene(body, distance=1.0)
+
+
+def test_illumination_models_must_define_thermal_response(axis_facets):
+    class IlluminationOnlyScene(BaseScene):
+        """Scene without an equilibrium or harmonic thermal model."""
+
+        def _harmonic_parameters(self, order):
+            values = np.zeros(len(self.body.facets))
+            return values, values
+
+        def _observer_visibility(self, t):
+            return np.maximum(self.observer_mu(t), 0.0)
+
+    body = Body(axis_facets, Material(100.0), 4.0)
+    with pytest.raises(TypeError) as error:
+        IlluminationOnlyScene(body, distance=1.0)
+
+    assert 'equilibrium_temperature' in str(error.value)
+    assert '_thermal_response_parameters' in str(error.value)
 
 
 def test_general_scene_provides_heating_and_visibility_models(axis_facets):

@@ -9,7 +9,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Body, Material, Scene
 from astris.body import create_concave_body, create_pyramid_body
-from astris.scene import general
+from astris.scene import thermal
 
 
 @dataclass(frozen=True, eq=False)
@@ -63,7 +63,7 @@ def test_coupling_uses_emitting_area_and_inverse_square_distance(
     assert scene._thermal_coupling.shape == (2, 2)
     assert_allclose(scene._thermal_coupling, expected, rtol=1e-15)
     assert_allclose(
-        general._compute_thermal_coupling(
+        thermal._compute_thermal_coupling(
             scene.body, ~np.eye(2, dtype=bool)
         ),
         expected, rtol=1e-15,
@@ -165,7 +165,7 @@ def test_coupling_is_immutable_and_independent_of_material_and_placement(
 
     assert_array_equal(scene._thermal_coupling, expected)
     assert_array_equal(
-        general._compute_thermal_coupling(
+        thermal._compute_thermal_coupling(
             scene.body, ~np.eye(2, dtype=bool)
         ),
         expected,
@@ -344,7 +344,7 @@ def test_equilibrium_temperature_rejects_singular_or_negative_flux(
     facing_vertices, coupling, monkeypatch
 ):
     monkeypatch.setattr(
-        general, '_compute_thermal_coupling',
+        thermal, '_compute_thermal_coupling',
         Mock(return_value=np.array([[0.0, coupling], [coupling, 0.0]])),
     )
 
