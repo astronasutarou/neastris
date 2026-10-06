@@ -1,4 +1,4 @@
-"""Checks for sphere coverage, facet sampling, and mesh occlusion."""
+"""Checks for sphere coverage, facet sampling, and mesh visibility."""
 
 from collections import Counter
 
@@ -245,7 +245,7 @@ def test_raycaster_samples_cover_facet_interior(facet_count):
 
 @pytest.mark.parametrize('pole', [(0.0, np.pi / 2), (0.4, 0.6)])
 @pytest.mark.parametrize('offset', [1e-6, 0.01])
-def test_raycaster_convex_facets_have_binary_occlusion(pole, offset):
+def test_raycaster_convex_facets_have_binary_visibility(pole, offset):
     body = create_pyramid_body()
     scene = ConvexScene(body, 1.0, pole=pole)
     caster = Raycaster(body.vertices())
@@ -255,19 +255,19 @@ def test_raycaster_convex_facets_have_binary_occlusion(pole, offset):
         scene.normals(time) @ scene.sun_direction for time in times
     ])
 
-    fractions = caster.evaluate(pole, n_sampling=phases.size, offset=offset)
+    visibility = caster.evaluate(pole, n_sampling=phases.size, offset=offset)
 
-    assert fractions.shape == mu.shape
+    assert visibility.shape == mu.shape
     # Avoid tangent rays, whose boundary contact needs a separate convention.
     non_tangent = np.abs(mu) > 0.1
     assert np.any(mu[non_tangent] > 0.0)
     assert np.any(mu[non_tangent] < 0.0)
-    assert_array_equal(fractions[non_tangent], (mu < 0.0)[non_tangent])
+    assert_array_equal(visibility[non_tangent], (mu > 0.0)[non_tangent])
 
 
 @pytest.fixture
-def partially_occluded_caster():
-    """Parallel triangles, one covering a quarter of the other's area."""
+def partially_visible_caster():
+    """Parallel triangles with 3/4 of the rear triangle visible toward +x."""
     vertices = np.array([
         [[0, 0, 0], [0, 6, 0], [0, 0, 6]],
         [[1, 3, 0], [1, 6, 0], [1, 3, 3]],
@@ -277,27 +277,102 @@ def partially_occluded_caster():
 
 @pytest.mark.parametrize(
     ('direction', 'expected'),
-    [([1.0, 0.0, 0.0], [0.25, 0.0]), ([-1.0, 0.0, 0.0], [0.0, 1.0])],
+    [([1.0, 0.0, 0.0], [0.75, 1.0]), ([-1.0, 0.0, 0.0], [1.0, 0.0])],
 )
-def test_raycaster_parallel_rays_measure_partial_occlusion(
-    partially_occluded_caster, direction, expected
+def test_raycaster_parallel_rays_measure_partial_visibility(
+    partially_visible_caster, direction, expected
 ):
-    fractions = partially_occluded_caster._eval(np.array(direction))
+    visibility = partially_visible_caster._eval(np.array(direction))
 
-    assert fractions.shape == (2,)
-    assert_array_equal(fractions, expected)
+    assert visibility.shape == (2,)
+    assert_array_equal(visibility, expected)
 
 
 @pytest.mark.parametrize(
     ('direction_scale', 'offset', 'expected'),
-    [(1.0, 0.75, 0.25), (1.0, 1.5, 0.0), (2.0, 0.375, 0.25), (2.0, 0.75, 0.0)],
+    [(1.0, 0.75, 0.75), (1.0, 1.5, 1.0), (2.0, 0.375, 0.75), (2.0, 0.75, 1.0)],
 )
 def test_raycaster_offset_excludes_hits_below_ray_parameter(
-    partially_occluded_caster, direction_scale, offset, expected
+    partially_visible_caster, direction_scale, offset, expected
 ):
     # The triangles are one coordinate unit apart along x.
-    fractions = partially_occluded_caster._eval(
+    visibility = partially_visible_caster._eval(
         np.array([direction_scale, 0.0, 0.0]), offset=offset
     )
 
-    assert_array_equal(fractions, [expected, 0.0])
+    assert_array_equal(visibility, [expected, 1.0])
+
+
+@pytest.mark.parametrize('batch_size', [1, 2, np.int64(65536)])
+def test_raycaster_facet_visibility_only_counts_between_centroids(batch_size):
+    triangle = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 1]])
+    vertices = np.array([triangle + [x, 0, 0] for x in (0, 1, 2)])
+    caster = Raycaster(vertices)
+
+    visibility = caster.facet_visibility(batch_size=batch_size)
+
+    # Adjacent facets are visible; the middle facet blocks the outer pair.
+    # The facet beyond each adjacent pair's endpoint does not block it.
+    expected = np.array([
+        [False, True, False],
+        [True, False, True],
+        [False, True, False],
+    ])
+    assert visibility.dtype == np.bool_
+    assert_array_equal(visibility, expected)
+
+
+def test_raycaster_facet_visibility_uses_only_the_centroid_path():
+    triangle = np.array([[0, 0, 0], [0, 6, 0], [0, 0, 6]])
+    blocker = np.array([[1, 3, 0], [1, 6, 0], [1, 3, 3]])
+    caster = Raycaster(np.array([triangle, triangle + [2, 0, 0], blocker]))
+
+    visibility = caster.facet_visibility()
+
+    # The blocker covers part of the outer facets but misses their centroids.
+    assert_array_equal(visibility, ~np.eye(3, dtype=bool))
+
+
+@pytest.mark.parametrize('scale', [1e-4, 1.0, 1e4])
+def test_raycaster_facet_visibility_preserves_transformed_geometry(scale):
+    triangle = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 1]])
+    vertices = np.array([triangle + [x, 0, 0] for x in (0, 1, 2)])
+    c, s = np.cos(0.7), np.sin(0.7)
+    rotation = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    transformed = scale * (vertices @ rotation.T + [5, -3, 7])
+
+    visibility = Raycaster(transformed).facet_visibility()
+
+    assert_array_equal(
+        visibility,
+        [[False, True, False], [True, False, True], [False, True, False]],
+    )
+
+
+@pytest.mark.parametrize('facet_count', [1, 2])
+def test_raycaster_facet_visibility_excludes_coincident_centroids(facet_count):
+    triangle = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 1]])
+    caster = Raycaster(np.array([triangle, triangle[::-1]])[:facet_count])
+
+    visibility = caster.facet_visibility()
+
+    assert_array_equal(visibility, np.zeros((facet_count, facet_count), bool))
+
+
+@pytest.mark.parametrize('margin', [0.0, -1e-6, 0.5, np.inf, np.nan])
+def test_raycaster_facet_visibility_rejects_invalid_margin(margin):
+    caster = Raycaster(np.array([[[0, 0, 0], [0, 1, 0], [0, 0, 1]]]))
+    with pytest.raises(ValueError, match='margin'):
+        caster.facet_visibility(margin=margin)
+
+
+@pytest.mark.parametrize(
+    ('batch_size', 'error'),
+    [(0, ValueError), (-1, ValueError), (1.5, TypeError), (True, TypeError)],
+)
+def test_raycaster_facet_visibility_rejects_invalid_batch_size(
+    batch_size, error
+):
+    caster = Raycaster(np.array([[[0, 0, 0], [0, 1, 0], [0, 0, 1]]]))
+    with pytest.raises(error, match='batch_size'):
+        caster.facet_visibility(batch_size=batch_size)

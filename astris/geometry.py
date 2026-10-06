@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Sphere sampling, surface triangulation, and mesh occlusion."""
+"""Sphere sampling, surface triangulation, and mesh visibility."""
 
 from __future__ import annotations
 
@@ -164,12 +164,15 @@ def tessellation(points: NDArray) -> list[NDArray]:
 
 @dataclass(frozen=True, eq=False)
 class Raycaster:
-    """Estimate the occluded area fraction of each triangular facet.
+    """Evaluate directional facet visibility and centroid-to-centroid paths.
 
     Each facet is sampled at the centroids of 64 equal-area subtriangles,
     formed by dividing each edge into eight equal intervals.
-    A sample is occluded if its ray intersects this mesh, including the
-    body itself. Rays and vertices share the initial model frame.
+    A sample is visible if its ray has no mesh intersection beyond the
+    near-origin cutoff. The body itself can block visibility. Rays and
+    vertices share the initial model frame.
+
+    Mutual facet visibility uses one segment between facet centroids.
 
     Arguments:
         vertices (NDArray):
@@ -304,10 +307,10 @@ class Raycaster:
         ))
 
     def _eval(self, direction: NDArray, offset: float = 1e-3) -> NDArray:
-        """Estimate occluded facet fractions for parallel rays.
+        """Estimate visible facet fractions for parallel rays.
 
         Rays follow r(s) = sample + s * direction. Intersections with
-        this mesh, including the body itself, count as occlusion.
+        this mesh, including the body itself, make a sample invisible.
 
         Arguments:
             direction (NDArray):
@@ -321,9 +324,9 @@ class Raycaster:
 
         Returns:
             NDArray:
-                Fractions with shape (N,), in facet order. Each value is
-                the number of occluded samples divided by 64: 0 means
-                unobscured and 1 means fully occluded.
+                Visible fractions with shape (N,), in facet order. Each
+                value is the number of unoccluded samples divided by 64:
+                0 means fully occluded and 1 means unobscured.
         """
         direction = np.asarray(direction, dtype=np.float64)
         if direction.shape != (3,):
@@ -337,7 +340,73 @@ class Raycaster:
         rays = o3d.core.Tensor(rays)
 
         hit = self.scene.test_occlusions(rays, tnear=offset).numpy()
-        return hit.mean(axis=1)
+        return 1 - hit.mean(axis=1)
+
+    def facet_visibility(
+        self, margin: float = 1e-6, *, batch_size: int = 65536
+    ) -> NDArray:
+        """Return mutual visibility along centroid-to-centroid segments.
+
+        A pair is visible when the interior of its connecting segment
+        has no mesh intersection. Endpoint contacts with the two facets
+        are excluded by margin. Facet orientation is accounted for
+        separately by incidence cosines.
+
+        Arguments:
+            margin (float):
+                Fraction of each segment's length omitted at both ends.
+                Must be finite and lie in (0, 0.5). Defaults to 1e-6.
+            batch_size (int):
+                Positive maximum number of facet pairs examined per
+                batch. Keyword-only; defaults to 65536.
+
+        Returns:
+            NDArray:
+                Symmetric boolean array with shape (N, N), in facet
+                order. True means an unobstructed centroid-to-centroid
+                segment; False means blocked. Diagonal entries and pairs
+                with coincident centroids are False.
+        """
+        margin = float(margin)
+        if not np.isfinite(margin) or not 0.0 < margin < 0.5:
+            raise ValueError('margin must be finite and lie in (0, 0.5)')
+        if not isinstance(batch_size, (int, np.integer)) or isinstance(
+            batch_size, (bool, np.bool_)
+        ):
+            raise TypeError('batch_size must be an integer')
+        if batch_size <= 0:
+            raise ValueError('batch_size must be positive')
+        batch_size = int(batch_size)
+
+        centroids = (
+            self.vertices.numpy().reshape(-1, 3, 3).astype(np.float64)
+        ).mean(axis=1)
+        count = centroids.shape[0]
+        visibility = np.zeros((count, count), dtype=bool)
+
+        for start in range(0, count * count, batch_size):
+            pair_indices = np.arange(
+                start, min(start + batch_size, count * count)
+            )
+            i, j = np.divmod(pair_indices, count)
+            upper = i < j
+            i, j = i[upper], j[upper]
+            direction = centroids[j] - centroids[i]
+            distinct = np.any(direction != 0.0, axis=1)
+            i, j, direction = i[distinct], j[distinct], direction[distinct]
+            if i.size == 0:
+                continue
+
+            rays = np.concatenate((centroids[i], direction), axis=1)
+            hit = self.scene.test_occlusions(
+                o3d.core.Tensor(rays.astype(np.float32)),
+                tnear=margin,
+                tfar=1.0 - margin,
+            ).numpy()
+            visibility[i, j] = ~hit
+            visibility[j, i] = ~hit
+
+        return visibility
 
     def evaluate(
         self,
@@ -345,7 +414,7 @@ class Raycaster:
         n_sampling: int = 3600,
         offset: float = 1e-3,
     ) -> NDArray:
-        """Estimate solar occlusion for one full model rotation.
+        """Estimate visibility toward the Sun for one full model rotation.
 
         The Sun is on external +x. Column k corresponds to spin phase
         2 * pi * k / n_sampling, excluding the repeated endpoint 2 * pi.
@@ -365,9 +434,9 @@ class Raycaster:
 
         Returns:
             NDArray:
-                Occluded fractions with shape (N, n_sampling), in facet
-                and phase order. Values range from 0 (unobscured) to
-                1 (fully occluded), including occlusion by the body itself.
+                Visible fractions with shape (N, n_sampling), in facet
+                and phase order. Values range from 0 (fully occluded) to
+                1 (unobscured). The body itself can also block visibility.
         """
         phase = np.linspace(0, 2 * np.pi, n_sampling, endpoint=False)
         direction = self.sun_direction(phase, pole)
