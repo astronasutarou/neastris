@@ -22,11 +22,11 @@ def test_solar_fourier_parameters_recover_independent_phases(sample_count):
         [0.0, -0.6, 0.9, -2.4],
     ])
     visibility = np.broadcast_to(
-        expected_amplitude[:, 0, np.newaxis] / 2.0, (2, sample_count)
+        expected_amplitude[..., 0, np.newaxis] / 2.0, (2, sample_count)
     ).copy()
     for order in range(1, 4):
-        visibility += expected_amplitude[:, order, np.newaxis] * np.cos(
-            order * spin_phase - expected_phase[:, order, np.newaxis]
+        visibility += expected_amplitude[..., order, np.newaxis] * np.cos(
+            order * spin_phase - expected_phase[..., order, np.newaxis]
         )
     mu = np.broadcast_to([[0.8], [0.6]], visibility.shape)
     expected_amplitude *= mu[:, :1]
@@ -40,11 +40,11 @@ def test_solar_fourier_parameters_recover_independent_phases(sample_count):
     assert_array_equal(visibility, original)
 
     reconstructed = np.broadcast_to(
-        amplitude[:, 0, np.newaxis] / 2.0, visibility.shape
+        amplitude[..., 0, np.newaxis] / 2.0, visibility.shape
     ).copy()
     for order in range(1, 4):
-        reconstructed += amplitude[:, order, np.newaxis] * np.cos(
-            order * spin_phase - phase[:, order, np.newaxis]
+        reconstructed += amplitude[..., order, np.newaxis] * np.cos(
+            order * spin_phase - phase[..., order, np.newaxis]
         )
     assert_allclose(reconstructed, visibility * mu, atol=1e-15)
 
@@ -88,7 +88,7 @@ def test_raycast_convex_heating_matches_analytic_fourier_series():
 
     coeff, fundamental_phase = scene._fourier_parameters()
     order = np.arange(scene.expansion_order + 1)
-    expected = coeff * np.exp(-1j * fundamental_phase[:, np.newaxis] * order)
+    expected = coeff * np.exp(-1j * fundamental_phase[..., np.newaxis] * order)
     assert_allclose(amplitude * np.exp(-1j * phase), expected, atol=1e-5)
 
 
@@ -106,7 +106,7 @@ def test_raycast_concave_heating_matches_cosine_and_sine_integrals():
 
     amplitude, phase = _solar_fourier_parameters(6, visibility, mu)
 
-    basis_phase = order[:, np.newaxis] * spin_phase
+    basis_phase = order[..., np.newaxis] * spin_phase
     cosine_coeff = 2.0 * illumination @ np.cos(basis_phase).T / sample_count
     sine_coeff = 2.0 * illumination @ np.sin(basis_phase).T / sample_count
     assert_allclose(amplitude * np.cos(phase), cosine_coeff, atol=1e-15)

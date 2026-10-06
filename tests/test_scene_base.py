@@ -22,7 +22,7 @@ class IndependentPhaseScene(BaseScene):
     def _observer_visibility(self, t):
         fractions = np.arange(1, len(self.body.facets) + 1) / 4.0
         return np.broadcast_to(
-            fractions[:, np.newaxis], (fractions.size, t.size)
+            fractions[..., np.newaxis], (fractions.size, t.size)
         )
 
 

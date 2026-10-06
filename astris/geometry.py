@@ -230,9 +230,7 @@ def observer_direction(
         )
     pole = np.asarray(pole, dtype=np.float64)
     if pole.shape != (2,) or not np.all(np.isfinite(pole)):
-        raise ValueError(
-            'pole must contain a finite longitude and latitude'
-        )
+        raise ValueError('pole must contain a finite longitude and latitude')
     if not -np.pi / 2 <= pole[1] <= np.pi / 2:
         raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
     phase_angle = float(phase_angle)

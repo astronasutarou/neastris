@@ -9,7 +9,7 @@ from astris.scene.thermal import _normalized_thermal_profile
 
 def test_normalized_thermal_profile_matches_hyperbolic_formula():
     ds = 0.4
-    u = np.geomspace(1e-12, 300.0, 40)[:, np.newaxis]
+    u = np.geomspace(1e-12, 300.0, 40)[..., np.newaxis]
     L = ds * u
     z = L * np.array([0.0, 0.25, 0.75, 1.0])
     v = (L - z) / ds

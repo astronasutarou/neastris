@@ -228,15 +228,15 @@ class Scene(BaseScene):
         t = np.asarray(t, dtype=np.float64)
         if t.ndim != 1 or not np.all(np.isfinite(t)):
             raise ValueError('t must be a finite one-dimensional array')
-        spin_phase = self.body.angular_frequency * t[np.newaxis, :]
+        spin_phase = self.body.angular_frequency * t[np.newaxis, ...]
         coeff = self._observer_visibility_coefficients
         phase = self._observer_visibility_phase
         visibility = np.broadcast_to(
-            coeff[:, 0, np.newaxis] / 2, (len(self.body.facets), t.size)
+            coeff[..., 0, np.newaxis] / 2, (len(self.body.facets), t.size)
         ).copy()
         for order in range(1, self.expansion_order + 1):
-            visibility += coeff[:, order, np.newaxis] * np.cos(
-                order * spin_phase - phase[:, order, np.newaxis]
+            visibility += coeff[..., order, np.newaxis] * np.cos(
+                order * spin_phase - phase[..., order, np.newaxis]
             )
         return np.clip(visibility, 0.0, 1.0)
 

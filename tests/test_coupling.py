@@ -94,7 +94,7 @@ def test_coupling_in_concave_body_obeys_area_reciprocity():
     body = create_concave_body()
     scene = CouplingScene(body, 1.0)
     coupling = scene._thermal_coupling
-    exchange = body.areas[:, np.newaxis] * coupling
+    exchange = body.areas[..., np.newaxis] * coupling
 
     assert np.all(np.isfinite(coupling))
     assert np.all(coupling >= 0.0)
@@ -314,7 +314,7 @@ def test_coupled_equilibrium_is_baseline_of_temperature_profile(
     )
     profile = scene.temperature_profile(np.array([0.0, 25.0]), [0.0, 0.001])
     expected = np.broadcast_to(
-        scene.equilibrium_temperature[:, np.newaxis, np.newaxis], (2, 2, 2)
+        scene.equilibrium_temperature[..., np.newaxis, np.newaxis], (2, 2, 2)
     )
 
     assert np.all(scene.equilibrium_temperature > 0.0)

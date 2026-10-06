@@ -135,7 +135,7 @@ def test_temperature_shift_lowers_mean_at_every_depth(thermal_scenes):
     depths = np.array([0.0, 0.0003, scene.subsurface_depth])
     mean_temperature = scene.equilibrium_temperature + scene.temperature_shift
     expected = np.broadcast_to(
-        mean_temperature[:, np.newaxis], (3, depths.size)
+        mean_temperature[..., np.newaxis], (3, depths.size)
     )
 
     profile = scene.temperature_profile(times, depths)
@@ -422,9 +422,9 @@ def test_solar_mu_reproduces_rotation_about_diagonal_axis(axis_facets):
     amplitude, phase, offset = scene._solar_mu()
     times = np.array([0.0, 4.0, 8.0, 12.0])
     mu = (
-        amplitude[:, np.newaxis]
-        * np.cos(body.angular_frequency * times - phase[:, np.newaxis])
-        + offset[:, np.newaxis]
+        amplitude[..., np.newaxis]
+        * np.cos(body.angular_frequency * times - phase[..., np.newaxis])
+        + offset[..., np.newaxis]
     )
     expected = np.column_stack((
         initial[:, 0],
@@ -492,7 +492,7 @@ def test_solar_mu_keeps_facet_and_time_axes_without_heating_harmonics(
     actual = scene.solar_mu(times)
     assert actual.shape == (1, len(times))
     expected = np.cos(scene.body.angular_frequency * np.asarray(times))
-    assert_allclose(actual, expected[np.newaxis, :], atol=1e-15)
+    assert_allclose(actual, expected[np.newaxis, ...], atol=1e-15)
 
 
 @pytest.mark.parametrize(

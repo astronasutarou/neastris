@@ -381,11 +381,11 @@ class BaseScene(ABC):
         cos_coeff, sin_coeff, offset = self._incidence_coefficients(
             direction
         )
-        phase = self.body.angular_frequency * t[np.newaxis, :]
+        phase = self.body.angular_frequency * t[np.newaxis, ...]
         return (
-            cos_coeff[:, np.newaxis] * np.cos(phase)
-            + sin_coeff[:, np.newaxis] * np.sin(phase)
-            + offset[:, np.newaxis]
+            cos_coeff[..., np.newaxis] * np.cos(phase)
+            + sin_coeff[..., np.newaxis] * np.sin(phase)
+            + offset[..., np.newaxis]
         )
 
     @property
@@ -537,10 +537,10 @@ class BaseScene(ABC):
                 axes and empty time or depth axes.
         """
 
-        t = np.atleast_1d(t)[np.newaxis, :, np.newaxis]
-        z = np.atleast_1d(z)[np.newaxis, np.newaxis, :]
+        t = np.atleast_1d(t)[np.newaxis, ..., np.newaxis]
+        z = np.atleast_1d(z)[np.newaxis, np.newaxis, ...]
 
-        t0 = self.equilibrium_temperature[:, np.newaxis, np.newaxis]
+        t0 = self.equilibrium_temperature[..., np.newaxis, np.newaxis]
         ω = self.body.angular_frequency
         Γ = self.body.material.thermal_inertia
         ε = self.body.material.emissivity
@@ -548,7 +548,7 @@ class BaseScene(ABC):
         α = self.body.material.thermal_diffusivity
 
         mean_temperature = (
-            t0 + self.temperature_shift[:, np.newaxis, np.newaxis]
+            t0 + self.temperature_shift[..., np.newaxis, np.newaxis]
         )
         temp = np.broadcast_to(
             mean_temperature, (t0.size, t.size, z.size)
@@ -557,11 +557,11 @@ class BaseScene(ABC):
         for n in range(1, self.expansion_order + 1):
             coeff, phase = self._harmonic_parameters(n)
             amplitude = (
-                coeff[:, np.newaxis, np.newaxis]
+                coeff[..., np.newaxis, np.newaxis]
                 * self.thermal_input
                 * _thermal_amplitude(Γ, ε, t0, n * ω)
             )
-            φ = phase[:, np.newaxis, np.newaxis]
+            φ = phase[..., np.newaxis, np.newaxis]
             δ = _thermal_delay(Γ, ε, t0, n * ω)
             sn = np.sqrt(n * ω / 2 / α)
 
