@@ -55,7 +55,7 @@ def test_partial_illumination_against_numerical_integrals():
         h = np.arccos(-B / A)
         x = (nodes + 1) * h / 2
         signal = np.maximum(A * np.cos(x) + B, 0.0)
-        basis = np.cos(np.arange(m + 1)[:, np.newaxis] * x)
+        basis = np.cos(np.arange(m + 1)[..., np.newaxis] * x)
         expected[i] = h / np.pi * (basis @ (weights * signal))
 
     assert_allclose(coefficients, expected, atol=1e-13, rtol=1e-11)

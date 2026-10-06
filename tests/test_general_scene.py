@@ -80,7 +80,7 @@ def test_general_scene_heating_spectrum_matches_cosine_and_sine_integrals(
     spin_phase = 2 * np.pi * np.arange(scene.n_sampling) / scene.n_sampling
     mu = np.array([np.cos(spin_phase), -np.sin(spin_phase)])
     heating = _visibility_waveform(-spin_phase) * np.maximum(mu, 0.0)
-    basis = np.arange(4)[:, np.newaxis] * spin_phase
+    basis = np.arange(4)[..., np.newaxis] * spin_phase
     cosine = 2 * heating @ np.cos(basis).T / spin_phase.size
     sine = 2 * heating @ np.sin(basis).T / spin_phase.size
     amplitude, phase = scene._fourier_parameters()
@@ -120,7 +120,7 @@ def test_general_scene_projected_area_uses_observer_visibility(smooth_scene):
     azimuth = scene.phase_angle - scene.body.angular_frequency * times
     mu = np.array([np.cos(azimuth), np.sin(azimuth)])
     expected = (
-        scene.body.areas[:, np.newaxis] * np.maximum(mu, 0.0)
+        scene.body.areas[..., np.newaxis] * np.maximum(mu, 0.0)
         * _visibility_waveform(azimuth)
     )
 
@@ -138,7 +138,7 @@ def test_general_scene_concave_visibility_matches_direct_raycasting():
         sun_direction(spin_phase, scene.pole),
         observer_direction(spin_phase, scene.pole, scene.phase_angle),
     )
-    basis = np.arange(scene.expansion_order + 1)[:, np.newaxis] * spin_phase
+    basis = np.arange(scene.expansion_order + 1)[..., np.newaxis] * spin_phase
     samples = []
     for direction, (amplitude, phase) in zip(directions, (
         (scene._solar_visibility_coefficients, scene._solar_visibility_phase),
@@ -232,7 +232,7 @@ def test_general_scene_discards_samples_and_uses_spectra_after_initialization(
     assert_allclose(scene._observer_visibility(times), expected_visibility)
     assert_allclose(
         scene.projected_area(times),
-        scene.body.areas[:, np.newaxis]
+        scene.body.areas[..., np.newaxis]
         * np.maximum(scene.observer_mu(times), 0.0) * expected_visibility,
     )
     assert_allclose(scene.surface_temperature(times), expected_temperature)

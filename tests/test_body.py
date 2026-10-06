@@ -430,8 +430,8 @@ def test_concave_factory_creates_closed_indented_square_pyramid():
     ) / 3 == pytest.approx(8.0 / 9.0)
     # A concave surface has vertices outside some outward facet half-spaces.
     distances = np.sum(
-        (vertices[np.newaxis, :, :] - triangles[:, 0, np.newaxis, :])
-        * normals[:, np.newaxis, :],
+        (vertices[np.newaxis, ...] - triangles[..., 0, np.newaxis, :])
+        * normals[..., np.newaxis, :],
         axis=-1,
     )
     assert np.any(distances > 1e-12)
@@ -560,8 +560,8 @@ def test_random_convex_factory_creates_closed_outward_convex_body():
     vertices = np.unique(triangles.reshape(-1, 3), axis=0)
     normals = body.normals()
     distances = np.sum(
-        (vertices[np.newaxis, :, :] - triangles[:, 0, np.newaxis, :])
-        * normals[:, np.newaxis, :],
+        (vertices[np.newaxis, ...] - triangles[..., 0, np.newaxis, :])
+        * normals[..., np.newaxis, :],
         axis=-1,
     )
     edges = Counter()

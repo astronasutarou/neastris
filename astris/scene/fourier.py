@@ -65,7 +65,7 @@ def _mu_fourier_coefficients(
     amplitude = amplitude[partial, np.newaxis]
     offset = offset[partial, np.newaxis]
     h = np.arccos(-offset / amplitude)
-    order = np.arange(m + 1, dtype=np.float64)[np.newaxis, :]
+    order = np.arange(m + 1, dtype=np.float64)[np.newaxis, ...]
     angle = h / np.pi
     # sinc integrates the cosine products without singular orders 0 and 1.
     coefficients[partial] = (
