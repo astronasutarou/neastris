@@ -24,8 +24,8 @@ class ConvexScene(BaseScene):
     the fundamental phase. Arguments are the same as BaseScene.
     """
 
-    _coefficients: NDArray = field(init=False, repr=False)
-    _phase: NDArray = field(init=False, repr=False)
+    _thermal_input_coefficients: NDArray = field(init=False, repr=False)
+    _thermal_input_phase: NDArray = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Initialize placement, convex illumination, and thermal response."""
@@ -37,8 +37,8 @@ class ConvexScene(BaseScene):
         )
         coefficients.setflags(write=False)
         phase.setflags(write=False)
-        object.__setattr__(self, '_coefficients', coefficients)
-        object.__setattr__(self, '_phase', phase)
+        object.__setattr__(self, '_thermal_input_coefficients', coefficients)
+        object.__setattr__(self, '_thermal_input_phase', phase)
         self._thermal_response_parameters()
 
     def _solar_mu(self) -> tuple[NDArray, NDArray, NDArray]:
@@ -76,7 +76,7 @@ class ConvexScene(BaseScene):
                 Coefficients are dimensionless and phases are radians.
         """
 
-        return self._coefficients, self._phase
+        return self._thermal_input_coefficients, self._thermal_input_phase
 
     def _harmonic_parameters(self, order: int) -> tuple[NDArray, NDArray]:
         """Return the coefficient and phase of one solar-heating harmonic.
@@ -92,20 +92,31 @@ class ConvexScene(BaseScene):
                 phase; order zero has constant contribution a_0 / 2.
         """
 
-        return self._coefficients[:, order], order * self._phase
+        return (
+            self._thermal_input_coefficients[:, order],
+            order * self._thermal_input_phase,
+        )
 
-    def _observer_visibility(self, t: NDArray) -> NDArray:
-        """Return unit visibility fractions for the unoccluded convex facets.
+    def _observer_visibility(self, t: float | NDArray) -> NDArray:
+        """Return observer projection factors for unoccluded convex facets.
 
         Arguments:
-            t (NDArray):
-                Finite sampling times in seconds as a one-dimensional
-                array, measured from the initial geometry.
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
 
         Returns:
             NDArray:
-                Ones with shape (N, t.size), in facet and time order.
-                Facet orientation is accounted for by observer_mu.
+                Positive observer incidence cosines with shape (N, T)
+                for T sampling times, in facet and time order. Facets
+                pointing away from the observer contribute zero.
+                Scalar input gives shape (N, 1).
         """
 
-        return np.ones((len(self.body.facets), t.size))
+        t = np.atleast_1d(np.asarray(t, dtype=np.float64))
+        if t.ndim != 1 or not np.all(np.isfinite(t)):
+            raise ValueError(
+                't must be a finite scalar or one-dimensional array'
+            )
+        return np.maximum(self.observer_mu(t), 0.0)

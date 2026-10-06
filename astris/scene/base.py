@@ -44,7 +44,8 @@ class BaseScene(ABC):
 
     Scene attributes are immutable; body.material properties remain
     mutable. Subclasses provide heating harmonics and facet-averaged
-    observer visibility. Incidence cosines are signed geometric values.
+    incidence-weighted observer visibility. Incidence cosines are signed
+    geometric values.
 
     Arguments:
         body (Body):
@@ -291,18 +292,24 @@ class BaseScene(ABC):
         """
 
     @abstractmethod
-    def _observer_visibility(self, t: NDArray) -> NDArray:
-        """Return the unoccluded fraction of each facet toward the observer.
+    def _observer_visibility(self, t: float | NDArray) -> NDArray:
+        """Return observer visibility weighted by positive incidence.
+
+        The projection factor is the facet-averaged unoccluded fraction
+        times max(observer_mu, 0), or an approximation supplied by the
+        scene model.
 
         Arguments:
-            t (NDArray):
-                Finite sampling times in seconds as a one-dimensional
-                array, measured from the initial geometry.
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
 
         Returns:
             NDArray:
-                Fractions in [0, 1] with shape (N, t.size), independent
-                of whether the facet points toward the observer.
+                Dimensionless projection factors in [0, 1] with shape
+                (N, T) for T sampling times, in facet and time order.
+                Scalar input gives shape (N, 1).
         """
 
     @property
@@ -318,7 +325,7 @@ class BaseScene(ABC):
         coeff, _ = self._harmonic_parameters(0)
         return coeff
 
-    def solar_mu(self, t: NDArray) -> NDArray:
+    def solar_mu(self, t: float | NDArray) -> NDArray:
         """Return signed geometric solar-incidence cosines at sampling times.
 
         Each column equals normals(t_i) @ sun_direction. Negative values
@@ -326,20 +333,22 @@ class BaseScene(ABC):
         not affect these cosines.
 
         Arguments:
-            t (NDArray):
-                Finite sampling times in seconds as a one-dimensional
-                array, measured from the initial model geometry.
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial model
+                geometry. Scalar input is evaluated as one sampling time.
                 Negative times rotate in the opposite direction.
 
         Returns:
             NDArray:
-                Signed cosines with shape (N, t.size), preserving facet
-                and time order, including singleton and empty time axes.
+                Signed cosines with shape (N, T) for T sampling times,
+                preserving facet and time order, including singleton and
+                empty time axes. Scalar input gives shape (N, 1).
         """
 
         return self._direction_mu(t, self.sun_direction)
 
-    def observer_mu(self, t: NDArray) -> NDArray:
+    def observer_mu(self, t: float | NDArray) -> NDArray:
         """Return signed observer incidence cosines at sampling times.
 
         Each column equals normals(t_i) @ observer_direction. Negative
@@ -347,43 +356,45 @@ class BaseScene(ABC):
         Occultation does not affect these cosines.
 
         Arguments:
-            t (NDArray):
-                Finite sampling times in seconds as a one-dimensional
-                array, measured from the initial model geometry.
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial model
+                geometry. Scalar input is evaluated as one sampling time.
                 Negative times rotate in the opposite direction.
 
         Returns:
             NDArray:
-                Signed cosines with shape (N, t.size), preserving facet
-                and time order, including singleton and empty time axes.
+                Signed cosines with shape (N, T) for T sampling times,
+                preserving facet and time order, including singleton and
+                empty time axes. Scalar input gives shape (N, 1).
         """
 
         return self._direction_mu(t, self.observer_direction)
 
-    def _direction_mu(self, t: NDArray, direction: NDArray) -> NDArray:
+    def _direction_mu(self, t: float | NDArray, direction: NDArray) -> NDArray:
         """Return signed incidence cosines toward an external-frame direction.
 
         Arguments:
-            t (NDArray):
-                Finite sampling times in seconds as a one-dimensional
-                array, measured from the initial geometry.
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
             direction (NDArray):
                 External-frame unit direction with shape (3,).
 
         Returns:
             NDArray:
-                Signed cosines with shape (N, t.size), in facet and time
-                order, including singleton and empty time axes.
+                Signed cosines with shape (N, T) for T sampling times, in
+                facet and time order, including singleton and empty time
+                axes. Scalar input gives shape (N, 1).
         """
 
-        t = np.asarray(t, dtype=np.float64)
+        t = np.atleast_1d(np.asarray(t, dtype=np.float64))
         if t.ndim != 1:
-            raise ValueError('t must be a one-dimensional array')
+            raise ValueError('t must be a scalar or one-dimensional array')
         if not np.all(np.isfinite(t)):
             raise ValueError('t must contain only finite times in seconds')
-        cos_coeff, sin_coeff, offset = self._incidence_coefficients(
-            direction
-        )
+        cos_coeff, sin_coeff, offset = self._incidence_coefficients(direction)
         phase = self.body.angular_frequency * t[np.newaxis, ...]
         return (
             cos_coeff[..., np.newaxis] * np.cos(phase)
@@ -507,30 +518,27 @@ class BaseScene(ABC):
             amplitude[:, 0] ** 2, t0, out=np.zeros_like(t0), where=t0 > 0.0
         )
 
-    def projected_area(self, t: NDArray) -> NDArray:
+    def projected_area(self, t: float | NDArray) -> NDArray:
         """Return the visible projected area of each facet at the given times.
 
-        Facet area times positive observer incidence is weighted by the
-        facet-averaged unoccluded fraction toward the observer.
+        Facet area is multiplied by the incidence-weighted observer
+        visibility. General scenes use Fourier-approximated projection
+        factors.
 
         Arguments:
-            t (NDArray):
-                Finite sampling times in seconds, as a one-dimensional
-                array measured from the initial geometry.
+            t (float or NDArray):
+                Finite sampling times in seconds, as a scalar or
+                one-dimensional array measured from the initial geometry.
 
         Returns:
             NDArray:
-                Nonnegative projected areas with shape (N, t.size),
-                preserving the initial facet order and sampling-time
-                order. Facets pointing away from the observer have zero
-                projected area.
+                Nonnegative projected areas with shape (N, T) for T
+                sampling times, preserving facet and time order.
+                Scalar input gives shape (N, 1).
         """
 
-        t = np.asarray(t, dtype=np.float64)
-        return np.maximum(
-            self.observer_mu(t) * self.body.areas[..., np.newaxis],
-            0.0,
-        ) * self._observer_visibility(t)
+        t = np.atleast_1d(np.asarray(t, dtype=np.float64))
+        return self.body.areas[..., np.newaxis] * self._observer_visibility(t)
 
     def lambert_reflection(self, t: NDArray) -> NDArray:
         """Return the albedo-weighted geometric reflection factor.

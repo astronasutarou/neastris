@@ -9,6 +9,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Body, Material, Scene
 from astris.body import create_concave_body, create_pyramid_body
+from astris.scene import general
 
 
 @dataclass(frozen=True, eq=False)
@@ -21,7 +22,7 @@ class CouplingScene(Scene):
         return np.zeros(len(self.body.facets)), np.zeros(len(self.body.facets))
 
     def _observer_visibility(self, t):
-        return np.ones((len(self.body.facets), t.size))
+        return np.maximum(self.observer_mu(t), 0.0)
 
 
 @dataclass(frozen=True, eq=False)
@@ -61,7 +62,12 @@ def test_coupling_uses_emitting_area_and_inverse_square_distance(
 
     assert scene._thermal_coupling.shape == (2, 2)
     assert_allclose(scene._thermal_coupling, expected, rtol=1e-15)
-    assert_allclose(scene._compute_thermal_coupling(), expected, rtol=1e-15)
+    assert_allclose(
+        general._compute_thermal_coupling(
+            scene.body, ~np.eye(2, dtype=bool)
+        ),
+        expected, rtol=1e-15,
+    )
 
 
 def test_coupling_uses_both_incidence_cosines(facing_vertices):
@@ -158,7 +164,12 @@ def test_coupling_is_immutable_and_independent_of_material_and_placement(
     placed = replace(scene, pole=(0.4, 0.6), phase_angle=0.7, distance=2.0)
 
     assert_array_equal(scene._thermal_coupling, expected)
-    assert_array_equal(scene._compute_thermal_coupling(), expected)
+    assert_array_equal(
+        general._compute_thermal_coupling(
+            scene.body, ~np.eye(2, dtype=bool)
+        ),
+        expected,
+    )
     assert_array_equal(placed._thermal_coupling, expected)
     with pytest.raises(ValueError, match='read-only'):
         scene._thermal_coupling[0, 1] = 0.0
@@ -332,22 +343,20 @@ def test_coupled_equilibrium_is_baseline_of_temperature_profile(
 def test_equilibrium_temperature_rejects_singular_or_negative_flux(
     facing_vertices, coupling, monkeypatch
 ):
-    @dataclass(frozen=True, eq=False)
-    class PrescribedCouplingScene(HeatedCouplingScene):
-        """Prescribe an invalid coupling to exercise the equilibrium solve."""
-
-        def _compute_thermal_coupling(self):
-            return np.array([[0.0, coupling], [coupling, 0.0]])
+    monkeypatch.setattr(
+        general, '_compute_thermal_coupling',
+        Mock(return_value=np.array([[0.0, coupling], [coupling, 0.0]])),
+    )
 
     error = np.linalg.LinAlgError if coupling == 1.0 else ValueError
     with pytest.raises(error):
-        PrescribedCouplingScene(
+        HeatedCouplingScene(
             Body(facing_vertices, Material(100.0, emissivity=1.0), 100.0),
             1.0, heating=(2.0, 2.0),
         )
 
     material = Material(100.0, emissivity=0.2)
-    scene = PrescribedCouplingScene(
+    scene = HeatedCouplingScene(
         Body(facing_vertices, material, 100.0), 1.0, heating=(2.0, 2.0),
     )
     temperature = scene.equilibrium_temperature
