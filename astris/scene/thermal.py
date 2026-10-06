@@ -20,11 +20,11 @@ def _normalized_thermal_profile(z, ds, L):
 
     Arguments:
         z (float or NDArray):
-            Depth below the surface.
+            Depth below the surface, between zero and L.
         ds (float or NDArray):
-            Thermal skin depth.
+            Positive thermal skin depth.
         L (float or NDArray):
-            Thickness of the substrate.
+            Positive thickness of the substrate.
 
     Returns:
         float or NDArray:
@@ -32,13 +32,20 @@ def _normalized_thermal_profile(z, ds, L):
             z, ds, and L.
     """
 
-    # Bound hyperbolic-function arguments to avoid overflow.
-    u = np.clip(L / ds, a_min=-1e2, a_max=1e2)
-    v = np.clip((L - z) / ds, a_min=-1e2, a_max=1e2)
-    D = np.cosh(2 * u) + np.cos(2 * u)
-    C = 2 * np.cosh(u) * np.cos(u) * np.cosh(v) * np.cos(v)
-    S = 2 * np.sinh(u) * np.sin(u) * np.sinh(v) * np.sin(v)
-    return (C + S) / D
+    u = L / ds
+    v = (L - z) / ds
+    d = z / ds
+
+    # Decaying terms may underflow harmlessly to zero.
+    with np.errstate(under='ignore'):
+        p = np.exp(-2 * u)
+        q = np.exp(-2 * v)
+        numerator = (
+            (1 + p * q) * np.cos(d)
+            + (p + q) * np.cos(u + v)
+        )
+        denominator = 1 + p * p + 2 * p * np.cos(2 * u)
+        return np.exp(-d) * numerator / denominator
 
 
 def _thermal_parameter(Γ: float, ε: float, T0: NDArray, ω: float):
