@@ -37,8 +37,8 @@ def create_single_facet_body(
 
     The reference facet lies in the yz plane, with centroid at the
     origin and normal [1, 0, 0]. Its circumradius is r = 2 / 3**(3/4),
-    with vertices (0, r, 0), (0, -r/2, sqrt(3)*r/2), and
-    (0, -r/2, -sqrt(3)*r/2). Other material properties use Material defaults.
+    with vertices (0, 0, r), (0, -sqrt(3)*r/2, -r/2), and
+    (0, sqrt(3)*r/2, -r/2). Other material properties use Material defaults.
 
     Arguments:
         thermal_inertia (float):
@@ -65,9 +65,9 @@ def create_single_facet_body(
     radius = 2.0 / 3.0**0.75
     half_side = np.sqrt(3.0) * radius / 2.0
     vertices = np.array([
-        (0.0, radius, 0.0),
-        (0.0, -radius / 2.0, half_side),
-        (0.0, -radius / 2.0, -half_side),
+        (0.0, 0.0, radius),
+        (0.0, -half_side, -radius / 2.0),
+        (0.0, half_side, -radius / 2.0),
     ])
     facet = Facet(vertices @ matrix.T)
     return Body(

@@ -75,9 +75,9 @@ def test_factory_default_transform_is_identity(body_factory):
         (
             [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
             [
-                [0, 0, 1],
-                [np.sqrt(3) / 2, 0, -0.5],
-                [-np.sqrt(3) / 2, 0, -0.5],
+                [1, 0, 0],
+                [-0.5, 0, -np.sqrt(3) / 2],
+                [-0.5, 0, np.sqrt(3) / 2],
             ],
             [0, 1, 0],
             1.0,
@@ -85,9 +85,9 @@ def test_factory_default_transform_is_identity(body_factory):
         (
             [[1, 1, 0], [0, 2, 0], [0, 0, 3]],
             [
-                [1, 2, 0],
-                [-0.5, -1, 3 * np.sqrt(3) / 2],
-                [-0.5, -1, -3 * np.sqrt(3) / 2],
+                [0, 0, 3],
+                [-np.sqrt(3) / 2, -np.sqrt(3), -1.5],
+                [np.sqrt(3) / 2, np.sqrt(3), -1.5],
             ],
             np.array([2, -1, 0]) / np.sqrt(5),
             3 * np.sqrt(5),
@@ -95,9 +95,9 @@ def test_factory_default_transform_is_identity(body_factory):
         (
             [[1, 0, 0], [0, -1, 0], [0, 0, 1]],
             [
-                [0, -1, 0],
-                [0, 0.5, np.sqrt(3) / 2],
-                [0, 0.5, -np.sqrt(3) / 2],
+                [0, 0, 1],
+                [0, np.sqrt(3) / 2, -0.5],
+                [0, -np.sqrt(3) / 2, -0.5],
             ],
             [-1, 0, 0],
             1.0,
