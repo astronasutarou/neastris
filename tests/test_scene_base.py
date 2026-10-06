@@ -27,6 +27,7 @@ class IndependentPhaseScene(ConvexScene):
 
 
 def test_base_scene_requires_scene_specific_models(axis_facets):
+    assert '_thermal_input_factor' in BaseScene.__abstractmethods__
     body = Body(axis_facets, Material(100.0), 4.0)
     with pytest.raises(TypeError, match='abstract'):
         BaseScene(body, distance=1.0)
@@ -43,6 +44,9 @@ def test_illumination_models_must_define_thermal_response(axis_facets):
         def _observer_visibility(self, t):
             return np.maximum(self.observer_mu(t), 0.0)
 
+        def _thermal_input_factor(self, t):
+            return np.maximum(self.solar_mu(t), 0.0)
+
     body = Body(axis_facets, Material(100.0), 4.0)
     with pytest.raises(TypeError) as error:
         IlluminationOnlyScene(body, distance=1.0)
@@ -57,6 +61,7 @@ def test_general_scene_provides_heating_and_visibility_models(axis_facets):
 
     assert isinstance(scene, BaseScene)
     assert scene.q0.shape == (len(body.facets),)
+    assert scene._thermal_input_factor(np.array([0.0])).shape == (3, 1)
     assert scene._observer_visibility(np.array([0.0])).shape == (3, 1)
 
 

@@ -98,6 +98,26 @@ class ConvexScene(BaseScene):
             order * self._thermal_input_phase,
         )
 
+    def _thermal_input_factor(self, t: float | NDArray) -> NDArray:
+        """Return solar-heating factors for unoccluded convex facets.
+
+        Arguments:
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
+
+        Returns:
+            NDArray:
+                Nonnegative solar incidence cosines with shape (N, T)
+                for T sampling times, in facet and time order. Facets
+                pointing away from the Sun contribute zero.
+                Scalar input gives shape (N, 1), and empty input gives
+                shape (N, 0).
+        """
+
+        return np.maximum(self.solar_mu(t), 0.0)
+
     def _observer_visibility(self, t: float | NDArray) -> NDArray:
         """Return observer projection factors for unoccluded convex facets.
 

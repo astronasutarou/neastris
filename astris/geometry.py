@@ -458,7 +458,7 @@ class Raycaster:
     def evaluate(
         self,
         pole: tuple[float, float],
-        n_sampling: int = 3600,
+        n_sampling: int = 360,
         offset: float = 1e-3,
     ) -> NDArray:
         """Estimate visibility toward the Sun for one full model rotation.
@@ -473,7 +473,7 @@ class Raycaster:
                 in [-pi / 2, pi / 2].
             n_sampling (int):
                 Positive number of uniformly spaced spin phases.
-                Defaults to 3600.
+                Defaults to 360.
             offset (float):
                 Nonnegative minimum ray distance from each sample, in
                 vertex-coordinate units, used to omit near-origin

@@ -74,7 +74,8 @@ class Scene(BaseScene):
     Solar and observer visibility are facet-averaged. Heating and
     observer projection use visibility times the positive incidence
     cosine, with independent Fourier phases for each harmonic.
-    Observer projection uses a truncated Fourier series bounded to [0, 1].
+    Solar and observer projections use truncated Fourier series bounded
+    to [0, 1].
     Thermal coupling uses facet centroids and binary mutual visibility.
     Other arguments are the same as BaseScene.
 
@@ -82,10 +83,10 @@ class Scene(BaseScene):
         n_sampling (int):
             Positive number of uniformly spaced spin phases over one
             rotation, excluding the repeated endpoint. Must be at least
-            2 * expansion_order + 1. Keyword-only; defaults to 3600.
+            2 * expansion_order + 1. Keyword-only; defaults to 360.
     """
 
-    n_sampling: int = field(default=3600, kw_only=True)
+    n_sampling: int = field(default=360, kw_only=True)
     _thermal_coupling: NDArray = field(init=False, repr=False)
     _observer_visibility_coefficients: NDArray = field(init=False, repr=False)
     _observer_visibility_phase: NDArray = field(init=False, repr=False)
@@ -151,6 +152,39 @@ class Scene(BaseScene):
             self._thermal_input_coefficients[:, order],
             self._thermal_input_phase[:, order],
         )
+
+    def _thermal_input_factor(self, t: float | NDArray) -> NDArray:
+        """Return Fourier-approximated solar-heating factors.
+
+        The expanded quantity is the facet-averaged unoccluded fraction
+        times max(solar_mu, 0).
+
+        Arguments:
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
+
+        Returns:
+            NDArray:
+                Dimensionless heating factors with shape (N, T) for
+                T sampling times, in facet and time order. Scalar input
+                gives shape (N, 1), and empty input gives shape (N, 0).
+                The truncated series is bounded to [0, 1]; expansion
+                order zero gives the mean heating factor q0 / 2.
+        """
+
+        t = np.atleast_1d(np.asarray(t, dtype=np.float64))
+        if t.ndim != 1 or not np.all(np.isfinite(t)):
+            raise ValueError(
+                't must be a finite scalar or one-dimensional array'
+            )
+        visibility = _evaluate_fourier_series(
+            self._thermal_input_coefficients,
+            self._thermal_input_phase,
+            self.body.angular_frequency * t,
+        )
+        return np.clip(visibility, 0.0, 1.0)
 
     def _observer_visibility(self, t: float | NDArray) -> NDArray:
         """Return Fourier-approximated observer projection factors.
