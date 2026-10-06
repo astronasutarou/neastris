@@ -496,7 +496,7 @@ def test_solar_mu_keeps_facet_and_time_axes_without_heating_harmonics(
 
 
 @pytest.mark.parametrize(
-    'times', [0.0, [[0, 1]], [np.nan], [np.inf], [-np.inf]]
+    'times', [[[0, 1]], [np.nan], [np.inf], [-np.inf]]
 )
 def test_solar_mu_rejects_invalid_times(axis_facets, times):
     scene = ConvexScene(Body(axis_facets[:1], Material(100.0), 100.0), 1.0)
@@ -541,9 +541,28 @@ def test_observer_mu_keeps_facet_and_time_axes(
 
 
 @pytest.mark.parametrize(
-    'times', [0.0, [[0, 1]], [np.nan], [np.inf], [-np.inf]]
+    'times', [[[0, 1]], [np.nan], [np.inf], [-np.inf]]
 )
 def test_observer_mu_rejects_invalid_times(axis_facets, times):
     scene = ConvexScene(Body(axis_facets[:1], Material(100.0), 4.0), 1.0)
     with pytest.raises(ValueError, match='t must'):
         scene.observer_mu(times)
+
+
+@pytest.mark.parametrize('method', ['solar_mu', 'observer_mu'])
+@pytest.mark.parametrize('time', [0.0, np.float64(0.7), np.array(-1.0)])
+def test_incidence_mu_accepts_scalar_times(axis_facets, method, time):
+    scene = ConvexScene(
+        Body(axis_facets, Material(100.0), 4.0), 1.0,
+        phase_angle=0.7, pole=(0.4, 0.6),
+    )
+    direction = getattr(
+        scene,
+        'sun_direction' if method == 'solar_mu' else 'observer_direction',
+    )
+    expected = (scene.normals(float(time)) @ direction)[..., np.newaxis]
+
+    actual = getattr(scene, method)(time)
+
+    assert actual.shape == (len(axis_facets), 1)
+    assert_allclose(actual, expected, atol=1e-15)

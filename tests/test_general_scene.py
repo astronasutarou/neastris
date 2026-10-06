@@ -1,14 +1,16 @@
 """Checks for cached visibility and heating spectra of general scenes."""
 
 from dataclasses import FrozenInstanceError, replace
+from weakref import ref
 
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, Material, Scene
+from astris import Body, ConvexScene, Material, Scene
 from astris.body import create_concave_body, create_single_facet_body
 from astris.geometry import Raycaster, observer_direction, sun_direction
+from astris.scene import general
 
 
 def _visibility_waveform(azimuth):
@@ -18,6 +20,36 @@ def _visibility_waveform(azimuth):
         0.5 + 0.2 * np.cos(azimuth) + 0.1 * np.sin(2 * azimuth),
         0.25 + 0.1 * np.cos(azimuth + 0.3),
     ])
+
+
+def _observer_projection_coefficients(scene):
+    """Integrate the known visibility times positive observer incidence."""
+
+    spin_phase = 2 * np.pi * np.arange(scene.n_sampling) / scene.n_sampling
+    azimuth = scene.phase_angle - spin_phase
+    mu = np.array([np.cos(azimuth), np.sin(azimuth)])
+    samples = _visibility_waveform(azimuth) * np.maximum(mu, 0.0)
+    basis = np.arange(scene.expansion_order + 1)[..., np.newaxis] * spin_phase
+    return (
+        2 * samples @ np.cos(basis).T / scene.n_sampling,
+        2 * samples @ np.sin(basis).T / scene.n_sampling,
+    )
+
+
+def _observer_projection_waveform(scene, times):
+    """Reconstruct the projection series from independent integrals."""
+
+    cosine, sine = _observer_projection_coefficients(scene)
+    phase = (
+        np.arange(1, scene.expansion_order + 1)[..., np.newaxis]
+        * scene.body.angular_frequency * np.atleast_1d(times)
+    )
+    result = (
+        cosine[..., 0, np.newaxis] / 2
+        + cosine[:, 1:] @ np.cos(phase)
+        + sine[:, 1:] @ np.sin(phase)
+    )
+    return np.clip(result, 0.0, 1.0)
 
 
 @pytest.fixture
@@ -38,12 +70,11 @@ def smooth_scene(axis_facets, monkeypatch):
     return scene, directions
 
 
-def test_general_scene_caches_visibility_spectra_and_independent_phases(
+def test_general_scene_caches_observer_spectrum_and_independent_phases(
     smooth_scene,
 ):
     scene, directions = smooth_scene
     phase = 2 * np.pi * np.arange(scene.n_sampling) / scene.n_sampling
-    expected_amplitude = np.array([[1.0, 0.2, 0.1, 0.0], [0.5, 0.1, 0, 0]])
 
     assert len(directions) == 2 * scene.n_sampling
     assert_allclose(
@@ -54,22 +85,11 @@ def test_general_scene_caches_visibility_spectra_and_independent_phases(
         directions[scene.n_sampling:],
         observer_direction(phase, scene.pole, scene.phase_angle), atol=1e-15,
     )
-    assert_allclose(
-        scene._solar_visibility_coefficients, expected_amplitude, atol=1e-15
-    )
-    assert_allclose(
-        scene._observer_visibility_coefficients, expected_amplitude,
-        atol=1e-15,
-    )
-    assert_allclose(
-        scene._solar_visibility_phase[:, 1], [0.0, 0.3], atol=1e-15
-    )
-    assert_allclose(
-        scene._solar_visibility_phase[0, 2], -np.pi / 2, atol=1e-15
-    )
-    assert_allclose(scene._observer_visibility_phase[:, 1], [0.7, 1.0])
-    assert_allclose(scene._observer_visibility_phase[0, 2], 1.4 - np.pi / 2)
-    assert_array_equal(scene._solar_visibility_phase[:, 0], [0.0, 0.0])
+    cosine, sine = _observer_projection_coefficients(scene)
+    amplitude = scene._observer_visibility_coefficients
+    observer_phase = scene._observer_visibility_phase
+    assert_allclose(amplitude * np.cos(observer_phase), cosine, atol=1e-15)
+    assert_allclose(amplitude * np.sin(observer_phase), sine, atol=1e-15)
     assert_array_equal(scene._observer_visibility_phase[:, 0], [0.0, 0.0])
 
 
@@ -97,31 +117,31 @@ def test_general_scene_heating_spectrum_matches_cosine_and_sine_integrals(
 
 @pytest.mark.parametrize(
     'times',
-    [np.array([]), np.array([0.11]), np.array([0.0, 0.11, -0.23, 4.0])],
+    [
+        np.array([]), np.array([0.11]), np.array([0.0, 0.11, -0.23, 4.0]),
+        0.11, np.float64(-0.23), np.array(0.5),
+    ],
 )
-def test_general_scene_observer_visibility_matches_known_waveform(
+def test_general_scene_observer_visibility_matches_projection_series(
     smooth_scene, times
 ):
     scene, directions = smooth_scene
-    expected = _visibility_waveform(
-        scene.phase_angle - scene.body.angular_frequency * times
-    )
+    sampling_times = np.atleast_1d(times)
+    expected = _observer_projection_waveform(scene, sampling_times)
 
     actual = scene._observer_visibility(times)
 
-    assert actual.shape == (2, times.size)
+    assert actual.shape == (2, sampling_times.size)
     assert_allclose(actual, expected, atol=1e-15)
     assert len(directions) == 2 * scene.n_sampling
 
 
-def test_general_scene_projected_area_uses_observer_visibility(smooth_scene):
+def test_general_scene_projected_area_uses_observer_projection(smooth_scene):
     scene, _ = smooth_scene
     times = np.array([0.0, 0.11, -0.23, 4.0])
-    azimuth = scene.phase_angle - scene.body.angular_frequency * times
-    mu = np.array([np.cos(azimuth), np.sin(azimuth)])
     expected = (
-        scene.body.areas[..., np.newaxis] * np.maximum(mu, 0.0)
-        * _visibility_waveform(azimuth)
+        scene.body.areas[..., np.newaxis]
+        * _observer_projection_waveform(scene, times)
     )
 
     assert_allclose(scene.projected_area(times), expected, atol=1e-15)
@@ -140,8 +160,16 @@ def test_general_scene_concave_visibility_matches_direct_raycasting():
     )
     basis = np.arange(scene.expansion_order + 1)[..., np.newaxis] * spin_phase
     samples = []
-    for direction, (amplitude, phase) in zip(directions, (
-        (scene._solar_visibility_coefficients, scene._solar_visibility_phase),
+    weights = (
+        np.maximum(
+            scene.solar_mu(spin_phase / scene.body.angular_frequency), 0.0
+        ),
+        np.maximum(
+            scene.observer_mu(spin_phase / scene.body.angular_frequency), 0.0
+        ),
+    )
+    for direction, weight, (amplitude, phase) in zip(directions, weights, (
+        (scene._thermal_input_coefficients, scene._thermal_input_phase),
         (scene._observer_visibility_coefficients,
          scene._observer_visibility_phase),
     )):
@@ -149,8 +177,9 @@ def test_general_scene_concave_visibility_matches_direct_raycasting():
             raycaster._eval(d) for d in direction
         ])
         samples.append(visibility)
-        cosine = 2 * visibility @ np.cos(basis).T / scene.n_sampling
-        sine = 2 * visibility @ np.sin(basis).T / scene.n_sampling
+        projected = visibility * weight
+        cosine = 2 * projected @ np.cos(basis).T / scene.n_sampling
+        sine = 2 * projected @ np.sin(basis).T / scene.n_sampling
         assert_allclose(amplitude * np.cos(phase), cosine, atol=1e-15)
         assert_allclose(amplitude * np.sin(phase), sine, atol=1e-15)
         assert np.any((visibility > 0.0) & (visibility < 1.0))
@@ -173,29 +202,49 @@ def test_general_scene_concave_visibility_matches_direct_raycasting():
 @pytest.mark.parametrize(
     ('order', 'sample_count'), [(0, 1), (2, 5), (2, 9), (2, np.int64(9))]
 )
-def test_general_scene_single_facet_has_unit_unoccluded_visibility(
+def test_general_scene_single_facet_projection_includes_incidence(
     order, sample_count
 ):
     scene = Scene(
-        create_single_facet_body(), 1.0, expansion_order=order,
-        n_sampling=sample_count,
+        create_single_facet_body(), 1.0, phase_angle=0.7,
+        expansion_order=order, n_sampling=sample_count,
     )
-    expected = np.zeros((1, order + 1))
-    expected[:, 0] = 2.0
+    spin_phase = 2 * np.pi * np.arange(scene.n_sampling) / scene.n_sampling
+    projected = np.maximum(np.cos(0.7 - spin_phase), 0.0)
+    basis = np.arange(order + 1)[..., np.newaxis] * spin_phase
+    cosine = 2 * projected @ np.cos(basis).T / scene.n_sampling
+    sine = 2 * projected @ np.sin(basis).T / scene.n_sampling
+    amplitude = scene._observer_visibility_coefficients[0]
+    phase = scene._observer_visibility_phase[0]
+    assert_allclose(amplitude * np.cos(phase), cosine, atol=1e-15)
+    assert_allclose(amplitude * np.sin(phase), sine, atol=1e-15)
 
-    assert_allclose(scene._solar_visibility_coefficients, expected, atol=1e-15)
-    assert_allclose(
-        scene._observer_visibility_coefficients, expected, atol=1e-15
+
+@pytest.mark.parametrize('phase_angle', [0.7, np.pi])
+def test_general_and_convex_projection_agree_for_constant_incidence(
+    axis_facets, phase_angle,
+):
+    body = Body(axis_facets[2:], Material(100.0), 4.0)
+    settings = dict(
+        phase_angle=phase_angle, pole=(0.0, 0.0), expansion_order=0,
     )
-    assert_array_equal(scene._observer_visibility([0.0, 1.0]), [[1.0, 1.0]])
+    general_scene = Scene(body, 1.0, **settings, n_sampling=1)
+    convex_scene = ConvexScene(body, 1.0, **settings)
+    times = np.array([0.0, 0.25, -0.7, 4.0])
+    expected = np.full((1, times.size), max(np.cos(phase_angle), 0.0))
+
+    assert_allclose(general_scene._observer_visibility(times), expected)
+    assert_allclose(convex_scene._observer_visibility(times), expected)
+    assert_allclose(
+        general_scene.projected_area(times), convex_scene.projected_area(times)
+    )
 
 
 def test_general_scene_cached_spectra_are_read_only(smooth_scene):
     scene, _ = smooth_scene
     arrays = (
-        '_solar_visibility_coefficients',
-        '_solar_visibility_phase', '_observer_visibility_coefficients',
-        '_observer_visibility_phase', '_coefficients', '_phase',
+        '_observer_visibility_coefficients', '_observer_visibility_phase',
+        '_thermal_input_coefficients', '_thermal_input_phase',
     )
     for name in arrays:
         values = getattr(scene, name)
@@ -212,15 +261,13 @@ def test_general_scene_discards_samples_and_uses_spectra_after_initialization(
 ):
     scene, _ = smooth_scene
     for name in (
-        '_spin_phase', '_solar_visibility_samples',
+        '_raycaster', '_spin_phase', '_solar_visibility_samples',
         '_observer_visibility_samples',
     ):
         assert not hasattr(scene, name)
 
     times = np.array([0.0, 0.11, -0.23, 4.0])
-    expected_visibility = _visibility_waveform(
-        scene.phase_angle - scene.body.angular_frequency * times
-    )
+    expected_visibility = _observer_projection_waveform(scene, times)
     expected_temperature = scene.surface_temperature(times)
 
     def reject_raycasting(*args, **kwargs):
@@ -228,14 +275,30 @@ def test_general_scene_discards_samples_and_uses_spectra_after_initialization(
 
     monkeypatch.setattr(Raycaster, '_eval', reject_raycasting)
     monkeypatch.setattr(Raycaster, 'facet_visibility', reject_raycasting)
+    monkeypatch.setattr(Scene, 'observer_mu', reject_raycasting)
 
     assert_allclose(scene._observer_visibility(times), expected_visibility)
     assert_allclose(
         scene.projected_area(times),
-        scene.body.areas[..., np.newaxis]
-        * np.maximum(scene.observer_mu(times), 0.0) * expected_visibility,
+        scene.body.areas[..., np.newaxis] * expected_visibility,
     )
     assert_allclose(scene.surface_temperature(times), expected_temperature)
+
+
+def test_general_scene_releases_raycaster_and_facet_samples(monkeypatch):
+    references = []
+
+    def capture_raycaster(vertices):
+        raycaster = Raycaster(vertices)
+        references.extend((ref(raycaster), ref(raycaster.samples)))
+        return raycaster
+
+    monkeypatch.setattr(general, 'Raycaster', capture_raycaster)
+    scene = Scene(create_concave_body(), 1.0, n_sampling=64)
+
+    assert len(references) == 2
+    assert all(reference() is None for reference in references)
+    assert not hasattr(scene, '_raycaster')
 
 
 def test_general_scene_rebuilds_visibility_when_phase_angle_changes(
@@ -246,20 +309,17 @@ def test_general_scene_rebuilds_visibility_when_phase_angle_changes(
 
     assert len(directions) == 4 * scene.n_sampling
     assert_array_equal(
-        changed._solar_visibility_coefficients,
-        scene._solar_visibility_coefficients,
+        changed._thermal_input_coefficients,
+        scene._thermal_input_coefficients,
     )
     assert_array_equal(
-        changed._solar_visibility_phase, scene._solar_visibility_phase
+        changed._thermal_input_phase, scene._thermal_input_phase
     )
     times = np.array([0.0, 0.11, -0.23, 4.0])
     assert_allclose(
         changed._observer_visibility(times),
-        _visibility_waveform(-0.3 - scene.body.angular_frequency * times),
+        _observer_projection_waveform(changed, times),
         atol=1e-15,
-    )
-    assert_allclose(
-        changed._observer_visibility_phase[:, 1], [-0.3, 0.0], atol=1e-15
     )
 
 

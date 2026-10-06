@@ -21,8 +21,8 @@ class IndependentPhaseScene(BaseScene):
 
     def _observer_visibility(self, t):
         fractions = np.arange(1, len(self.body.facets) + 1) / 4.0
-        return np.broadcast_to(
-            fractions[..., np.newaxis], (fractions.size, t.size)
+        return fractions[..., np.newaxis] * np.maximum(
+            self.observer_mu(t), 0.0
         )
 
 
@@ -41,6 +41,30 @@ def test_general_scene_provides_heating_and_visibility_models(axis_facets):
     assert scene._observer_visibility(np.array([0.0])).shape == (3, 1)
 
 
+@pytest.mark.parametrize('time', [0.0, np.float64(-0.23), np.array(0.5)])
+def test_convex_scene_observer_visibility_accepts_scalar_times(
+    axis_facets, time,
+):
+    scene = ConvexScene(Body(axis_facets, Material(100.0), 4.0), 1.0)
+
+    assert_allclose(
+        scene._observer_visibility(time),
+        np.maximum(scene.observer_mu(time), 0.0),
+    )
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize('times', [np.nan, np.inf, -np.inf, [[0.0, 1.0]]])
+def test_scene_observer_visibility_rejects_invalid_times(
+    axis_facets, scene_type, times,
+):
+    kwargs = {'n_sampling': 64} if scene_type is Scene else {}
+    scene = scene_type(Body(axis_facets, Material(100.0), 4.0), 1.0, **kwargs)
+
+    with pytest.raises(ValueError, match='t must'):
+        scene._observer_visibility(times)
+
+
 @pytest.mark.parametrize(
     'attribute',
     [
@@ -51,8 +75,9 @@ def test_general_scene_provides_heating_and_visibility_models(axis_facets):
         'pole',
         'expansion_order',
         '_rotation_matrix',
-        '_coefficients',
-        '_phase',
+        '_thermal_input_coefficients',
+        '_thermal_input_phase',
+        '_thermal_response_cache',
     ],
 )
 def test_convex_scene_attributes_are_frozen(axis_facets, attribute):
