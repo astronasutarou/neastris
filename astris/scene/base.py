@@ -73,6 +73,9 @@ class BaseScene(ABC):
     pole: tuple[float, float] = field(default=(0.0, np.pi / 2.0), kw_only=True)
     expansion_order: int = field(default=16, kw_only=True)
     _rotation_matrix: NDArray = field(init=False, repr=False)
+    _thermal_response_cache: (
+        tuple[tuple[float, float, float], NDArray, NDArray] | None
+    ) = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Validate the body, external pole, and Fourier expansion order."""
@@ -419,6 +422,64 @@ class BaseScene(ABC):
             self.thermal_input * self.q0 / (2.0 * emissivity * _SIGMA_SB)
         ) ** 0.25
 
+    def _thermal_response_parameters(self) -> tuple[NDArray, NDArray]:
+        """Return facet-by-harmonic temperature amplitudes and phase delays.
+
+        Amplitudes include the absorbed solar flux and heating Fourier
+        coefficients. The response is evaluated at equilibrium_temperature.
+
+        Returns:
+            tuple[NDArray, NDArray]:
+                Read-only amplitudes in kelvin and delays in radians,
+                each with shape (N, expansion_order). Columns correspond
+                to harmonic orders 1 through expansion_order. Nonpositive
+                equilibrium temperatures have zero amplitude and delay.
+        """
+
+        material = self.body.material
+        key = (
+            material.thermal_inertia,
+            material.emissivity,
+            material.albedo,
+        )
+        cache = self._thermal_response_cache
+        if cache is not None and cache[0] == key:
+            return cache[1], cache[2]
+
+        if self.expansion_order > 0:
+            coefficients = np.column_stack([
+                self._harmonic_parameters(order)[0]
+                for order in range(1, self.expansion_order + 1)
+            ])
+            frequency = self.body.angular_frequency * np.arange(
+                1, self.expansion_order + 1
+            )
+            t0 = self.equilibrium_temperature[..., np.newaxis]
+            inertia, emissivity, albedo = key
+            amplitude = (
+                coefficients
+                * self.thermal_input
+                * _thermal_amplitude(inertia, emissivity, t0, frequency)
+            )
+            delay = _thermal_delay(inertia, emissivity, t0, frequency)
+        else:
+            shape = (len(self.body.facets), 0)
+            amplitude = np.empty(shape, dtype=np.float64)
+            delay = np.empty(shape, dtype=np.float64)
+
+        amplitude.setflags(write=False)
+        delay.setflags(write=False)
+        object.__setattr__(
+            self,
+            '_thermal_response_cache',
+            (
+                key,
+                amplitude,
+                delay,
+            ),
+        )
+        return amplitude, delay
+
     @property
     def temperature_shift(self) -> NDArray:
         """Return the second-order mean-temperature shift from harmonic n=1.
@@ -441,19 +502,9 @@ class BaseScene(ABC):
         if self.expansion_order == 0:
             return np.zeros_like(t0)
 
-        coeff, _ = self._harmonic_parameters(1)
-        amplitude = (
-            coeff
-            * self.thermal_input
-            * _thermal_amplitude(
-                self.body.material.thermal_inertia,
-                self.body.material.emissivity,
-                t0,
-                self.body.angular_frequency,
-            )
-        )
+        amplitude, _ = self._thermal_response_parameters()
         return -0.75 * np.divide(
-            amplitude**2, t0, out=np.zeros_like(t0), where=t0 > 0.0
+            amplitude[:, 0] ** 2, t0, out=np.zeros_like(t0), where=t0 > 0.0
         )
 
     def projected_area(self, t: NDArray) -> NDArray:
@@ -542,10 +593,8 @@ class BaseScene(ABC):
 
         t0 = self.equilibrium_temperature[..., np.newaxis, np.newaxis]
         ω = self.body.angular_frequency
-        Γ = self.body.material.thermal_inertia
-        ε = self.body.material.emissivity
-
         α = self.body.material.thermal_diffusivity
+        amplitude, delay = self._thermal_response_parameters()
 
         mean_temperature = (
             t0 + self.temperature_shift[..., np.newaxis, np.newaxis]
@@ -555,18 +604,13 @@ class BaseScene(ABC):
         ).copy()
 
         for n in range(1, self.expansion_order + 1):
-            coeff, phase = self._harmonic_parameters(n)
-            amplitude = (
-                coeff[..., np.newaxis, np.newaxis]
-                * self.thermal_input
-                * _thermal_amplitude(Γ, ε, t0, n * ω)
-            )
+            _, phase = self._harmonic_parameters(n)
             φ = phase[..., np.newaxis, np.newaxis]
-            δ = _thermal_delay(Γ, ε, t0, n * ω)
+            δ = delay[..., n - 1, np.newaxis, np.newaxis]
             sn = np.sqrt(n * ω / 2 / α)
 
             temp += (
-                amplitude
+                amplitude[..., n - 1, np.newaxis, np.newaxis]
                 * _normalized_thermal_profile(
                     z, 1.0 / sn, self.subsurface_depth
                 )

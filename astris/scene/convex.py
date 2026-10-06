@@ -28,7 +28,7 @@ class ConvexScene(BaseScene):
     _phase: NDArray = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        """Initialize placement and the convex solar-heating spectrum."""
+        """Initialize placement, convex illumination, and thermal response."""
 
         super().__post_init__()
         amplitude, phase, offset = self._solar_mu()
@@ -39,6 +39,7 @@ class ConvexScene(BaseScene):
         phase.setflags(write=False)
         object.__setattr__(self, '_coefficients', coefficients)
         object.__setattr__(self, '_phase', phase)
+        self._thermal_response_parameters()
 
     def _solar_mu(self) -> tuple[NDArray, NDArray, NDArray]:
         """Return amplitude, phase, and offset for signed solar incidence.

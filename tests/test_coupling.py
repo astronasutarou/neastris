@@ -45,6 +45,12 @@ def facing_vertices():
     return np.array([triangle, 2 * triangle[::-1] + [4, 0, 0]])
 
 
+def _equilibrium_solve_count(solve):
+    """Count equilibrium solves separately from harmonic batches."""
+
+    return sum(call.args[0].ndim == 2 for call in solve.call_args_list)
+
+
 @pytest.mark.parametrize('distance', [2.0, 4.0])
 def test_coupling_uses_emitting_area_and_inverse_square_distance(
     facing_vertices, distance
@@ -250,11 +256,11 @@ def test_equilibrium_temperature_reuses_solve_for_unchanged_material(
     facing_vertices, monkeypatch,
 ):
     material = Material(100.0)
+    solve = Mock(wraps=np.linalg.solve)
+    monkeypatch.setattr(np.linalg, 'solve', solve)
     scene = HeatedCouplingScene(
         Body(facing_vertices, material, 100.0), 1.0, heating=(2.0, 0.0)
     )
-    solve = Mock(wraps=np.linalg.solve)
-    monkeypatch.setattr(np.linalg, 'solve', solve)
 
     temperature = scene.equilibrium_temperature
     assert scene.equilibrium_temperature is temperature
@@ -266,7 +272,7 @@ def test_equilibrium_temperature_reuses_solve_for_unchanged_material(
     assert scene.equilibrium_temperature is temperature
     scene.surface_temperature(np.array([0.0, 25.0]))
 
-    assert solve.call_count == 1
+    assert _equilibrium_solve_count(solve) == 1
     with pytest.raises(ValueError, match='read-only'):
         temperature[0] = 0.0
 
@@ -278,11 +284,11 @@ def test_equilibrium_temperature_recomputes_after_material_change(
     facing_vertices, monkeypatch, name, value,
 ):
     material = Material(100.0)
+    solve = Mock(wraps=np.linalg.solve)
+    monkeypatch.setattr(np.linalg, 'solve', solve)
     scene = HeatedCouplingScene(
         Body(facing_vertices, material, 100.0), 1.0, heating=(2.0, 0.0)
     )
-    solve = Mock(wraps=np.linalg.solve)
-    monkeypatch.setattr(np.linalg, 'solve', solve)
 
     before = scene.equilibrium_temperature
     original_value = getattr(material, name)
@@ -291,7 +297,7 @@ def test_equilibrium_temperature_recomputes_after_material_change(
 
     assert not np.allclose(after, before)
     assert scene.equilibrium_temperature is after
-    assert solve.call_count == 2
+    assert _equilibrium_solve_count(solve) == 2
     emitted = material.emissivity * 5.670374419e-8 * after**4
     assert_allclose(
         emitted - material.emissivity * scene._thermal_coupling @ emitted,
@@ -301,7 +307,7 @@ def test_equilibrium_temperature_recomputes_after_material_change(
 
     setattr(material, name, original_value)
     restored = scene.equilibrium_temperature
-    assert solve.call_count == 3
+    assert _equilibrium_solve_count(solve) == 3
     assert_allclose(restored, before, rtol=1e-14)
 
 
@@ -333,15 +339,25 @@ def test_equilibrium_temperature_rejects_singular_or_negative_flux(
         def _compute_thermal_coupling(self):
             return np.array([[0.0, coupling], [coupling, 0.0]])
 
-    scene = PrescribedCouplingScene(
-        Body(facing_vertices, Material(100.0, emissivity=1.0), 100.0),
-        1.0, heating=(2.0, 2.0),
-    )
     error = np.linalg.LinAlgError if coupling == 1.0 else ValueError
+    with pytest.raises(error):
+        PrescribedCouplingScene(
+            Body(facing_vertices, Material(100.0, emissivity=1.0), 100.0),
+            1.0, heating=(2.0, 2.0),
+        )
+
+    material = Material(100.0, emissivity=0.2)
+    scene = PrescribedCouplingScene(
+        Body(facing_vertices, material, 100.0), 1.0, heating=(2.0, 2.0),
+    )
+    temperature = scene.equilibrium_temperature
     solve = Mock(wraps=np.linalg.solve)
     monkeypatch.setattr(np.linalg, 'solve', solve)
+    material.emissivity = 1.0
 
     for _ in range(2):
         with pytest.raises(error):
             _ = scene.equilibrium_temperature
     assert solve.call_count == 2
+    material.emissivity = 0.2
+    assert scene.equilibrium_temperature is temperature
