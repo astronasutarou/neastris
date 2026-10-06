@@ -188,8 +188,8 @@ def create_concave_body(
 ) -> Body:
     """Transform a square pyramid with an indented base.
 
-    The reference outer pyramid has height 1, apex [-2/3, 0, 0], and a
-    square base of side length 2 in the plane x = 1/3. The whole base is
+    The reference outer pyramid has height 2, apex [-4/3, 0, 0], and a
+    square base of side length 2 in the plane x = 2/3. The whole base is
     indented toward -x to [0, 0, 0], giving a depth of 1/3 of the outer
     height. The eight facets have outward normals, including those
     facing into the cavity. Other material properties use Material defaults.
@@ -220,11 +220,11 @@ def create_concave_body(
         raise ValueError('transform_matrix must be nonsingular')
 
     vertices = np.array([
-        (-2.0 / 3.0, 0.0, 0.0),
-        (1.0 / 3.0, -1.0, -1.0),
-        (1.0 / 3.0, 1.0, -1.0),
-        (1.0 / 3.0, 1.0, 1.0),
-        (1.0 / 3.0, -1.0, 1.0),
+        (-4.0 / 3.0, 0.0, 0.0),
+        (2.0 / 3.0, -1.0, -1.0),
+        (2.0 / 3.0, 1.0, -1.0),
+        (2.0 / 3.0, 1.0, 1.0),
+        (2.0 / 3.0, -1.0, 1.0),
         (0.0, 0.0, 0.0),
     ])
     indices = np.array([

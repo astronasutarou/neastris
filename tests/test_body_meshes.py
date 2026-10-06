@@ -59,14 +59,14 @@ def test_concave_factory_creates_closed_indented_square_pyramid():
     body = create_concave_body()
     triangles = body.vertices()
     vertices = np.unique(triangles.reshape(-1, 3), axis=0)
-    base = vertices[vertices[:, 0] == 1.0 / 3.0]
+    base = vertices[vertices[:, 0] == 2.0 / 3.0]
     normals = body.normals()
     centroids = triangles.mean(axis=1)
     assert triangles.shape == (8, 3, 3)
     assert vertices.shape == (6, 3)
     assert body.material.thermal_inertia == 100.0
     assert body.rotation_period == 100.0
-    assert np.any(np.all(vertices == [-2.0 / 3.0, 0.0, 0.0], axis=1))
+    assert np.any(np.all(vertices == [-4.0 / 3.0, 0.0, 0.0], axis=1))
     assert_array_equal(base[:, 1:], [[-1, -1], [-1, 1], [1, -1], [1, 1]])
     assert_array_equal(triangles[4:, 0], np.zeros((4, 3)))
     outer_height = vertices[:, 0].max() - vertices[:, 0].min()
@@ -78,7 +78,7 @@ def test_concave_factory_creates_closed_indented_square_pyramid():
     _assert_closed_surface(triangles, expected_edge_count=24)
     assert body.areas @ np.sum(
         normals * centroids, axis=1
-    ) / 3 == pytest.approx(8.0 / 9.0)
+    ) / 3 == pytest.approx(16.0 / 9.0)
     # A concave surface has vertices outside some outward facet half-spaces.
     distances = np.sum(
         (vertices[np.newaxis, ...] - triangles[..., 0, np.newaxis, :])
@@ -187,7 +187,7 @@ def test_random_convex_factory_preserves_transform_and_body_parameters():
         pytest.param(
             create_pyramid_body, 8.0 / (9.0 * np.sqrt(3.0)), id='pyramid',
         ),
-        pytest.param(create_concave_body, 8.0 / 9.0, id='concave'),
+        pytest.param(create_concave_body, 16.0 / 9.0, id='concave'),
         pytest.param(partial(create_spherical_body, 10), None, id='spherical'),
         pytest.param(partial(create_binary_body, 10), None, id='binary'),
     ],
