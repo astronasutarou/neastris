@@ -19,6 +19,7 @@ __all__ = [
     'create_pyramid_body',
     'create_concave_body',
     'create_spherical_body',
+    'create_binary_body',
     'create_random_convex_body',
 ]
 
@@ -292,6 +293,67 @@ def create_spherical_body(
     if nside < 2:
         raise ValueError('nside must be at least 2')
     facets = [Facet(vertices) for vertices in tessellation(points @ matrix.T)]
+    return Body(
+        facets=facets,
+        material=Material(thermal_inertia=thermal_inertia),
+        rotation_period=rotation_period,
+    )
+
+
+def create_binary_body(
+    nside: int,
+    thermal_inertia: float = 100.0,
+    rotation_period: float = 100.0,
+    transform_matrix: ArrayLike = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    ),
+) -> Body:
+    """Return a transformed binary body made of two Fibonacci spheres.
+
+    The reference spheres have centers [-0.4, 0, 0] and [1.6, 0, 0],
+    with radii 1.0 and 0.5, respectively. Both components share one
+    Material and rotate together about the model's +z axis through
+    the origin. Unspecified material properties use Material defaults.
+
+    Arguments:
+        nside (int):
+            Number of reference points on each side of each sphere's
+            equator. Must be at least 2; each sphere has 2 * nside + 1
+            vertices.
+        thermal_inertia (float):
+            Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
+        rotation_period (float):
+            Finite, positive spin period in seconds. Defaults to 100.0.
+        transform_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v, including the sphere
+            centers, in the initial model frame. Defaults to the identity
+            matrix.
+
+    Returns:
+        Body:
+            Two separate closed surfaces with outward normals, sharing
+            one material and spin period. The larger component's facets
+            precede the smaller component's facets; each has 4 * nside - 2
+            facets.
+    """
+
+    matrix = np.asarray(transform_matrix, dtype=np.float64)
+    if matrix.shape != (3, 3):
+        raise ValueError('transform_matrix must have shape (3, 3)')
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError('transform_matrix must contain finite values')
+
+    points = fibonacci_sphere(nside)
+    if nside < 2:
+        raise ValueError('nside must be at least 2')
+
+    facets = []
+    for center, radius in [((-0.4, 0.0, 0.0), 1.0), ((1.6, 0.0, 0.0), 0.5)]:
+        vertices = (radius * points + center) @ matrix.T
+        facets.extend(Facet(triangle) for triangle in tessellation(vertices))
     return Body(
         facets=facets,
         material=Material(thermal_inertia=thermal_inertia),
