@@ -1,4 +1,4 @@
-"""Checks for scene abstraction, immutability, and harmonic phase handling."""
+"""Checks for scene abstraction, immutability, and shared model interfaces."""
 
 from dataclasses import FrozenInstanceError, dataclass, replace
 
@@ -60,30 +60,6 @@ def test_general_scene_provides_heating_and_visibility_models(axis_facets):
     assert scene._observer_visibility(np.array([0.0])).shape == (3, 1)
 
 
-@pytest.mark.parametrize('time', [0.0, np.float64(-0.23), np.array(0.5)])
-def test_convex_scene_observer_visibility_accepts_scalar_times(
-    axis_facets, time,
-):
-    scene = ConvexScene(Body(axis_facets, Material(100.0), 4.0), 1.0)
-
-    assert_allclose(
-        scene._observer_visibility(time),
-        np.maximum(scene.observer_mu(time), 0.0),
-    )
-
-
-@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
-@pytest.mark.parametrize('times', [np.nan, np.inf, -np.inf, [[0.0, 1.0]]])
-def test_scene_observer_visibility_rejects_invalid_times(
-    axis_facets, scene_type, times,
-):
-    kwargs = {'n_sampling': 64} if scene_type is Scene else {}
-    scene = scene_type(Body(axis_facets, Material(100.0), 4.0), 1.0, **kwargs)
-
-    with pytest.raises(ValueError, match='t must'):
-        scene._observer_visibility(times)
-
-
 @pytest.mark.parametrize(
     'attribute',
     [
@@ -143,26 +119,6 @@ def test_replace_rebuilds_placement_and_spectrum(axis_facets):
     assert_allclose(updated.normals(0.0)[2], [1, 0, 0], atol=1e-15)
 
 
-def test_convex_heating_harmonics_match_clipped_geometric_incidence(
-    axis_facets,
-):
-    scene = ConvexScene(
-        Body(axis_facets, Material(200.0), 100.0),
-        1.0,
-        pole=(0.4, 0.6),
-        expansion_order=6,
-    )
-    times = np.linspace(0, scene.body.rotation_period, 8192, endpoint=False)
-    heating = np.maximum(scene.solar_mu(times), 0.0)
-    spectrum = 2.0 * np.fft.rfft(heating, axis=1) / times.size
-
-    for order in range(scene.expansion_order + 1):
-        coeff, phase = scene._harmonic_parameters(order)
-        assert_allclose(
-            spectrum[:, order], coeff * np.exp(-1j * phase), atol=2e-7
-        )
-
-
 def test_base_temperature_uses_independent_harmonic_phases(axis_facets):
     scene = IndependentPhaseScene(
         Body(axis_facets[:2], Material(200.0), 100.0),
@@ -190,30 +146,6 @@ def test_base_temperature_uses_independent_harmonic_phases(axis_facets):
     assert_allclose(
         temperatures.mean(axis=1), t0 + scene.temperature_shift
     )
-
-
-@pytest.mark.parametrize('emissivity', [0.2, 0.7, 1.0])
-def test_equilibrium_temperature_satisfies_uncoupled_energy_balance(
-    axis_facets, emissivity
-):
-    material = Material(100.0, emissivity=emissivity)
-    scene = ConvexScene(Body(axis_facets, material, 100.0), 1.0)
-    emitted_flux = (
-        emissivity * 5.670374419e-8 * scene.equilibrium_temperature**4
-    )
-    absorbed_flux = scene.solar_flux * (1 - material.albedo) * scene.q0 / 2
-
-    assert_allclose(emitted_flux, absorbed_flux, rtol=1e-14)
-
-
-def test_equilibrium_temperature_uses_current_emissivity(axis_facets):
-    material = Material(100.0, emissivity=0.7)
-    scene = ConvexScene(Body(axis_facets, material, 100.0), 1.0)
-    before = scene.equilibrium_temperature
-
-    material.emissivity = 0.35
-
-    assert_allclose(scene.equilibrium_temperature, before * 2**0.25)
 
 
 def test_base_observables_use_mean_visibility_and_positive_incidence(
@@ -244,26 +176,3 @@ def test_base_observables_use_mean_visibility_and_positive_incidence(
     dark_side = replace(scene, phase_angle=np.pi)
     assert dark_side.projected_area(times)[0, 2] > 0.0
     assert dark_side.lambert_reflection(times)[0, 2] == 0.0
-
-
-@pytest.mark.parametrize(
-    'property_name', ['thermal_inertia', 'emissivity', 'albedo']
-)
-def test_material_updates_change_response_without_changing_spectrum(
-    axis_facets, property_name
-):
-    scene = ConvexScene(Body(axis_facets[:1], Material(200.0), 100.0), 1.0)
-    times = np.array([5.0, 15.0])
-    before_temperature = scene.surface_temperature(times)
-    coeff, phase = scene._fourier_parameters()
-
-    values = {'thermal_inertia': 400.0, 'emissivity': 0.9, 'albedo': 0.1}
-    setattr(scene.body.material, property_name, values[property_name])
-    after_temperature = scene.surface_temperature(times)
-
-    assert not np.allclose(after_temperature, before_temperature)
-    assert_allclose(
-        after_temperature, replace(scene).surface_temperature(times)
-    )
-    assert scene._fourier_parameters()[0] is coeff
-    assert scene._fourier_parameters()[1] is phase

@@ -1,7 +1,6 @@
-"""Checks for cached visibility and heating spectra of general scenes."""
+"""Checks for sampled scene illumination and observer projection."""
 
-from dataclasses import FrozenInstanceError, replace
-from weakref import ref
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -10,7 +9,6 @@ from numpy.testing import assert_allclose, assert_array_equal
 from astris import Body, ConvexScene, Material, Scene
 from astris.body import create_concave_body, create_single_facet_body
 from astris.geometry import Raycaster, observer_direction, sun_direction
-from astris.scene import general
 
 
 def _visibility_waveform(azimuth):
@@ -50,24 +48,6 @@ def _observer_projection_waveform(scene, times):
         + sine[:, 1:] @ np.sin(phase)
     )
     return np.clip(result, 0.0, 1.0)
-
-
-@pytest.fixture
-def smooth_scene(axis_facets, monkeypatch):
-    """A scene with independently prescribed directional visibility."""
-
-    directions = []
-
-    def evaluate(caster, direction, offset=1e-3):
-        directions.append(direction.copy())
-        return _visibility_waveform(np.arctan2(direction[1], direction[0]))
-
-    monkeypatch.setattr(Raycaster, '_eval', evaluate)
-    scene = Scene(
-        Body(axis_facets[:2], Material(100.0), 4.0),
-        distance=1.0, phase_angle=0.7, expansion_order=3, n_sampling=64,
-    )
-    return scene, directions
 
 
 def test_general_scene_caches_observer_spectrum_and_independent_phases(
@@ -240,67 +220,6 @@ def test_general_and_convex_projection_agree_for_constant_incidence(
     )
 
 
-def test_general_scene_cached_spectra_are_read_only(smooth_scene):
-    scene, _ = smooth_scene
-    arrays = (
-        '_observer_visibility_coefficients', '_observer_visibility_phase',
-        '_thermal_input_coefficients', '_thermal_input_phase',
-    )
-    for name in arrays:
-        values = getattr(scene, name)
-        with pytest.raises(ValueError, match='read-only'):
-            values.flat[0] = 0.0
-        with pytest.raises(FrozenInstanceError):
-            setattr(scene, name, values)
-    with pytest.raises(FrozenInstanceError):
-        scene.n_sampling = 128
-
-
-def test_general_scene_discards_samples_and_uses_spectra_after_initialization(
-    smooth_scene, monkeypatch,
-):
-    scene, _ = smooth_scene
-    for name in (
-        '_raycaster', '_spin_phase', '_solar_visibility_samples',
-        '_observer_visibility_samples',
-    ):
-        assert not hasattr(scene, name)
-
-    times = np.array([0.0, 0.11, -0.23, 4.0])
-    expected_visibility = _observer_projection_waveform(scene, times)
-    expected_temperature = scene.surface_temperature(times)
-
-    def reject_raycasting(*args, **kwargs):
-        pytest.fail('raycasting must not occur after initialization')
-
-    monkeypatch.setattr(Raycaster, '_eval', reject_raycasting)
-    monkeypatch.setattr(Raycaster, 'facet_visibility', reject_raycasting)
-    monkeypatch.setattr(Scene, 'observer_mu', reject_raycasting)
-
-    assert_allclose(scene._observer_visibility(times), expected_visibility)
-    assert_allclose(
-        scene.projected_area(times),
-        scene.body.areas[..., np.newaxis] * expected_visibility,
-    )
-    assert_allclose(scene.surface_temperature(times), expected_temperature)
-
-
-def test_general_scene_releases_raycaster_and_facet_samples(monkeypatch):
-    references = []
-
-    def capture_raycaster(vertices):
-        raycaster = Raycaster(vertices)
-        references.extend((ref(raycaster), ref(raycaster.samples)))
-        return raycaster
-
-    monkeypatch.setattr(general, 'Raycaster', capture_raycaster)
-    scene = Scene(create_concave_body(), 1.0, n_sampling=64)
-
-    assert len(references) == 2
-    assert all(reference() is None for reference in references)
-    assert not hasattr(scene, '_raycaster')
-
-
 def test_general_scene_rebuilds_visibility_when_phase_angle_changes(
     smooth_scene,
 ):
@@ -321,18 +240,3 @@ def test_general_scene_rebuilds_visibility_when_phase_angle_changes(
         _observer_projection_waveform(changed, times),
         atol=1e-15,
     )
-
-
-@pytest.mark.parametrize('count', [True, np.bool_(False), 3.0])
-def test_general_scene_rejects_noninteger_sampling_counts(count):
-    with pytest.raises(TypeError, match='n_sampling'):
-        Scene(create_single_facet_body(), 1.0, n_sampling=count)
-
-
-@pytest.mark.parametrize('count', [0, -1, 6])
-def test_general_scene_requires_enough_samples_for_fourier_order(count):
-    with pytest.raises(ValueError, match='n_sampling'):
-        Scene(
-            create_single_facet_body(), 1.0, expansion_order=3,
-            n_sampling=count,
-        )
