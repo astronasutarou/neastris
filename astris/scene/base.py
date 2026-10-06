@@ -7,6 +7,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
+from matplotlib.cbook import normalize_kwargs
 from matplotlib.pyplot import get_cmap
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
@@ -183,10 +184,9 @@ class BaseScene(ABC):
         t: float = 0.0,
         mode: str = 'normal',
         cmap: str = 'inferno',
-        ec: str = 'black',
-        lw: float = 0.0,
         wavelength: float = 5.0,
         percentile: tuple[float, float] = (2.0, 98.0),
+        **options,
     ) -> Poly3DCollection:
         """Return colored facet polygons in the external coordinate frame.
 
@@ -202,23 +202,26 @@ class BaseScene(ABC):
             mode (str):
                 Face-color quantity: 'normal' for external-frame normal
                 direction, 'temp' or 'temperature' for surface temperature,
-                'visible' or 'lambert' for the albedo-weighted reflection
-                factor, 'observer' or 'visibility' for incidence-weighted
-                observer visibility, and 'thermal' or 'intensity' for
-                spectral radiant intensity. Defaults to 'normal'.
+                'solar', 'irradiation', 'reflect', or 'lambert' for the
+                solar-heating factor, 'observer' or 'visibility' for
+                incidence-weighted observer visibility, 'thermal' or
+                'radiance' for spectral radiance, 'intensity' for spectral
+                radiant intensity, and 'visible' for the albedo-weighted
+                reflection factor. Defaults to 'normal'.
             cmap (str):
                 Matplotlib colormap name for scalar modes. Ignored for
                 'normal'. Defaults to 'inferno'.
-            ec (str):
-                Facet edge color. Defaults to 'black'.
-            lw (float):
-                Facet edge linewidth in points. Defaults to 0.0.
             wavelength (float):
-                Wavelength in micrometers, used only by 'thermal' and
-                'intensity'. Defaults to 5.0.
+                Wavelength in micrometers, used only by 'thermal',
+                'radiance', and 'intensity'. Defaults to 5.0.
             percentile (tuple[float, float]):
                 Lower and upper percentiles for scalar color limits.
                 Defaults to (2.0, 98.0).
+            **options:
+                Additional Poly3DCollection keyword arguments, including
+                Matplotlib property aliases. Edge color defaults to
+                'black' and linewidth to 0.0. Face color defaults to
+                the selected mode and can be overridden.
 
         Returns:
             Poly3DCollection:
@@ -260,14 +263,14 @@ class BaseScene(ABC):
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
-        elif mode in ('intensity'):
+        elif mode == 'intensity':
             lx = self.intensity(t, wavelength * 1e-6)[:, 0]
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
-        elif mode in ('visible'):
+        elif mode == 'visible':
             lx = self.lambert_reflection(t)
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
@@ -277,7 +280,14 @@ class BaseScene(ABC):
         else:
             raise ValueError(f'Unsupported mode: {mode}')
 
-        return Poly3DCollection(vtx, fc=fc, ec=ec, lw=lw)
+        options = normalize_kwargs(options, Poly3DCollection)
+        return Poly3DCollection(
+            vtx,
+            facecolors=options.pop('facecolor', fc),
+            edgecolors=options.pop('edgecolor', 'black'),
+            linewidths=options.pop('linewidth', 0.0),
+            **options,
+        )
 
     def _incidence_coefficients(
         self, direction: NDArray
