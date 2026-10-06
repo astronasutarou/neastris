@@ -27,7 +27,7 @@ class PrescribedHarmonicScene(Scene):
 
 
 @pytest.fixture
-def coupled_scene_factory():
+def coupled_scene_factory(facing_vertices):
     """Construct facing facets with unequal areas and temperatures."""
 
     def create(
@@ -35,10 +35,10 @@ def coupled_scene_factory():
         harmonics=((0.2, 0.1), (0.12, 0.17), (0.11, 0.06)),
         phases=((0.4, 1.7), (-0.8, 0.3), (1.2, -2.0)),
     ):
-        triangle = np.array([[0, -1, -1], [0, 1, 0], [0, 0, 1]], dtype=float)
-        vertices = np.array([triangle, 2 * triangle[::-1] + [4, 0, 0]])
         return PrescribedHarmonicScene(
-            Body(vertices, Material(100.0, emissivity=emissivity), 100.0),
+            Body(
+                facing_vertices, Material(100.0, emissivity=emissivity), 100.0
+            ),
             1.0, expansion_order=len(harmonics), n_sampling=16,
             heating=heating, harmonics=harmonics, phases=phases,
         )

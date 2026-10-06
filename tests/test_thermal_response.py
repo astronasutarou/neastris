@@ -126,6 +126,8 @@ def test_material_change_refreshes_response_once(
     scene = scene_factory()
     times, depths = np.array([5.0, 15.0]), np.array([0.0, 0.0003])
     before = scene.temperature_profile(times, depths)
+    before_shift = scene.temperature_shift
+    coefficients, phase = scene._fourier_parameters()
     amplitude = Mock(wraps=convex._thermal_amplitude)
     delay = Mock(wraps=convex._thermal_delay)
     solve = Mock(wraps=np.linalg.solve)
@@ -141,6 +143,14 @@ def test_material_change_refreshes_response_once(
     assert _thermal_call_counts(amplitude, delay, solve) == expected_counts
     assert not np.allclose(after, before)
     assert_allclose(after, replace(scene).temperature_profile(times, depths))
+    assert scene._fourier_parameters()[0] is coefficients
+    assert scene._fourier_parameters()[1] is phase
+    if name == 'thermal_inertia':
+        assert np.any(scene.temperature_shift > before_shift)
+    if name == 'albedo':
+        assert scene.thermal_input == pytest.approx(
+            scene.solar_flux * (1.0 - value)
+        )
 
 
 @pytest.mark.parametrize('name', ['density', 'specific_heat_capacity'])

@@ -4,7 +4,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris.scene.fourier import _mu_fourier_coefficients
+from astris.scene.fourier import (
+    _mu_fourier_coefficients,
+    _visibility_fourier_parameters,
+)
 
 
 def test_half_wave_cosine_series():
@@ -91,8 +94,20 @@ def test_invalid_input_values(amplitude, offset):
 
 
 @pytest.mark.parametrize(
+    ('function', 'arguments'),
+    [
+        pytest.param(_mu_fourier_coefficients, ([1], [0]), id='analytic'),
+        pytest.param(
+            _visibility_fourier_parameters, ([[1] * 8], [[1] * 8]),
+            id='sampled',
+        ),
+    ],
+)
+@pytest.mark.parametrize(
     ('m', 'error'), [(-1, ValueError), (1.5, TypeError), (True, TypeError)]
 )
-def test_invalid_maximum_order(m, error):
+def test_fourier_helpers_reject_invalid_maximum_order(
+    function, arguments, m, error,
+):
     with pytest.raises(error, match='m must'):
-        _mu_fourier_coefficients(m, [1], [0])
+        function(m, *arguments)

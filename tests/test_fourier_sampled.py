@@ -1,4 +1,4 @@
-"""Checks for Fourier parameters of incidence-weighted visibility."""
+"""Checks for Fourier spectra of incidence-weighted visibility."""
 
 import numpy as np
 import pytest
@@ -113,14 +113,6 @@ def test_raycast_concave_heating_matches_cosine_and_sine_integrals():
     assert_allclose(amplitude * np.cos(phase), cosine_coeff, atol=1e-15)
     assert_allclose(amplitude * np.sin(phase), sine_coeff, atol=1e-15)
     assert np.any((visibility > 0.0) & (visibility < 1.0) & (mu > 0.0))
-
-
-@pytest.mark.parametrize(
-    ('order', 'error'), [(-1, ValueError), (1.5, TypeError), (True, TypeError)]
-)
-def test_visibility_fourier_parameters_reject_invalid_order(order, error):
-    with pytest.raises(error, match='m must'):
-        _visibility_fourier_parameters(order, np.ones((1, 8)), np.ones((1, 8)))
 
 
 @pytest.mark.parametrize('sample_count', [0, 3, 4])
