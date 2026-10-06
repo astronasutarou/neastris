@@ -76,6 +76,7 @@ class BaseScene(ABC):
 
     def __post_init__(self) -> None:
         """Validate the body, external pole, and Fourier expansion order."""
+
         if not isinstance(self.body, Body):
             raise TypeError('body must be a Body instance')
         pole = np.asarray(self.pole, dtype=np.float64)
@@ -114,6 +115,7 @@ class BaseScene(ABC):
                 Direction [cos(lat)*cos(lon), cos(lat)*sin(lon), sin(lat)]
                 with shape (3,).
         """
+
         return self._rotation_matrix[:, 2]
 
     @property
@@ -125,6 +127,7 @@ class BaseScene(ABC):
                 External-frame unit direction [1, 0, 0] with shape (3,).
                 Incoming photons travel in the opposite direction.
         """
+
         return np.array([1.0, 0.0, 0.0])
 
     @property
@@ -138,6 +141,7 @@ class BaseScene(ABC):
             NDArray:
                 External-frame unit direction with shape (3,).
         """
+
         phase_angle = float(self.phase_angle)
         if not np.isfinite(phase_angle) or not -np.pi <= phase_angle <= np.pi:
             raise ValueError('phase_angle must lie in [-pi, pi] radians')
@@ -156,6 +160,7 @@ class BaseScene(ABC):
                 External-frame unit normals with shape (N, 3), in facet
                 order, using Q @ Rz(body.angular_frequency * t).
         """
+
         return self.body.normals(t) @ self._rotation_matrix.T
 
     def vertices(self, t: float = 0.0) -> NDArray:
@@ -171,6 +176,7 @@ class BaseScene(ABC):
                 External-frame vertices with shape (N, 3, 3), in facet
                 order, using Q @ Rz(body.angular_frequency * t).
         """
+
         return self.body.vertices(t) @ self._rotation_matrix.T
 
     def patches(
@@ -220,6 +226,7 @@ class BaseScene(ABC):
                 facet, in facet order, using external-frame coordinates
                 after model spin and placement according to the Scene pole.
         """
+
         vtx = self.vertices(t)
 
         if mode == 'normal':
@@ -256,6 +263,7 @@ class BaseScene(ABC):
                 Cosine coefficient, sine coefficient, and offset, each
                 with shape (N,), for C*cos(omega*t) + S*sin(omega*t) + B.
         """
+
         dx, dy, dz = self._rotation_matrix.T @ direction
         vx, vy, vz = self.body._normals.T
         return vx * dx + vy * dy, vx * dy - vy * dx, vz * dz
@@ -303,10 +311,11 @@ class BaseScene(ABC):
                 Coefficients a_0 with shape (N,), in facet order.
                 The mean illumination contribution is q0 / 2.
         """
+
         coeff, _ = self._harmonic_parameters(0)
         return coeff
 
-    def solar_cosmu(self, t: NDArray) -> NDArray:
+    def solar_mu(self, t: NDArray) -> NDArray:
         """Return signed geometric solar-incidence cosines at sampling times.
 
         Each column equals normals(t_i) @ sun_direction. Negative values
@@ -324,9 +333,10 @@ class BaseScene(ABC):
                 Signed cosines with shape (N, t.size), preserving facet
                 and time order, including singleton and empty time axes.
         """
-        return self._direction_cosmu(t, self.sun_direction)
 
-    def observer_cosmu(self, t: NDArray) -> NDArray:
+        return self._direction_mu(t, self.sun_direction)
+
+    def observer_mu(self, t: NDArray) -> NDArray:
         """Return signed observer incidence cosines at sampling times.
 
         Each column equals normals(t_i) @ observer_direction. Negative
@@ -344,9 +354,10 @@ class BaseScene(ABC):
                 Signed cosines with shape (N, t.size), preserving facet
                 and time order, including singleton and empty time axes.
         """
-        return self._direction_cosmu(t, self.observer_direction)
 
-    def _direction_cosmu(self, t: NDArray, direction: NDArray) -> NDArray:
+        return self._direction_mu(t, self.observer_direction)
+
+    def _direction_mu(self, t: NDArray, direction: NDArray) -> NDArray:
         """Return signed incidence cosines toward an external-frame direction.
 
         Arguments:
@@ -361,6 +372,7 @@ class BaseScene(ABC):
                 Signed cosines with shape (N, t.size), in facet and time
                 order, including singleton and empty time axes.
         """
+
         t = np.asarray(t, dtype=np.float64)
         if t.ndim != 1:
             raise ValueError('t must be a one-dimensional array')
@@ -369,10 +381,10 @@ class BaseScene(ABC):
         cos_coeff, sin_coeff, offset = self._incidence_coefficients(
             direction
         )
-        angle = self.body.angular_frequency * t[np.newaxis, :]
+        phase = self.body.angular_frequency * t[np.newaxis, :]
         return (
-            cos_coeff[:, np.newaxis] * np.cos(angle)
-            + sin_coeff[:, np.newaxis] * np.sin(angle)
+            cos_coeff[:, np.newaxis] * np.cos(phase)
+            + sin_coeff[:, np.newaxis] * np.sin(phase)
             + offset[:, np.newaxis]
         )
 
@@ -393,7 +405,7 @@ class BaseScene(ABC):
         """Return each facet's temperature derived from its q0 coefficient.
 
         The definition is
-        ``(thermal_input * q0 / (2 * SIGMA_SB))**0.25``.
+        ``(thermal_input * q0 / (2 * emissivity * SIGMA_SB))**0.25``.
         The mean illumination contribution is q0 / 2.
 
         Returns:
@@ -402,7 +414,10 @@ class BaseScene(ABC):
                 initial facet order.
         """
 
-        return (self.thermal_input * self.q0 / 2.0 / _SIGMA_SB) ** 0.25
+        emissivity = self.body.material.emissivity
+        return (
+            self.thermal_input * self.q0 / (2.0 * emissivity * _SIGMA_SB)
+        ) ** 0.25
 
     @property
     def temperature_shift(self) -> NDArray:
@@ -421,6 +436,7 @@ class BaseScene(ABC):
             This formula gives an approximate shift using only the n=1
             harmonic; contributions from higher harmonics are omitted.
         """
+
         t0 = self.equilibrium_temperature
         if self.expansion_order == 0:
             return np.zeros_like(t0)
@@ -458,9 +474,10 @@ class BaseScene(ABC):
                 order. Facets pointing away from the observer have zero
                 projected area.
         """
+
         t = np.asarray(t, dtype=np.float64)
         return np.maximum(
-            self.observer_cosmu(t) * self.body.areas[..., np.newaxis],
+            self.observer_mu(t) * self.body.areas[..., np.newaxis],
             0.0,
         ) * self._observer_visibility(t)
 
@@ -468,7 +485,7 @@ class BaseScene(ABC):
         """Return the albedo-weighted geometric reflection factor.
 
         The definition is
-        ``max(solar_cosmu(t), 0) * projected_area(t) * material.albedo``.
+        ``max(solar_mu(t), 0) * projected_area(t) * material.albedo``.
         Observer visibility is facet-averaged; illumination uses the
         positive geometric solar-incidence cosine.
 
@@ -485,10 +502,11 @@ class BaseScene(ABC):
                 are the square of the units used for vertex coordinates,
                 as for facet areas.
         """
+
         t = np.atleast_1d(t)
 
         return (
-            np.maximum(self.solar_cosmu(t), 0.0)
+            np.maximum(self.solar_mu(t), 0.0)
             * self.projected_area(t)
             * self.body.material.albedo
         )
@@ -518,6 +536,7 @@ class BaseScene(ABC):
                 input facet, time, and depth order, including singleton
                 axes and empty time or depth axes.
         """
+
         t = np.atleast_1d(t)[np.newaxis, :, np.newaxis]
         z = np.atleast_1d(z)[np.newaxis, np.newaxis, :]
 
@@ -572,6 +591,7 @@ class BaseScene(ABC):
                 initial facet order and sampling-time order, preserving
                 singleton facet and time axes.
         """
+
         z = np.zeros(1)
         return self.temperature_profile(t, z)[:, :, 0]
 

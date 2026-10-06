@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 
-def _cosmu_fourier_coefficients(
+def _mu_fourier_coefficients(
     m: int,
     A_x: NDArray,
     dn_x: NDArray,
@@ -36,6 +36,7 @@ def _cosmu_fourier_coefficients(
             Columns contain a_0 through a_m, including odd harmonics.
             The constant term in the expansion is a_0 / 2.
     """
+
     if not isinstance(m, (int, np.integer)) or isinstance(m, (bool, np.bool_)):
         raise TypeError('m must be an integer')
     if m < 0:

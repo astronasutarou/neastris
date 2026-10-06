@@ -49,6 +49,7 @@ class Body:
 
     def __post_init__(self) -> None:
         """Initialize immutable model geometry and spin."""
+
         if (
             isinstance(self.facets, np.ndarray)
             and self.facets.ndim == 3
@@ -104,16 +105,19 @@ class Body:
                 Areas with shape (N,) in initial facet order. Units are
                 the square of the units used for the vertex coordinates.
         """
+
         return self._areas
 
     @property
     def rotation_frequency(self) -> float:
         """The spin frequency in Hz, equal to 1 / rotation_period."""
+
         return 1.0 / self.rotation_period
 
     @property
     def angular_frequency(self) -> float:
         """The spin angular frequency in rad/s, equal to 2 pi / period."""
+
         return 2.0 * np.pi / self.rotation_period
 
     def _rotation_matrix(self, t: float) -> NDArray:
@@ -128,6 +132,7 @@ class Body:
                 Rotation matrix with shape (3, 3), acting on column
                 vectors. Positive rotation takes model +x toward +y.
         """
+
         time = np.asarray(t, dtype=np.float64)
         if time.ndim != 0 or not np.isfinite(time):
             raise ValueError('t must be a finite scalar time in seconds')
@@ -153,6 +158,7 @@ class Body:
                 Model-frame unit normals with shape (N, 3), in facet
                 order.
         """
+
         return self._normals @ self._rotation_matrix(t).T
 
     def vertices(self, t: float = 0.0) -> NDArray:
@@ -169,6 +175,7 @@ class Body:
                 Model-frame vertices with shape (N, 3, 3), in facet
                 order.
         """
+
         return self._vertices @ self._rotation_matrix(t).T
 
     def patches(self, t: float = 0.0, ec='black', lw=0.1) -> Poly3DCollection:
@@ -192,6 +199,7 @@ class Body:
                 A Matplotlib 3D polygon collection with one polygon per
                 facet, in facet order, using model-frame coordinates.
         """
+
         vtx = self.vertices(t)
         nrm = self.normals(t)
         fc = 1 / (1 + np.exp(-nrm))

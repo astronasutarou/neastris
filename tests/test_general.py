@@ -6,7 +6,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import ConvexScene
 from astris.body import create_concave_body, create_pyramid_body
-from astris.geometry import Raycaster
+from astris.geometry import Raycaster, sun_direction
 from astris.scene.general import _solar_fourier_parameters
 
 
@@ -28,11 +28,11 @@ def test_solar_fourier_parameters_recover_independent_phases(sample_count):
         visibility += expected_amplitude[:, order, np.newaxis] * np.cos(
             order * spin_phase - expected_phase[:, order, np.newaxis]
         )
-    cosmu = np.broadcast_to([[0.8], [0.6]], visibility.shape)
-    expected_amplitude *= cosmu[:, :1]
+    mu = np.broadcast_to([[0.8], [0.6]], visibility.shape)
+    expected_amplitude *= mu[:, :1]
     original = visibility.copy()
 
-    amplitude, phase = _solar_fourier_parameters(3, visibility, cosmu)
+    amplitude, phase = _solar_fourier_parameters(3, visibility, mu)
 
     assert amplitude.shape == phase.shape == (2, 4)
     assert_allclose(amplitude, expected_amplitude, atol=1e-15)
@@ -46,14 +46,14 @@ def test_solar_fourier_parameters_recover_independent_phases(sample_count):
         reconstructed += amplitude[:, order, np.newaxis] * np.cos(
             order * spin_phase - phase[:, order, np.newaxis]
         )
-    assert_allclose(reconstructed, visibility * cosmu, atol=1e-15)
+    assert_allclose(reconstructed, visibility * mu, atol=1e-15)
 
 
 def test_solar_fourier_parameters_handle_constant_and_dark_facets():
     visibility = np.broadcast_to([[0.25], [0.0], [1.0], [1.0], [0.25]], (5, 8))
-    cosmu = np.broadcast_to([[0.5], [0.5], [-0.5], [1.0], [0.0]], (5, 8))
+    mu = np.broadcast_to([[0.5], [0.5], [-0.5], [1.0], [0.0]], (5, 8))
 
-    amplitude, phase = _solar_fourier_parameters(3, visibility, cosmu)
+    amplitude, phase = _solar_fourier_parameters(3, visibility, mu)
 
     expected = np.zeros((5, 4))
     expected[:, 0] = [0.25, 0.0, 0.0, 2.0, 0.0]
@@ -64,9 +64,9 @@ def test_solar_fourier_parameters_handle_constant_and_dark_facets():
 @pytest.mark.parametrize('sample_count', [1, 2, 9])
 def test_solar_fourier_parameters_zeroth_order_is_twice_mean(sample_count):
     visibility = np.full((1, sample_count), 0.5)
-    cosmu = np.full((1, sample_count), 0.25)
+    mu = np.full((1, sample_count), 0.25)
 
-    amplitude, phase = _solar_fourier_parameters(0, visibility, cosmu)
+    amplitude, phase = _solar_fourier_parameters(0, visibility, mu)
 
     assert amplitude.shape == phase.shape == (1, 1)
     assert_allclose(amplitude, [[0.25]])
@@ -83,7 +83,7 @@ def test_raycast_convex_heating_matches_analytic_fourier_series():
     )
 
     amplitude, phase = _solar_fourier_parameters(
-        scene.expansion_order, visibility, scene.solar_cosmu(times)
+        scene.expansion_order, visibility, scene.solar_mu(times)
     )
 
     coeff, fundamental_phase = scene._fourier_parameters()
@@ -101,17 +101,17 @@ def test_raycast_concave_heating_matches_cosine_and_sine_integrals():
     visibility = Raycaster(body.vertices()).evaluate(
         pole, n_sampling=sample_count
     )
-    cosmu = body.normals(0.0) @ Raycaster.sun_direction(spin_phase, pole).T
-    illumination = visibility * np.maximum(cosmu, 0.0)
+    mu = body.normals(0.0) @ sun_direction(spin_phase, pole).T
+    illumination = visibility * np.maximum(mu, 0.0)
 
-    amplitude, phase = _solar_fourier_parameters(6, visibility, cosmu)
+    amplitude, phase = _solar_fourier_parameters(6, visibility, mu)
 
     basis_phase = order[:, np.newaxis] * spin_phase
     cosine_coeff = 2.0 * illumination @ np.cos(basis_phase).T / sample_count
     sine_coeff = 2.0 * illumination @ np.sin(basis_phase).T / sample_count
     assert_allclose(amplitude * np.cos(phase), cosine_coeff, atol=1e-15)
     assert_allclose(amplitude * np.sin(phase), sine_coeff, atol=1e-15)
-    assert np.any((visibility > 0.0) & (visibility < 1.0) & (cosmu > 0.0))
+    assert np.any((visibility > 0.0) & (visibility < 1.0) & (mu > 0.0))
 
 
 @pytest.mark.parametrize(
@@ -130,14 +130,14 @@ def test_solar_fourier_parameters_require_enough_samples(sample_count):
 
 
 @pytest.mark.parametrize(
-    ('visibility', 'cosmu'),
+    ('visibility', 'mu'),
     [([1.0], [1.0]), ([[1.0]], [1.0]), ([[1.0], [1.0]], [[1.0]])],
 )
 def test_solar_fourier_parameters_require_matching_facet_and_phase_axes(
-    visibility, cosmu
+    visibility, mu
 ):
     with pytest.raises(ValueError, match='shape'):
-        _solar_fourier_parameters(0, visibility, cosmu)
+        _solar_fourier_parameters(0, visibility, mu)
 
 
 @pytest.mark.parametrize('visibility', [-0.1, 1.1, np.nan, np.inf])
@@ -147,5 +147,5 @@ def test_solar_fourier_parameters_reject_invalid_visibility(visibility):
 
 
 def test_solar_fourier_parameters_reject_nonfinite_cosines():
-    with pytest.raises(ValueError, match='cosmu'):
+    with pytest.raises(ValueError, match='mu'):
         _solar_fourier_parameters(0, [[1.0]], [[np.nan]])

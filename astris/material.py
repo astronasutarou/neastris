@@ -48,6 +48,7 @@ class Material:
             value (float):
                 New value within the range defined by Material.
         """
+
         if name == 'thermal_inertia':
             if not isfinite(value) or value <= 0.0:
                 raise ValueError('thermal_inertia must be finite and positive')
