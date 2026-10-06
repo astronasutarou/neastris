@@ -40,6 +40,7 @@ def test_general_scene_discards_samples_and_uses_spectra_after_initialization(
         assert not hasattr(scene, name)
 
     times = np.array([0.0, 0.11, -0.23, 4.0])
+    expected_solar = scene._thermal_input_factor(times)
     expected_visibility = scene._observer_visibility(times)
     expected_temperature = scene.surface_temperature(times)
 
@@ -49,7 +50,9 @@ def test_general_scene_discards_samples_and_uses_spectra_after_initialization(
     monkeypatch.setattr(Raycaster, '_eval', reject_raycasting)
     monkeypatch.setattr(Raycaster, 'facet_visibility', reject_raycasting)
     monkeypatch.setattr(Scene, 'observer_mu', reject_raycasting)
+    monkeypatch.setattr(Scene, 'solar_mu', reject_raycasting)
 
+    assert_allclose(scene._thermal_input_factor(times), expected_solar)
     assert_allclose(scene._observer_visibility(times), expected_visibility)
     assert_allclose(
         scene.projected_area(times),

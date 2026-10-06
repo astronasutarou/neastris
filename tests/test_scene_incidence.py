@@ -111,25 +111,42 @@ def test_incidence_mu_accepts_scalar_times(axis_facets, method, time):
     assert_allclose(actual, expected, atol=1e-15)
 
 
-@pytest.mark.parametrize('time', [0.0, np.float64(-0.23), np.array(0.5)])
-def test_convex_scene_observer_visibility_accepts_scalar_times(
-    axis_facets, time,
+@pytest.mark.parametrize(
+    ('method', 'mu_method'),
+    [
+        ('_thermal_input_factor', 'solar_mu'),
+        ('_observer_visibility', 'observer_mu'),
+    ],
+)
+@pytest.mark.parametrize(
+    'time',
+    [0.0, np.float64(-0.23), np.array(0.5), np.array([]), [-0.23, 0.5]],
+)
+@pytest.mark.parametrize('order', [0, 3])
+def test_convex_scene_visibility_matches_positive_incidence(
+    axis_facets, method, mu_method, time, order,
 ):
-    scene = ConvexScene(Body(axis_facets, Material(100.0), 4.0), 1.0)
+    scene = ConvexScene(
+        Body(axis_facets, Material(100.0), 4.0), 1.0, expansion_order=order
+    )
+    actual = getattr(scene, method)(time)
 
+    assert actual.shape == (len(axis_facets), np.size(time))
     assert_allclose(
-        scene._observer_visibility(time),
-        np.maximum(scene.observer_mu(time), 0.0),
+        actual, np.maximum(getattr(scene, mu_method)(time), 0.0),
     )
 
 
+@pytest.mark.parametrize(
+    'method', ['_thermal_input_factor', '_observer_visibility']
+)
 @pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
 @pytest.mark.parametrize('times', [np.nan, np.inf, -np.inf, [[0.0, 1.0]]])
-def test_scene_observer_visibility_rejects_invalid_times(
-    axis_facets, scene_type, times,
+def test_scene_visibility_rejects_invalid_times(
+    axis_facets, method, scene_type, times,
 ):
     kwargs = {'n_sampling': 64} if scene_type is Scene else {}
     scene = scene_type(Body(axis_facets, Material(100.0), 4.0), 1.0, **kwargs)
 
     with pytest.raises(ValueError, match='t must'):
-        scene._observer_visibility(times)
+        getattr(scene, method)(times)

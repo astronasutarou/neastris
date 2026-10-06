@@ -184,7 +184,7 @@ class BaseScene(ABC):
         mode: str = 'normal',
         cmap: str = 'inferno',
         ec: str = 'black',
-        lw: float = 0.1,
+        lw: float = 0.0,
         wavelength: float = 5.0,
         percentile: tuple[float, float] = (2.0, 98.0),
     ) -> Poly3DCollection:
@@ -212,7 +212,7 @@ class BaseScene(ABC):
             ec (str):
                 Facet edge color. Defaults to 'black'.
             lw (float):
-                Facet edge linewidth in points. Defaults to 0.1.
+                Facet edge linewidth in points. Defaults to 0.0.
             wavelength (float):
                 Wavelength in micrometers, used only by 'thermal' and
                 'intensity'. Defaults to 5.0.
@@ -240,7 +240,7 @@ class BaseScene(ABC):
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(ts))
         elif mode in ('solar', 'irradiation', 'reflect', 'lambert'):
-            lx = np.maximum(self.solar_mu(t), 0.0)
+            lx = self._thermal_input_factor(t)
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
@@ -315,6 +315,28 @@ class BaseScene(ABC):
                 Coefficients and phases, each with shape (N,), in facet
                 order. Phases are radians, independently defined for
                 each harmonic.
+        """
+
+    @abstractmethod
+    def _thermal_input_factor(self, t: float | NDArray) -> NDArray:
+        """Return dimensionless solar-heating factors.
+
+        The heating factor is the facet-averaged unoccluded fraction
+        times max(solar_mu, 0), or an approximation supplied by the
+        scene model.
+
+        Arguments:
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
+
+        Returns:
+            NDArray:
+                Dimensionless heating factors in [0, 1] with shape
+                (N, T) for T sampling times, in facet and time order.
+                Scalar input gives shape (N, 1), and empty input gives
+                shape (N, 0).
         """
 
     @abstractmethod

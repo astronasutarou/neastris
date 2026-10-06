@@ -20,11 +20,13 @@ def _visibility_waveform(azimuth):
     ])
 
 
-def _observer_projection_coefficients(scene):
-    """Integrate the known visibility times positive observer incidence."""
+def _projection_coefficients(scene, phase_angle=None):
+    """Integrate the known visibility times positive directional incidence."""
 
+    if phase_angle is None:
+        phase_angle = scene.phase_angle
     spin_phase = 2 * np.pi * np.arange(scene.n_sampling) / scene.n_sampling
-    azimuth = scene.phase_angle - spin_phase
+    azimuth = phase_angle - spin_phase
     mu = np.array([np.cos(azimuth), np.sin(azimuth)])
     samples = _visibility_waveform(azimuth) * np.maximum(mu, 0.0)
     basis = np.arange(scene.expansion_order + 1)[..., np.newaxis] * spin_phase
@@ -34,10 +36,10 @@ def _observer_projection_coefficients(scene):
     )
 
 
-def _observer_projection_waveform(scene, times):
+def _projection_waveform(scene, times, phase_angle=None):
     """Reconstruct the projection series from independent integrals."""
 
-    cosine, sine = _observer_projection_coefficients(scene)
+    cosine, sine = _projection_coefficients(scene, phase_angle)
     phase = (
         np.arange(1, scene.expansion_order + 1)[..., np.newaxis]
         * scene.body.angular_frequency * np.atleast_1d(times)
@@ -65,7 +67,7 @@ def test_general_scene_caches_observer_spectrum_and_independent_phases(
         directions[scene.n_sampling:],
         observer_direction(phase, scene.pole, scene.phase_angle), atol=1e-15,
     )
-    cosine, sine = _observer_projection_coefficients(scene)
+    cosine, sine = _projection_coefficients(scene)
     amplitude = scene._observer_visibility_coefficients
     observer_phase = scene._observer_visibility_phase
     assert_allclose(amplitude * np.cos(observer_phase), cosine, atol=1e-15)
@@ -96,20 +98,24 @@ def test_general_scene_heating_spectrum_matches_cosine_and_sine_integrals(
 
 
 @pytest.mark.parametrize(
+    ('method', 'phase_angle'),
+    [('_thermal_input_factor', 0.0), ('_observer_visibility', None)],
+)
+@pytest.mark.parametrize(
     'times',
     [
         np.array([]), np.array([0.11]), np.array([0.0, 0.11, -0.23, 4.0]),
         0.11, np.float64(-0.23), np.array(0.5),
     ],
 )
-def test_general_scene_observer_visibility_matches_projection_series(
-    smooth_scene, times
+def test_general_scene_visibility_matches_projection_series(
+    smooth_scene, method, phase_angle, times
 ):
     scene, directions = smooth_scene
     sampling_times = np.atleast_1d(times)
-    expected = _observer_projection_waveform(scene, sampling_times)
+    expected = _projection_waveform(scene, sampling_times, phase_angle)
 
-    actual = scene._observer_visibility(times)
+    actual = getattr(scene, method)(times)
 
     assert actual.shape == (2, sampling_times.size)
     assert_allclose(actual, expected, atol=1e-15)
@@ -121,7 +127,7 @@ def test_general_scene_projected_area_uses_observer_projection(smooth_scene):
     times = np.array([0.0, 0.11, -0.23, 4.0])
     expected = (
         scene.body.areas[..., np.newaxis]
-        * _observer_projection_waveform(scene, times)
+        * _projection_waveform(scene, times)
     )
 
     assert_allclose(scene.projected_area(times), expected, atol=1e-15)
@@ -182,22 +188,43 @@ def test_general_scene_concave_visibility_matches_direct_raycasting():
 @pytest.mark.parametrize(
     ('order', 'sample_count'), [(0, 1), (2, 5), (2, 9), (2, np.int64(9))]
 )
+@pytest.mark.parametrize(
+    ('method', 'angle', 'coeff_attribute', 'phase_attribute'),
+    [
+        ('_thermal_input_factor', 0.0,
+         '_thermal_input_coefficients', '_thermal_input_phase'),
+        ('_observer_visibility', 0.7,
+         '_observer_visibility_coefficients', '_observer_visibility_phase'),
+    ],
+)
 def test_general_scene_single_facet_projection_includes_incidence(
-    order, sample_count
+    order, sample_count, method, angle, coeff_attribute, phase_attribute
 ):
     scene = Scene(
         create_single_facet_body(), 1.0, phase_angle=0.7,
         expansion_order=order, n_sampling=sample_count,
     )
     spin_phase = 2 * np.pi * np.arange(scene.n_sampling) / scene.n_sampling
-    projected = np.maximum(np.cos(0.7 - spin_phase), 0.0)
+    projected = np.maximum(np.cos(angle - spin_phase), 0.0)
     basis = np.arange(order + 1)[..., np.newaxis] * spin_phase
     cosine = 2 * projected @ np.cos(basis).T / scene.n_sampling
     sine = 2 * projected @ np.sin(basis).T / scene.n_sampling
-    amplitude = scene._observer_visibility_coefficients[0]
-    phase = scene._observer_visibility_phase[0]
+    amplitude = getattr(scene, coeff_attribute)[0]
+    phase = getattr(scene, phase_attribute)[0]
     assert_allclose(amplitude * np.cos(phase), cosine, atol=1e-15)
     assert_allclose(amplitude * np.sin(phase), sine, atol=1e-15)
+
+    times = np.array([0.0, 0.11, -0.23, 4.0])
+    basis = np.arange(1, order + 1)[..., np.newaxis] * (
+        scene.body.angular_frequency * times
+    )
+    expected = np.clip(
+        cosine[0] / 2 + cosine[1:] @ np.cos(basis)
+        + sine[1:] @ np.sin(basis), 0.0, 1.0,
+    )
+    actual = getattr(scene, method)(times)
+    assert actual.shape == (1, times.size)
+    assert_allclose(actual[0], expected, atol=1e-15)
 
 
 @pytest.mark.parametrize('phase_angle', [0.7, np.pi])
@@ -237,6 +264,6 @@ def test_general_scene_rebuilds_visibility_when_phase_angle_changes(
     times = np.array([0.0, 0.11, -0.23, 4.0])
     assert_allclose(
         changed._observer_visibility(times),
-        _observer_projection_waveform(changed, times),
+        _projection_waveform(changed, times),
         atol=1e-15,
     )
