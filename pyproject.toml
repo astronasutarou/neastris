@@ -22,12 +22,13 @@ classifiers = [
 ]
 dynamic = ['version']
 dependencies = [
-  'jax>=0.10',
-  'equinox>=0.13',
-  'numpy>=2.4',
-  'scipy>=1.17',
   'astropy>=8.0',
+  'equinox>=0.13',
+  'jax>=0.10',
   'matplotlib>=3.9',
+  'numpy>=2.4',
+  'open3d>=0.20',
+  'scipy>=1.17',
 ]
 
 [project.urls]
