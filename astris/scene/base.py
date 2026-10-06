@@ -208,8 +208,9 @@ class BaseScene(ABC):
                 Face-color quantity: 'normal' for external-frame normal
                 direction, 'temp' or 'temperature' for surface temperature,
                 'visible' or 'lambert' for the albedo-weighted reflection
-                factor, and 'thermal' or 'intensity' for spectral radiant
-                intensity. Defaults to 'normal'.
+                factor, 'observer' or 'visibility' for incidence-weighted
+                observer visibility, and 'thermal' or 'intensity' for
+                spectral radiant intensity. Defaults to 'normal'.
             cmap (str):
                 Matplotlib colormap name for scalar modes. Ignored for
                 'normal'. Defaults to 'inferno'.
@@ -239,15 +240,45 @@ class BaseScene(ABC):
         elif mode in ('temp', 'temperature'):
             ts = self.surface_temperature(t)
             tm, tM = np.percentile(ts, percentile)
-            fc = get_cmap(cmap)((ts - tm) / (tM - tm))
-        elif mode in ('visible', 'lambert'):
-            lx = self.lambert_reflection(t)
+            if tM - tm > 0:
+                fc = get_cmap(cmap)((ts - tm) / (tM - tm))
+            else:
+                fc = get_cmap(cmap)(0.5 * np.ones_like(ts))
+        elif mode in ('solar', 'irradiation', 'reflect', 'lambert'):
+            lx = np.maximum(self.solar_mu(t), 0.0)
             lm, lM = np.percentile(lx, percentile)
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
-        elif mode in ('thermal', 'intensity'):
+            if lM - lm > 0:
+                fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            else:
+                fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
+        elif mode in ('observer', 'visibility'):
+            lx = self._observer_visibility(t)
+            lm, lM = np.percentile(lx, percentile)
+            if lM - lm > 0:
+                fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            else:
+                fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
+        elif mode in ('thermal', 'radiance'):
+            lx = self.radiance(t, wavelength * 1e-6)[:, 0]
+            lm, lM = np.percentile(lx, percentile)
+            if lM - lm > 0:
+                fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            else:
+                fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
+        elif mode in ('intensity'):
             lx = self.intensity(t, wavelength * 1e-6)[:, 0]
             lm, lM = np.percentile(lx, percentile)
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            if lM - lm > 0:
+                fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            else:
+                fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
+        elif mode in ('visible'):
+            lx = self.lambert_reflection(t)
+            lm, lM = np.percentile(lx, percentile)
+            if lM - lm > 0:
+                fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            else:
+                fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         else:
             raise ValueError(f'Unsupported mode: {mode}')
 
@@ -646,6 +677,35 @@ class BaseScene(ABC):
 
         z = np.zeros(1)
         return self.temperature_profile(t, z)[:, :, 0]
+
+    def radiance(self, t: NDArray, wavelength: NDArray) -> NDArray:
+        """Return each facet's blackbody spectral radiance.
+
+        This evaluates the Planck radiance at surface_temperature(t).
+
+        Arguments:
+            t (NDArray):
+                Finite sampling times in seconds, as a one-dimensional
+                array measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
+            wavelength (NDArray):
+                Wavelengths in meters, as a one-dimensional array.
+                Scalar input is evaluated as one wavelength.
+
+        Returns:
+            NDArray:
+                Per-facet spectral radiances with shape
+                (N, t.size, L) for L wavelengths, preserving the facet,
+                time, and wavelength axes. Units are W/(sr·m²·μm) when
+                vertex coordinates are in meters. Facet contributions
+                are returned individually.
+        """
+
+        t = np.atleast_1d(t)
+        temperature = self.surface_temperature(t)[..., np.newaxis]
+        wavelength = np.atleast_1d(wavelength)[np.newaxis, ...]
+
+        return Blackbody(temperature)(wavelength)
 
     def intensity(self, t: NDArray, wavelength: NDArray) -> NDArray:
         """Return each facet's blackbody spectral radiant intensity.
