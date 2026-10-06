@@ -200,14 +200,30 @@ class BaseScene(ABC):
                 geometry. Negative times rotate in the opposite direction.
                 Defaults to 0.0.
             mode (str):
-                Face-color quantity: 'normal' for external-frame normal
-                direction, 'temp' or 'temperature' for surface temperature,
-                'solar', 'irradiation', 'reflect', or 'lambert' for the
-                solar-heating factor, 'observer' or 'visibility' for
-                incidence-weighted observer visibility, 'thermal' or
-                'radiance' for spectral radiance, 'intensity' for spectral
-                radiant intensity, and 'visible' for the albedo-weighted
-                reflection factor. Defaults to 'normal'.
+                Face color quantity. Following options are available:
+
+                - Surface normal: unit normal in the external frame.
+                  [normal]
+                - Surface temperature: temperature at zero depth in kelvin.
+                  [temp, temperature]
+                - Solar heating factor: visible fraction times the positive
+                  solar-incidence cosine.
+                  [solar, irradiation, reflect, lambert]
+                - Observer projection factor: visible fraction times the
+                  positive observer-incidence cosine.
+                  [observer, visibility]
+                - Spectral radiance: blackbody emission per unit surface
+                  area, solid angle, and wavelength.
+                  [thermal, radiance]
+                - Spectral radiant intensity: spectral radiance times the
+                  visible projected area.
+                  [intensity]
+                - Reflection factor: albedo times the positive
+                  solar-incidence cosine and visible projected area.
+                  [visible]
+
+                Defaults to 'normal'.
+
             cmap (str):
                 Matplotlib colormap name for scalar modes. Ignored for
                 'normal'. Defaults to 'inferno'.
