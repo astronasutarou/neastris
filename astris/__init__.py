@@ -8,7 +8,7 @@ from .scene import BaseScene, ConvexScene, Scene
 
 from . import geometry
 
-__version__ = '0.2.1'
+__version__ = '0.2.2'
 
 __all__ = [
     'body',
