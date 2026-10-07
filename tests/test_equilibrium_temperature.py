@@ -1,6 +1,6 @@
 """Checks for coupled and uncoupled radiative equilibrium temperatures."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from unittest.mock import Mock
 
 import numpy as np
@@ -59,7 +59,9 @@ def test_equilibrium_temperature_recovers_prescribed_concave_body_solution(
     emissivity,
 ):
     body = create_concave_body()
-    body.material.emissivity = emissivity
+    body = replace(
+        body, material=replace(body.material, emissivity=emissivity)
+    )
     geometry = Scene(body, 1.0, expansion_order=0, n_sampling=1)
     emitted_flux = np.full(len(body.facets), 300.0)
     absorbed_flux = emitted_flux - (
@@ -93,7 +95,7 @@ def test_equilibrium_temperature_keeps_single_facet_and_dark_cases(
     assert_allclose(actual, expected, rtol=1e-14)
 
 
-def test_equilibrium_temperature_uses_current_material_properties(
+def test_equilibrium_temperature_uses_updated_material_properties(
     facing_vertices,
 ):
     material = LambertMaterial(100.0, emissivity=0.7)
@@ -102,20 +104,21 @@ def test_equilibrium_temperature_uses_current_material_properties(
     )
     before = scene.equilibrium_temperature
     coupling = scene._thermal_coupling
-    material.emissivity = 0.2
-    material.albedo = 0.1
+    material = replace(material, emissivity=0.2, albedo=0.1)
+    updated = scene.with_updated_params(material=material)
     emitted_flux = material.emissivity * 5.670374419e-8 * (
-        scene.equilibrium_temperature**4
+        updated.equilibrium_temperature**4
     )
 
-    assert not np.allclose(scene.equilibrium_temperature, before)
+    assert not np.allclose(updated.equilibrium_temperature, before)
     assert_allclose(
         emitted_flux - material.emissivity * coupling @ emitted_flux,
-        scene.thermal_input * scene.q0 / 2,
+        updated.thermal_input * updated.q0 / 2,
         rtol=1e-14,
         atol=1e-12,
     )
-    assert scene._thermal_coupling is coupling
+    assert updated._thermal_coupling is coupling
+    assert scene.equilibrium_temperature is before
 
 
 def test_equilibrium_temperature_reuses_solve_for_unchanged_material(
@@ -130,13 +133,13 @@ def test_equilibrium_temperature_reuses_solve_for_unchanged_material(
 
     temperature = scene.equilibrium_temperature
     assert scene.equilibrium_temperature is temperature
-    material.albedo = float(material.albedo)
-    material.emissivity = float(material.emissivity)
-    material.thermal_inertia = 200.0
-    material.density = 800.0
-    material.specific_heat_capacity = 1500.0
-    assert scene.equilibrium_temperature is temperature
-    scene.surface_temperature(np.array([0.0, 25.0]))
+    material = replace(
+        material, thermal_inertia=200.0, density=800.0,
+        specific_heat_capacity=1500.0,
+    )
+    updated = scene.with_updated_params(material=material)
+    assert updated.equilibrium_temperature is temperature
+    updated.surface_temperature(np.array([0.0, 25.0]))
 
     assert _equilibrium_solve_count(solve) == 1
     with pytest.raises(ValueError, match='read-only'):
@@ -157,22 +160,26 @@ def test_equilibrium_temperature_recomputes_after_material_change(
     )
 
     before = scene.equilibrium_temperature
-    original_value = getattr(material, name)
-    setattr(material, name, value)
-    after = scene.equilibrium_temperature
+    updated = scene.with_updated_params(
+        material=replace(material, **{name: value})
+    )
+    after = updated.equilibrium_temperature
+    updated_material = updated.body.material
 
     assert not np.allclose(after, before)
-    assert scene.equilibrium_temperature is after
+    assert updated.equilibrium_temperature is after
     assert _equilibrium_solve_count(solve) == 2
-    emitted = material.emissivity * 5.670374419e-8 * after**4
+    emitted = updated_material.emissivity * 5.670374419e-8 * after**4
     assert_allclose(
-        emitted - material.emissivity * scene._thermal_coupling @ emitted,
-        scene.thermal_input * scene.q0 / 2,
+        emitted - updated_material.emissivity * updated._thermal_coupling
+        @ emitted,
+        updated.thermal_input * updated.q0 / 2,
         rtol=1e-14, atol=1e-12,
     )
 
-    setattr(material, name, original_value)
-    restored = scene.equilibrium_temperature
+    restored = updated.with_updated_params(
+        material=material
+    ).equilibrium_temperature
     assert _equilibrium_solve_count(solve) == 3
     assert_allclose(restored, before, rtol=1e-14)
 
@@ -219,13 +226,12 @@ def test_equilibrium_temperature_rejects_singular_or_negative_flux(
     temperature = scene.equilibrium_temperature
     solve = Mock(wraps=np.linalg.solve)
     monkeypatch.setattr(np.linalg, 'solve', solve)
-    material.emissivity = 1.0
+    updated_material = replace(material, emissivity=1.0)
 
     for _ in range(2):
         with pytest.raises(error):
-            _ = scene.equilibrium_temperature
+            scene.with_updated_params(material=updated_material)
     assert solve.call_count == 2
-    material.emissivity = 0.2
     assert scene.equilibrium_temperature is temperature
 
 
@@ -243,11 +249,14 @@ def test_equilibrium_temperature_satisfies_uncoupled_energy_balance(
     assert_allclose(emitted_flux, absorbed_flux, rtol=1e-14)
 
 
-def test_equilibrium_temperature_uses_current_emissivity(axis_facets):
+def test_equilibrium_temperature_uses_updated_emissivity(axis_facets):
     material = LambertMaterial(100.0, emissivity=0.7)
     scene = ConvexScene(Body(axis_facets, material, 100.0), 1.0)
     before = scene.equilibrium_temperature
 
-    material.emissivity = 0.35
+    updated = scene.with_updated_params(
+        material=replace(material, emissivity=0.35)
+    )
 
-    assert_allclose(scene.equilibrium_temperature, before * 2**0.25)
+    assert_allclose(updated.equilibrium_temperature, before * 2**0.25)
+    assert scene.equilibrium_temperature is before

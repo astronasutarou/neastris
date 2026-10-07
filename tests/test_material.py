@@ -1,5 +1,7 @@
 """Checks for material parameters that keep thermal response defined."""
 
+from dataclasses import FrozenInstanceError, replace
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -37,38 +39,78 @@ def test_material_rejects_invalid_values_at_construction(attribute, value):
 
 
 @pytest.mark.parametrize(('attribute', 'value'), INVALID_MATERIAL_VALUES)
-def test_material_rejects_invalid_updates_without_changing_value(
+def test_material_rejects_invalid_replacements_without_changing_value(
     attribute, value
 ):
     material = LambertMaterial(100.0)
     previous = getattr(material, attribute)
 
     with pytest.raises(ValueError, match=attribute):
-        setattr(material, attribute, value)
+        replace(material, **{attribute: value})
 
     assert getattr(material, attribute) == previous
 
 
-def test_material_allows_valid_updates_and_unit_emissivity():
+def test_material_allows_replacement_and_unit_emissivity():
     material = LambertMaterial(100.0, emissivity=1.0, albedo=0.0)
-    material.thermal_inertia = 250.0
-    material.albedo = 0.5
-    material.emissivity = 0.5
+    updated = replace(
+        material, thermal_inertia=250.0, albedo=0.5, emissivity=0.5
+    )
 
-    assert material.thermal_inertia == 250.0
-    assert material.emissivity == 0.5
-    assert material.albedo == 0.5
+    assert updated.thermal_inertia == 250.0
+    assert updated.emissivity == 0.5
+    assert updated.albedo == 0.5
+    assert material == LambertMaterial(100.0, emissivity=1.0, albedo=0.0)
+
+
+@pytest.mark.parametrize(
+    'material_type', [LambertMaterial, LommelSeeligerMaterial, LSLMaterial]
+)
+@pytest.mark.parametrize(
+    'attribute',
+    ['thermal_inertia', 'albedo', 'emissivity', 'density',
+     'specific_heat_capacity', 'new_attribute'],
+)
+def test_material_attributes_are_immutable(material_type, attribute):
+    material = material_type(100.0)
+    with pytest.raises(FrozenInstanceError):
+        setattr(material, attribute, 0.5)
+    with pytest.raises(FrozenInstanceError):
+        delattr(material, attribute)
+
+
+def test_lsl_fraction_is_immutable_and_preserved_by_replacement():
+    material = LSLMaterial(100.0, lambert_fraction=0.4)
+    with pytest.raises(FrozenInstanceError):
+        material.lambert_fraction = 0.2
+    updated = replace(material, thermal_inertia=200.0)
+    assert isinstance(updated, LSLMaterial)
+    assert updated.lambert_fraction == material.lambert_fraction
+
+
+def test_material_copies_scalar_array_values():
+    arguments = {
+        'thermal_inertia': np.array(100.0),
+        'specific_heat_capacity': np.array(2000.0),
+        'density': np.array(700.0),
+        'albedo': np.array(0.3),
+        'emissivity': np.array(0.7),
+        'lambert_fraction': np.array(0.1),
+    }
+    material = LSLMaterial(**arguments)
+    for value in arguments.values():
+        value[...] = 0.0
+    assert material == LSLMaterial(100.0)
+    assert all(
+        isinstance(getattr(material, name), float) for name in arguments
+    )
 
 
 @pytest.mark.parametrize('albedo', [0.0, np.nextafter(1.0, 0.0)])
-def test_material_accepts_albedo_boundaries_at_construction_and_assignment(
+def test_material_accepts_albedo_boundaries(
     albedo,
 ):
     material = LambertMaterial(100.0, albedo=albedo)
-    assert material.albedo == albedo
-
-    material.albedo = 0.3
-    material.albedo = albedo
     assert material.albedo == albedo
 
 
@@ -99,7 +141,7 @@ def test_lambert_brdf_is_constant_with_broadcast_shape(
     assert result.shape == expected_shape
     assert_allclose(result, 0.4 / np.pi)
 
-    material.albedo = 0.0
+    material = replace(material, albedo=0.0)
     assert_allclose(material.brdf(μ_in, μ_out), 0.0)
 
 
@@ -140,17 +182,17 @@ def test_lsl_material_rejects_invalid_lambert_fraction(fraction):
 
     material = LSLMaterial(100.0)
     with pytest.raises(ValueError, match='lambert_fraction'):
-        material.lambert_fraction = fraction
+        replace(material, lambert_fraction=fraction)
     assert material.lambert_fraction == 0.1
 
 
 def test_lsl_material_can_switch_between_pure_reflection_laws():
     material = LSLMaterial(100.0, albedo=0.4)
     μ = np.array(1.0)
-    material.lambert_fraction = 0.0
+    material = replace(material, lambert_fraction=0.0)
     assert_allclose(material.brdf(μ, μ), 0.4 / (8.0 * np.pi))
 
-    material.lambert_fraction = 1.0
+    material = replace(material, lambert_fraction=1.0)
     zeros = np.zeros((2, 3))
     # The pure Lambert case does not evaluate the singular LS component.
     with np.errstate(all='raise'):
@@ -184,5 +226,5 @@ def test_lommel_seeliger_brdf(μ_in, μ_out, expected):
     assert_allclose(result, expected)
     assert_allclose(result, material.brdf(μ_out, μ_in))
 
-    material.albedo = 0.0
+    material = replace(material, albedo=0.0)
     assert_allclose(material.brdf(μ_in, μ_out), 0.0)

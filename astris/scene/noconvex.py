@@ -2,13 +2,18 @@
 # -*- coding: utf-8 -*-
 """Scenes for general surface meshes with mutual facet occultation."""
 
+from __future__ import annotations
+
+from copy import copy
 from dataclasses import dataclass, field
+from typing import Self
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ..coordinate import observer_direction, sun_direction
 from ..geometry import Raycaster
+from ..material import BaseMaterial
 from . import thermal
 from .base import BaseScene
 from .fourier import _evaluate_fourier_series, _visibility_fourier_parameters
@@ -16,56 +21,37 @@ from .fourier import _evaluate_fourier_series, _visibility_fourier_parameters
 __all__ = ['Scene']
 
 
-def _compute_radiative_parameters(
-    scene: BaseScene, spin_phase: NDArray
-) -> dict[str, NDArray]:
-    """Return radiative coupling and directional Fourier parameters.
+def _compute_directional_parameters(
+    scene: BaseScene, raycaster: Raycaster, directions: NDArray
+) -> tuple[NDArray, NDArray]:
+    """Return visibility-weighted incidence Fourier parameters.
 
     Arguments:
         scene (BaseScene):
-            Body, pole, observer phase angle, and maximum harmonic order.
-        spin_phase (NDArray):
-            Uniform phases 2*pi*j/P for j=0,...,P-1 in radians, with
-            shape (P,). P must be at least 2*expansion_order + 1.
+            Body and maximum harmonic order.
+        raycaster (Raycaster):
+            Raycaster for the body's initial model geometry.
+        directions (NDArray):
+            Model-frame unit directions at uniformly spaced spin phases,
+            with shape (P, 3). P must be at least 2*expansion_order + 1.
 
     Returns:
-        dict[str, NDArray]:
-            Parameters keyed by Scene attribute names: radiative coupling
-            with shape (N, N), and observer projection and heating spectra
-            with shape (N, expansion_order + 1).
-            Coupling and Fourier coefficients are dimensionless; Fourier
-            phases are in radians. All arrays are in facet order.
+        tuple[NDArray, NDArray]:
+            Read-only dimensionless coefficients and phases in radians,
+            each with shape (N, expansion_order + 1), in facet order.
     """
 
-    raycaster = Raycaster(scene.body.vertices())
-    coupling = thermal._compute_thermal_coupling(
-        scene.body, raycaster.facet_visibility()
-    )
-    solar = sun_direction(spin_phase, scene.pole)
-    solar_visibility = np.column_stack([
-        raycaster._eval(direction) for direction in solar
+    visibility = np.column_stack([
+        raycaster._eval(direction) for direction in directions
     ])
     coeff, phase = _visibility_fourier_parameters(
         scene.expansion_order,
-        solar_visibility,
-        scene.body.normals() @ solar.T,
+        visibility,
+        scene.body.normals() @ directions.T,
     )
-    observer = observer_direction(spin_phase, scene.pole, scene.phase_angle)
-    observer_visibility = np.column_stack([
-        raycaster._eval(direction) for direction in observer
-    ])
-    observer_coeff, observer_phase = _visibility_fourier_parameters(
-        scene.expansion_order,
-        observer_visibility,
-        scene.body.normals() @ observer.T,
-    )
-    return {
-        '_thermal_coupling': coupling,
-        '_observer_visibility_coefficients': observer_coeff,
-        '_observer_visibility_phase': observer_phase,
-        '_thermal_input_coefficients': coeff,
-        '_thermal_input_phase': phase,
-    }
+    coeff.setflags(write=False)
+    phase.setflags(write=False)
+    return coeff, phase
 
 
 @dataclass(frozen=True, eq=False)
@@ -93,11 +79,6 @@ class Scene(BaseScene):
     _observer_visibility_phase: NDArray = field(init=False, repr=False)
     _thermal_input_coefficients: NDArray = field(init=False, repr=False)
     _thermal_input_phase: NDArray = field(init=False, repr=False)
-    _equilibrium_cache: tuple[tuple[float, float], NDArray] | None = field(
-        default=None,
-        init=False,
-        repr=False,
-    )
 
     def __post_init__(self) -> None:
         """Initialize placement, visibility spectra, and thermal response."""
@@ -114,14 +95,85 @@ class Scene(BaseScene):
 
         object.__setattr__(self, 'n_sampling', int(self.n_sampling))
 
-        spin_phase = np.linspace(0, 2 * np.pi, self.n_sampling, endpoint=False)
-        parameters = _compute_radiative_parameters(self, spin_phase)
-        for name, values in parameters.items():
-            values.setflags(write=False)
-            object.__setattr__(self, name, values)
-
-        # cache the thermal response parameters
+        raycaster = Raycaster(self.body.vertices())
+        coupling = thermal._compute_thermal_coupling(
+            self.body, raycaster.facet_visibility()
+        )
+        coupling.setflags(write=False)
+        object.__setattr__(self, '_thermal_coupling', coupling)
+        self._initialize_directional_parameters(raycaster, include_solar=True)
+        del raycaster
+        _ = self.equilibrium_temperature
         self._thermal_response_parameters()
+
+    def _initialize_directional_parameters(
+        self, raycaster: Raycaster, *, include_solar: bool
+    ) -> None:
+        """Initialize observer projection and optional solar-heating spectra.
+
+        Arguments:
+            raycaster (Raycaster):
+                Raycaster for the body's initial model geometry.
+            include_solar (bool):
+                Whether to initialize solar heating as well as observer
+                projection.
+        """
+
+        spin_phase = np.linspace(0, 2 * np.pi, self.n_sampling, endpoint=False)
+        if include_solar:
+            coeff, phase = _compute_directional_parameters(
+                self, raycaster, sun_direction(spin_phase, self.pole)
+            )
+            object.__setattr__(self, '_thermal_input_coefficients', coeff)
+            object.__setattr__(self, '_thermal_input_phase', phase)
+        coeff, phase = _compute_directional_parameters(
+            self, raycaster,
+            observer_direction(spin_phase, self.pole, self.phase_angle),
+        )
+        object.__setattr__(self, '_observer_visibility_coefficients', coeff)
+        object.__setattr__(self, '_observer_visibility_phase', phase)
+
+    def _with_updated_params(
+        self,
+        *,
+        phase_angle: float,
+        pole: tuple[float, float],
+        material: BaseMaterial,
+    ) -> Self:
+        """Return a sampled scene with updated spectra and thermal values."""
+
+        updated = copy(self)
+        object.__setattr__(updated, 'phase_angle', phase_angle)
+        object.__setattr__(updated, 'pole', pole)
+        if material is not self.body.material:
+            object.__setattr__(
+                updated, 'body', self.body._with_material(material)
+            )
+
+        pole_changed = pole != self.pole
+        if pole_changed:
+            BaseScene.__post_init__(updated)
+        if pole_changed or phase_angle != self.phase_angle:
+            raycaster = Raycaster(updated.body.vertices())
+            updated._initialize_directional_parameters(
+                raycaster, include_solar=pole_changed
+            )
+            del raycaster
+
+        previous = self.body.material
+        equilibrium_changed = pole_changed or (
+            material.albedo != previous.albedo
+            or material.emissivity != previous.emissivity
+        )
+        if equilibrium_changed:
+            object.__setattr__(updated, '_equilibrium_cache', None)
+        if equilibrium_changed or (
+            material.thermal_inertia != previous.thermal_inertia
+        ):
+            object.__setattr__(updated, '_thermal_response_cache', None)
+        _ = updated.equilibrium_temperature
+        updated._thermal_response_parameters()
+        return updated
 
     def _fourier_parameters(self) -> tuple[NDArray, NDArray]:
         """Return the cached visibility-weighted solar-heating spectrum.
@@ -231,9 +283,8 @@ class Scene(BaseScene):
         Returns:
             NDArray:
                 Read-only, nonnegative baseline temperatures in kelvin
-                with shape (N,), in initial facet order, using the current
-                material properties. Unilluminated facets can receive
-                heat from other facets.
+                with shape (N,), in initial facet order. Unilluminated
+                facets can receive heat from other facets.
 
         Raises:
             numpy.linalg.LinAlgError:
@@ -242,19 +293,15 @@ class Scene(BaseScene):
                 The balance has nonfinite or negative emitted fluxes.
         """
 
-        material = self.body.material
-        key = (material.albedo, material.emissivity)
-        cache = self._equilibrium_cache
-        if cache is not None and cache[0] == key:
-            return cache[1]
-
-        albedo, emissivity = key
-        absorbed_flux = self.solar_flux * (1.0 - albedo) * self.q0 / 2.0
-        temperature = thermal._coupled_equilibrium_temperature(
-            emissivity, self._thermal_coupling, absorbed_flux
-        )
-        temperature.setflags(write=False)
-        object.__setattr__(self, '_equilibrium_cache', (key, temperature))
+        temperature = self._equilibrium_cache
+        if temperature is None:
+            absorbed_flux = self.thermal_input * self.q0 / 2.0
+            temperature = thermal._coupled_equilibrium_temperature(
+                self.body.material.emissivity, self._thermal_coupling,
+                absorbed_flux,
+            )
+            temperature.setflags(write=False)
+            object.__setattr__(self, '_equilibrium_cache', temperature)
         return temperature
 
     def _thermal_response_parameters(self) -> tuple[NDArray, NDArray]:
@@ -275,18 +322,12 @@ class Scene(BaseScene):
                 is undefined when the amplitude is zero.
         """
 
-        material = self.body.material
-        key = (
-            material.thermal_inertia,
-            material.emissivity,
-            material.albedo,
-        )
         cache = self._thermal_response_cache
-        if cache is not None and cache[0] == key:
-            return cache[1], cache[2]
+        if cache is not None:
+            return cache
 
+        material = self.body.material
         if self.expansion_order > 0:
-            inertia, emissivity, albedo = key
             frequency = self.body.angular_frequency * np.arange(
                 1, self.expansion_order + 1
             )
@@ -299,7 +340,8 @@ class Scene(BaseScene):
                 for order in range(1, self.expansion_order + 1)
             ])
             amplitude, delay = thermal._coupled_thermal_response(
-                inertia, emissivity, self.equilibrium_temperature,
+                material.thermal_inertia, material.emissivity,
+                self.equilibrium_temperature,
                 frequency, self._thermal_coupling, forcing, phase,
             )
         else:
@@ -312,10 +354,6 @@ class Scene(BaseScene):
         object.__setattr__(
             self,
             '_thermal_response_cache',
-            (
-                key,
-                amplitude,
-                delay,
-            ),
+            (amplitude, delay),
         )
         return amplitude, delay

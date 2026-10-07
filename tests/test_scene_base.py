@@ -28,6 +28,7 @@ class IndependentPhaseScene(ConvexScene):
 
 def test_base_scene_requires_scene_specific_models(axis_facets):
     assert '_thermal_input_factor' in BaseScene.__abstractmethods__
+    assert '_with_updated_params' in BaseScene.__abstractmethods__
     body = Body(axis_facets, LambertMaterial(100.0), 4.0)
     with pytest.raises(TypeError, match='abstract'):
         BaseScene(body, distance=1.0)

@@ -70,10 +70,13 @@ contains temperatures in kelvin, with rows for facets and columns for
 sampling times.
 
 `ConvexScene` assumes a convex body without mutual facet occultation.
-Scene settings are immutable, while `body.material` properties can be
-updated. `BaseScene` defines the shared interface. The general-mesh `Scene`
-accounts for mutual facet occultation and radiative coupling in equilibrium
-temperatures.
+Scene, Body, Facet, and material properties are immutable.
+`scene.with_updated_params(...)` returns a new scene with changes to
+`phase_angle`, `pole`, `thermal_inertia`, or a material instance. All update
+arguments are keyword-only; `thermal_inertia` and `material` cannot be
+specified together. `BaseScene` defines the shared interface. The general-mesh
+`Scene` accounts for mutual facet occultation and radiative coupling in
+equilibrium temperatures.
 
 ## Package structure
 

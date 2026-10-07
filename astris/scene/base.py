@@ -5,17 +5,19 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Self
 
 from matplotlib.cbook import normalize_kwargs
 from matplotlib.pyplot import get_cmap
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from ..body import Body
 from ..emission import Blackbody
+from ..material import BaseMaterial
 from .thermal import _normalized_thermal_profile
 
 __all__ = ['BaseScene']
@@ -23,6 +25,29 @@ __all__ = ['BaseScene']
 
 _SOLAR_CONSTANT = np.array(1361.1664)  # Solar constant in W/m²
 _SOLAR_CONSTANT.setflags(write=False)
+
+
+def _normalize_phase_angle(phase_angle: float) -> float:
+    """Return a finite scalar observer phase angle in [-pi, pi]."""
+
+    angle = np.asarray(phase_angle, dtype=np.float64)
+    if (
+        angle.ndim != 0 or not np.isfinite(angle)
+        or not -np.pi <= angle <= np.pi
+    ):
+        raise ValueError('phase_angle must lie in [-pi, pi] radians')
+    return float(angle)
+
+
+def _normalize_pole(pole: ArrayLike) -> tuple[float, float]:
+    """Return finite pole coordinates with latitude in [-pi/2, pi/2]."""
+
+    angles = np.asarray(pole, dtype=np.float64)
+    if angles.shape != (2,) or not np.all(np.isfinite(angles)):
+        raise ValueError('pole must contain a finite longitude and latitude')
+    if not -np.pi / 2 <= angles[1] <= np.pi / 2:
+        raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
+    return float(angles[0]), float(angles[1])
 
 
 @dataclass(frozen=True, eq=False)
@@ -39,8 +64,8 @@ class BaseScene(ABC):
     At the north pole, longitude still sets the initial orientation of
     model +x and +y.
 
-    Scene attributes are immutable; body.material properties remain
-    mutable. Subclasses provide heating harmonics, incidence-weighted
+    Scene, body, facet, and material attributes are immutable.
+    Subclasses provide heating harmonics, incidence-weighted
     observer visibility, equilibrium temperatures, and thermal responses.
     Incidence cosines are signed geometric values.
 
@@ -50,7 +75,7 @@ class BaseScene(ABC):
         distance (float):
             Heliocentric distance in astronomical units.
         phase_angle (float):
-            Observation phase angle in radians.
+            Finite observation phase angle in [-pi, pi] radians.
             Defaults to +π/2.
         subsurface_depth (float):
             Bottom depth of the thermal profile in meters.
@@ -71,23 +96,27 @@ class BaseScene(ABC):
     pole: tuple[float, float] = field(default=(0.0, np.pi / 2.0), kw_only=True)
     expansion_order: int = field(default=16, kw_only=True)
     _rotation_matrix: NDArray = field(init=False, repr=False)
-    _thermal_response_cache: (
-        tuple[tuple[float, float, float], NDArray, NDArray] | None
-    ) = field(default=None, init=False, repr=False)
+    _equilibrium_cache: NDArray | None = field(
+        default=None, init=False, repr=False
+    )
+    _thermal_response_cache: tuple[NDArray, NDArray] | None = field(
+        default=None, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
-        """Validate the body, external pole, and Fourier expansion order."""
+        """Validate the body, observation angles, and Fourier order."""
 
         if not isinstance(self.body, Body):
             raise TypeError('body must be a Body instance')
-        pole = np.asarray(self.pole, dtype=np.float64)
-        if pole.shape != (2,) or not np.all(np.isfinite(pole)):
-            raise ValueError(
-                'pole must contain a finite longitude and latitude'
-            )
-        if not -np.pi / 2 <= pole[1] <= np.pi / 2:
-            raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
-        object.__setattr__(self, 'pole', (float(pole[0]), float(pole[1])))
+        for name in ('distance', 'subsurface_depth'):
+            value = np.asarray(getattr(self, name), dtype=np.float64)
+            if value.ndim != 0:
+                raise ValueError(f'{name} must be a scalar')
+            object.__setattr__(self, name, float(value))
+        object.__setattr__(self, 'pole', _normalize_pole(self.pole))
+        object.__setattr__(
+            self, 'phase_angle', _normalize_phase_angle(self.phase_angle)
+        )
         if not isinstance(
             self.expansion_order, (int, np.integer)
         ) or isinstance(self.expansion_order, (bool, np.bool_)):
@@ -106,6 +135,90 @@ class BaseScene(ABC):
         ])
         rotation_matrix.setflags(write=False)
         object.__setattr__(self, '_rotation_matrix', rotation_matrix)
+
+    def with_updated_params(
+        self,
+        *,
+        phase_angle: float | None = None,
+        pole: ArrayLike | None = None,
+        thermal_inertia: float | None = None,
+        material: BaseMaterial | None = None,
+    ) -> Self:
+        """Return a new scene with updated observation or material values.
+
+        Arguments:
+            phase_angle (float or None):
+                Finite observer phase angle in [-pi, pi] radians.
+            pole (ArrayLike or None):
+                Finite spin-axis longitude and latitude in radians.
+                Latitude must lie in [-pi/2, pi/2].
+            thermal_inertia (float or None):
+                Finite, positive thermal inertia in J/(m²·K·s^0.5).
+                Preserves the material type and its other properties.
+            material (BaseMaterial or None):
+                Immutable material instance for all facets. Cannot be
+                specified together with thermal_inertia.
+                All arguments are keyword-only. Omitted arguments and
+                None preserve their current values.
+
+        Returns:
+            BaseScene:
+                A new instance of the same concrete class. Other scene
+                settings and the body's geometry and spin are preserved.
+
+        Raises:
+            TypeError:
+                material is not a BaseMaterial instance.
+            ValueError:
+                An angle or thermal inertia is invalid, or material and
+                thermal_inertia are both specified.
+        """
+
+        if material is not None and thermal_inertia is not None:
+            raise ValueError(
+                'material and thermal_inertia cannot both be specified'
+            )
+        if material is not None and not isinstance(material, BaseMaterial):
+            raise TypeError('material must be a BaseMaterial instance')
+        if phase_angle is None:
+            phase_angle = self.phase_angle
+        phase_angle = _normalize_phase_angle(phase_angle)
+        pole = _normalize_pole(self.pole if pole is None else pole)
+        if material is None:
+            material = self.body.material
+        if thermal_inertia is not None:
+            inertia = np.asarray(thermal_inertia, dtype=np.float64)
+            if inertia.ndim != 0:
+                raise ValueError('thermal_inertia must be a finite scalar')
+            material = replace(material, thermal_inertia=float(inertia))
+        return self._with_updated_params(
+            phase_angle=phase_angle, pole=pole, material=material
+        )
+
+    @abstractmethod
+    def _with_updated_params(
+        self,
+        *,
+        phase_angle: float,
+        pole: tuple[float, float],
+        material: BaseMaterial,
+    ) -> Self:
+        """Return a scene with normalized parameters and valid cached values.
+
+        Arguments:
+            phase_angle (float):
+                Validated observer phase angle in radians.
+            pole (tuple[float, float]):
+                Validated spin-axis longitude and latitude in radians.
+            material (BaseMaterial):
+                Immutable material for the new scene.
+
+        Returns:
+            BaseScene:
+                A new instance of the same concrete class.
+        """
+
+        raise NotImplementedError
 
     @property
     def pole_vector(self) -> NDArray:
@@ -143,9 +256,7 @@ class BaseScene(ABC):
                 External-frame unit direction with shape (3,).
         """
 
-        phase_angle = float(self.phase_angle)
-        if not np.isfinite(phase_angle) or not -np.pi <= phase_angle <= np.pi:
-            raise ValueError('phase_angle must lie in [-pi, pi] radians')
+        phase_angle = self.phase_angle
         return np.array([np.cos(phase_angle), np.sin(phase_angle), 0.0])
 
     def normals(self, t: float) -> NDArray:

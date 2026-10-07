@@ -9,7 +9,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from astris import Body, Facet, LambertMaterial
 
 
-def test_body_preserves_geometry_and_mutable_material():
+def test_body_preserves_geometry_and_immutable_material():
     facet = Facet([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
     facets = [facet]
     material = LambertMaterial(thermal_inertia=200.0)
@@ -21,10 +21,11 @@ def test_body_preserves_geometry_and_mutable_material():
     assert body.rotation_period == 3600.0
     assert_array_equal(body._normals, [[0, 0, 1]])
     assert_array_equal(body.facets[0].vertices, facet.vertices)
-    material.thermal_inertia = 100.0
-    body.material.albedo = 0.1
-    assert body.material.thermal_inertia == 100.0
-    assert material.albedo == 0.1
+    with pytest.raises(FrozenInstanceError):
+        material.thermal_inertia = 100.0
+    with pytest.raises(FrozenInstanceError):
+        body.material.albedo = 0.1
+    assert body.material.thermal_inertia == 200.0
 
 
 @pytest.mark.parametrize('facet_count', [1, 3])
@@ -49,7 +50,7 @@ def test_body_accepts_coordinate_array_and_thermal_inertia(
 
 
 @pytest.mark.parametrize('value', [100.0, np.float32(100), np.float64(100)])
-def test_body_converts_floating_thermal_inertia_to_mutable_material(
+def test_body_converts_floating_thermal_inertia_to_immutable_material(
     axis_facets, value
 ):
     body = Body(axis_facets, value, rotation_period=4.0)
@@ -58,8 +59,9 @@ def test_body_converts_floating_thermal_inertia_to_mutable_material(
     assert isinstance(body.material, LambertMaterial)
     assert body.material == LambertMaterial(100.0)
     assert body.material is not other.material
-    body.material.thermal_inertia = 200.0
-    assert body.material.thermal_inertia == 200.0
+    with pytest.raises(FrozenInstanceError):
+        body.material.thermal_inertia = 200.0
+    assert body.material.thermal_inertia == 100.0
     assert other.material.thermal_inertia == 100.0
 
 

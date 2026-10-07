@@ -1,6 +1,7 @@
 """Checks for loading DAMIT meshes from local files and file objects."""
 
 from contextlib import ExitStack
+from dataclasses import FrozenInstanceError
 from io import BytesIO, StringIO
 
 import numpy as np
@@ -100,8 +101,8 @@ def test_damit_import_transforms_geometry_and_preserves_surface_orientation(
     assert_allclose(body.normals(), normal)
     assert body.material.thermal_inertia == 250.0
     assert body.rotation_period == 3600.0
-    body.material.albedo = 0.2
-    assert body.material.albedo == 0.2
+    with pytest.raises(FrozenInstanceError):
+        body.material.albedo = 0.2
 
 
 def test_damit_import_handles_one_facet_and_returns_the_called_class():

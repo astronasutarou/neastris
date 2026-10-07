@@ -4,11 +4,14 @@
 
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass, field
+from typing import Self
 
 import numpy as np
 from numpy.typing import NDArray
 
+from ..material import BaseMaterial
 from .base import BaseScene
 from .fourier import _mu_fourier_coefficients
 from .thermal import _SIGMA_SB, _thermal_amplitude, _thermal_delay
@@ -32,6 +35,13 @@ class ConvexScene(BaseScene):
         """Initialize placement, convex illumination, and thermal response."""
 
         super().__post_init__()
+        self._initialize_illumination()
+        _ = self.equilibrium_temperature
+        self._thermal_response_parameters()
+
+    def _initialize_illumination(self) -> None:
+        """Initialize the analytic solar-heating coefficients and phases."""
+
         amplitude, phase, offset = self._solar_mu()
         coefficients = _mu_fourier_coefficients(
             self.expansion_order, amplitude, offset
@@ -40,7 +50,43 @@ class ConvexScene(BaseScene):
         phase.setflags(write=False)
         object.__setattr__(self, '_thermal_input_coefficients', coefficients)
         object.__setattr__(self, '_thermal_input_phase', phase)
-        self._thermal_response_parameters()
+
+    def _with_updated_params(
+        self,
+        *,
+        phase_angle: float,
+        pole: tuple[float, float],
+        material: BaseMaterial,
+    ) -> Self:
+        """Return a convex scene with updated parameters and thermal values."""
+
+        updated = copy(self)
+        object.__setattr__(updated, 'phase_angle', phase_angle)
+        object.__setattr__(updated, 'pole', pole)
+        if material is not self.body.material:
+            object.__setattr__(
+                updated, 'body', self.body._with_material(material)
+            )
+
+        pole_changed = pole != self.pole
+        if pole_changed:
+            BaseScene.__post_init__(updated)
+            updated._initialize_illumination()
+
+        previous = self.body.material
+        equilibrium_changed = pole_changed or (
+            material.albedo != previous.albedo
+            or material.emissivity != previous.emissivity
+        )
+        if equilibrium_changed:
+            object.__setattr__(updated, '_equilibrium_cache', None)
+        if equilibrium_changed or (
+            material.thermal_inertia != previous.thermal_inertia
+        ):
+            object.__setattr__(updated, '_thermal_response_cache', None)
+        _ = updated.equilibrium_temperature
+        updated._thermal_response_parameters()
+        return updated
 
     def _solar_mu(self) -> tuple[NDArray, NDArray, NDArray]:
         """Return amplitude, phase, and offset for signed solar incidence.
@@ -152,14 +198,19 @@ class ConvexScene(BaseScene):
 
         Returns:
             NDArray:
-                Baseline temperatures in kelvin with shape (N,), in
-                initial facet order.
+                Read-only baseline temperatures in kelvin with shape (N,),
+                in initial facet order.
         """
 
-        emissivity = self.body.material.emissivity
-        return (
-            self.thermal_input * self.q0 / (2.0 * emissivity * _SIGMA_SB)
-        ) ** 0.25
+        temperature = self._equilibrium_cache
+        if temperature is None:
+            emissivity = self.body.material.emissivity
+            temperature = (
+                self.thermal_input * self.q0 / (2.0 * emissivity * _SIGMA_SB)
+            ) ** 0.25
+            temperature.setflags(write=False)
+            object.__setattr__(self, '_equilibrium_cache', temperature)
+        return temperature
 
     def _thermal_response_parameters(self) -> tuple[NDArray, NDArray]:
         """Return facet-by-harmonic temperature amplitudes and phase delays.
@@ -175,16 +226,11 @@ class ConvexScene(BaseScene):
                 equilibrium temperatures have zero amplitude and delay.
         """
 
-        material = self.body.material
-        key = (
-            material.thermal_inertia,
-            material.emissivity,
-            material.albedo,
-        )
         cache = self._thermal_response_cache
-        if cache is not None and cache[0] == key:
-            return cache[1], cache[2]
+        if cache is not None:
+            return cache
 
+        material = self.body.material
         if self.expansion_order > 0:
             coefficients = np.column_stack([
                 self._harmonic_parameters(order)[0]
@@ -194,7 +240,7 @@ class ConvexScene(BaseScene):
                 1, self.expansion_order + 1
             )
             t0 = self.equilibrium_temperature[..., np.newaxis]
-            inertia, emissivity, albedo = key
+            inertia, emissivity = material.thermal_inertia, material.emissivity
             amplitude = (
                 coefficients
                 * self.thermal_input
@@ -211,10 +257,6 @@ class ConvexScene(BaseScene):
         object.__setattr__(
             self,
             '_thermal_response_cache',
-            (
-                key,
-                amplitude,
-                delay,
-            ),
+            (amplitude, delay),
         )
         return amplitude, delay

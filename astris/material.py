@@ -19,9 +19,9 @@ __all__ = [
 ]
 
 
-@dataclass
+@dataclass(frozen=True)
 class BaseMaterial(ABC):
-    """Abstract surface material with thermal properties and a BRDF.
+    """Immutable abstract surface material with thermal properties and a BRDF.
 
     Reflection depends on incidence and emergence cosines; azimuthal
     dependence is omitted.
@@ -49,26 +49,23 @@ class BaseMaterial(ABC):
     albedo: float = 0.3
     emissivity: float = 0.7
 
-    def __setattr__(self, name: str, value: float) -> None:
-        """Set a material property within its allowed range.
+    def __post_init__(self) -> None:
+        """Validate the surface thermal and optical properties."""
 
-        Arguments:
-            name (str):
-                Property name.
-            value (float):
-                New value within the range defined by BaseMaterial.
-        """
-
-        if name == 'thermal_inertia':
-            if not isfinite(value) or value <= 0.0:
-                raise ValueError('thermal_inertia must be finite and positive')
-        elif name == 'albedo':
-            if not (0.0 <= value < 1.0):
-                raise ValueError('albedo must lie in [0, 1)')
-        elif name == 'emissivity':
-            if not (0.0 < value <= 1.0):
-                raise ValueError('emissivity must lie in (0, 1]')
-        super().__setattr__(name, value)
+        for name in (
+            'thermal_inertia', 'specific_heat_capacity', 'density',
+            'albedo', 'emissivity',
+        ):
+            value = np.asarray(getattr(self, name), dtype=np.float64)
+            if value.ndim != 0:
+                raise ValueError(f'{name} must be a scalar')
+            object.__setattr__(self, name, float(value))
+        if not isfinite(self.thermal_inertia) or self.thermal_inertia <= 0.0:
+            raise ValueError('thermal_inertia must be finite and positive')
+        if not 0.0 <= self.albedo < 1.0:
+            raise ValueError('albedo must lie in [0, 1)')
+        if not 0.0 < self.emissivity <= 1.0:
+            raise ValueError('emissivity must lie in (0, 1]')
 
     @abstractmethod
     def brdf(self, μ_in: NDArray, μ_out: NDArray) -> NDArray:
@@ -131,6 +128,7 @@ class BaseMaterial(ABC):
         return self.density
 
 
+@dataclass(frozen=True)
 class LambertMaterial(BaseMaterial):
     """Surface material with a constant Lambert BRDF of albedo / pi.
 
@@ -157,6 +155,7 @@ class LambertMaterial(BaseMaterial):
         )
 
 
+@dataclass(frozen=True)
 class LommelSeeligerMaterial(BaseMaterial):
     """Surface material with a Lommel-Seeliger reflection law.
 
@@ -181,7 +180,7 @@ class LommelSeeligerMaterial(BaseMaterial):
         return np.asarray(self.albedo / (4.0 * np.pi) / (μ_in + μ_out))
 
 
-@dataclass
+@dataclass(frozen=True)
 class LSLMaterial(BaseMaterial):
     """Surface material mixing Lambert and Lommel-Seeliger reflection.
 
@@ -195,20 +194,16 @@ class LSLMaterial(BaseMaterial):
 
     lambert_fraction: float = 0.1
 
-    def __setattr__(self, name: str, value: float) -> None:
-        """Set a material property within its allowed range.
+    def __post_init__(self) -> None:
+        """Validate thermal properties and the reflection mixing fraction."""
 
-        Arguments:
-            name (str):
-                Property name.
-            value (float):
-                New value. lambert_fraction must lie in [0, 1]; other
-                properties follow BaseMaterial's ranges.
-        """
-
-        if name == 'lambert_fraction' and not (0.0 <= value <= 1.0):
+        super().__post_init__()
+        fraction = np.asarray(self.lambert_fraction, dtype=np.float64)
+        if fraction.ndim != 0:
+            raise ValueError('lambert_fraction must be a scalar')
+        object.__setattr__(self, 'lambert_fraction', float(fraction))
+        if not 0.0 <= self.lambert_fraction <= 1.0:
             raise ValueError('lambert_fraction must lie in [0, 1]')
-        super().__setattr__(name, value)
 
     def brdf(self, μ_in: NDArray, μ_out: NDArray) -> NDArray:
         """Return f * Lambert + (1 - f) * Lommel-Seeliger, in sr⁻¹.

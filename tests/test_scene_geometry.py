@@ -117,11 +117,11 @@ def test_invalid_pole_is_rejected(axis_facets, pole):
     'phase_angle', [-np.pi - 0.1, np.pi + 0.1, np.nan, np.inf]
 )
 def test_invalid_phase_angle_is_rejected(axis_facets, phase_angle):
-    scene = ConvexScene(
-        Body(axis_facets[:1], LambertMaterial(100.0), 4.0), 1.0, phase_angle
-    )
     with pytest.raises(ValueError, match='phase_angle'):
-        _ = scene.observer_direction
+        ConvexScene(
+            Body(axis_facets[:1], LambertMaterial(100.0), 4.0),
+            1.0, phase_angle,
+        )
 
 
 @pytest.mark.parametrize(

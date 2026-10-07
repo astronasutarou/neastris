@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Self
@@ -29,15 +30,14 @@ class Body:
     axis. Positive rotation takes model +x toward +y. Scene places this
     model in the external solar-system frame using its pole.
 
-    Geometry, spin period, and the material reference are immutable.
-    The referenced material's properties remain mutable.
+    Geometry, spin period, and material properties are immutable.
 
     Arguments:
         facets (Sequence[Facet]):
             At least one triangular facet in initial model coordinates.
             A NumPy coordinate array with shape (N, 3, 3) is also accepted.
         material (BaseMaterial):
-            Mutable surface material shared by all facets.
+            Immutable surface material shared by all facets.
             A floating-point scalar specifies thermal inertia, with
             other properties at LambertMaterial defaults.
         rotation_period (float):
@@ -100,6 +100,25 @@ class Body:
         object.__setattr__(self, '_normals', normals)
         object.__setattr__(self, '_areas', areas)
 
+    def _with_material(self, material: BaseMaterial) -> Self:
+        """Return a new body sharing its geometry with this body.
+
+        Arguments:
+            material (BaseMaterial):
+                Immutable surface material for the new body.
+
+        Returns:
+            Body:
+                A body of the same type with the specified material and
+                the original facets, geometry arrays, and spin period.
+        """
+
+        if not isinstance(material, BaseMaterial):
+            raise TypeError('material must be a BaseMaterial instance')
+        updated = copy(self)
+        object.__setattr__(updated, 'material', material)
+        return updated
+
     @classmethod
     def from_DAMIT(
         cls,
@@ -137,7 +156,7 @@ class Body:
         Returns:
             Body:
                 An immutable body with the imported facets, a shared
-                mutable LambertMaterial, and the specified spin period.
+                LambertMaterial, and the specified spin period.
 
         Raises:
             ValueError:

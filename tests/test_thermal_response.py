@@ -51,8 +51,8 @@ def test_response_matrices_are_ready_at_initialization(
     scene = scene_factory(facet_count, order)
     cache = scene._thermal_response_cache
     assert cache is not None
-    assert cache[1].shape == cache[2].shape == (facet_count, order)
-    for matrix in cache[1:]:
+    assert cache[0].shape == cache[1].shape == (facet_count, order)
+    for matrix in cache:
         assert not matrix.flags.writeable
     initial_counts = _thermal_call_counts(amplitude, delay, solve)
     expected_counts = (0, 0, 1) if isinstance(scene, Scene) else (1, 1, 0)
@@ -136,20 +136,23 @@ def test_material_change_refreshes_response_once(
     monkeypatch.setattr(convex, '_thermal_delay', delay)
     monkeypatch.setattr(np.linalg, 'solve', solve)
 
-    setattr(scene.body.material, name, value)
-    after = scene.temperature_profile(times, depths)
-    scene.temperature_shift
-    assert_allclose(scene.temperature_profile(times, depths), after)
+    updated = scene.with_updated_params(
+        material=replace(scene.body.material, **{name: value})
+    )
+    after = updated.temperature_profile(times, depths)
+    updated.temperature_shift
+    assert_allclose(updated.temperature_profile(times, depths), after)
     expected_counts = (0, 0, 1) if isinstance(scene, Scene) else (1, 1, 0)
     assert _thermal_call_counts(amplitude, delay, solve) == expected_counts
     assert not np.allclose(after, before)
-    assert_allclose(after, replace(scene).temperature_profile(times, depths))
-    assert scene._fourier_parameters()[0] is coefficients
-    assert scene._fourier_parameters()[1] is phase
+    assert_allclose(after, replace(updated).temperature_profile(times, depths))
+    assert_allclose(scene.temperature_profile(times, depths), before)
+    assert updated._fourier_parameters()[0] is coefficients
+    assert updated._fourier_parameters()[1] is phase
     if name == 'thermal_inertia':
-        assert np.any(scene.temperature_shift > before_shift)
+        assert np.any(updated.temperature_shift > before_shift)
     if name == 'albedo':
-        assert scene.thermal_input == pytest.approx(
+        assert updated.thermal_input == pytest.approx(
             scene.solar_flux * (1.0 - value)
         )
 
@@ -163,14 +166,17 @@ def test_diffusivity_change_reuses_amplitudes_and_updates_depth_profile(
     before = scene.temperature_profile(times, depths)
     cache = scene._thermal_response_cache
     material = scene.body.material
-    setattr(material, name, 2 * getattr(material, name))
+    updated = scene.with_updated_params(
+        material=replace(material, **{name: 2 * getattr(material, name)})
+    )
 
-    after = scene.temperature_profile(times, depths)
+    after = updated.temperature_profile(times, depths)
 
-    assert scene._thermal_response_cache is cache
+    assert updated._thermal_response_cache is cache
     assert_allclose(after[:, :, 0], before[:, :, 0])
     assert not np.allclose(after[:, :, 1], before[:, :, 1])
-    assert_allclose(after, replace(scene).temperature_profile(times, depths))
+    assert_allclose(after, replace(updated).temperature_profile(times, depths))
+    assert_allclose(scene.temperature_profile(times, depths), before)
 
 
 def test_dark_facets_have_finite_zero_thermal_response(scene_factory):

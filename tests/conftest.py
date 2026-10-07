@@ -1,5 +1,7 @@
 """Shared facet geometry and scene fixtures."""
 
+from dataclasses import dataclass
+
 import numpy as np
 import pytest
 
@@ -13,6 +15,7 @@ from astris.geometry import Raycaster
 def angular_material_class():
     """Material class with a symmetric, angle-dependent reflection law."""
 
+    @dataclass(frozen=True)
     class AngularMaterial(BaseMaterial):
         def brdf(self, μ_in, μ_out):
             return (self.albedo / np.pi) * (

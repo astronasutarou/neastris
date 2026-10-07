@@ -142,8 +142,10 @@ def test_coupling_is_immutable_and_independent_of_material_and_placement(
         Body(facing_vertices, LambertMaterial(100.0), 100.0), 1.0
     )
     expected = scene._thermal_coupling.copy()
-    scene.body.material.emissivity = 0.5
-    placed = replace(scene, pole=(0.4, 0.6), phase_angle=0.7, distance=2.0)
+    placed = replace(scene, distance=2.0).with_updated_params(
+        pole=(0.4, 0.6), phase_angle=0.7,
+        material=replace(scene.body.material, emissivity=0.5),
+    )
 
     assert_array_equal(scene._thermal_coupling, expected)
     assert_array_equal(
