@@ -6,7 +6,8 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import ConvexScene
 from astris.body import create_concave_body, create_pyramid_body
-from astris.geometry import Raycaster, sun_direction
+from astris.coordinate import sun_direction
+from astris.geometry import Raycaster
 from astris.scene.fourier import (
     _evaluate_fourier_series,
     _visibility_fourier_parameters,

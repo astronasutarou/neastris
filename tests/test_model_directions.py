@@ -5,7 +5,7 @@ import pytest
 from numpy.testing import assert_allclose
 
 from astris import Body, ConvexScene, Material
-from astris.geometry import (
+from astris.coordinate import (
     observer_direction,
     sun_direction,
 )

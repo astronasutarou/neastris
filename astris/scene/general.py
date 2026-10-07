@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 
-from ..geometry import Raycaster, observer_direction, sun_direction
+from ..coordinate import observer_direction, sun_direction
+from ..geometry import Raycaster
 from . import thermal
 from .base import BaseScene
 from .fourier import _evaluate_fourier_series, _visibility_fourier_parameters

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Surface geometry, model-frame directions, and mesh visibility."""
+"""Surface geometry and mesh visibility."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ import open3d as o3d
 from numpy.typing import NDArray
 from scipy.spatial import ConvexHull, QhullError
 
+from .coordinate import sun_direction as _sun_direction
+
 
 __all__ = [
     'fibonacci_sphere',
     'tessellation',
-    'sun_direction',
-    'observer_direction',
 ]
 
 
@@ -165,89 +165,6 @@ def tessellation(points: NDArray) -> list[NDArray]:
     inward = np.sum(normals * hull.equations[:, :3], axis=1) < 0.0
     triangles[inward] = triangles[inward, ::-1]
     return list(triangles)
-
-
-def sun_direction(phase: NDArray, pole: tuple[float, float]) -> NDArray:
-    """Return unit directions toward the Sun in the initial model frame.
-
-    External +x is transformed by Rz(-phase) @ Q.T, where
-    Q = Rz(longitude) @ Ry(pi / 2 - latitude), as in Scene.
-
-    Arguments:
-        phase (NDArray):
-            Finite spin phases in radians with shape (N,), measured
-            from the initial model orientation. Positive rotation
-            takes model +x toward +y.
-        pole (tuple[float, float]):
-            Finite spin-axis longitude and latitude in the external
-            frame, in radians. Latitude must lie in [-pi / 2, pi / 2],
-            as in Scene.pole.
-
-    Returns:
-        NDArray:
-            Unit directions toward the Sun with shape (N, 3), where
-            N = phase.size, in phase order and expressed in the
-            coordinate frame of the unrotated model geometry.
-    """
-
-    return observer_direction(phase, pole, 0.0)
-
-
-def observer_direction(
-    phase: NDArray, pole: tuple[float, float], phase_angle: float
-) -> NDArray:
-    """Return unit observer directions in the initial model frame.
-
-    The observer lies in the external xy plane at
-    [cos(phase_angle), sin(phase_angle), 0], with +y at pi / 2.
-    This external direction is transformed by Rz(-phase) @ Q.T, where
-    Q = Rz(longitude) @ Ry(pi / 2 - latitude), as in Scene.
-
-    Arguments:
-        phase (NDArray):
-            Finite spin phases in radians with shape (N,), measured
-            from the initial model orientation. Positive rotation
-            takes model +x toward +y.
-        pole (tuple[float, float]):
-            Finite spin-axis longitude and latitude in the external
-            frame, in radians. Latitude must lie in [-pi / 2, pi / 2],
-            as in Scene.pole.
-        phase_angle (float):
-            Finite observer angle in radians from external +x toward
-            +y. Must lie in [-pi, pi], as in Scene.phase_angle.
-
-    Returns:
-        NDArray:
-            Unit observer directions with shape (N, 3), where
-            N = phase.size, in phase order and expressed in the
-            coordinate frame of the unrotated model geometry.
-    """
-
-    phase = np.asarray(phase, dtype=np.float64)
-    if phase.ndim != 1 or not np.all(np.isfinite(phase)):
-        raise ValueError(
-            'phase must be a finite one-dimensional array in radians'
-        )
-    pole = np.asarray(pole, dtype=np.float64)
-    if pole.shape != (2,) or not np.all(np.isfinite(pole)):
-        raise ValueError('pole must contain a finite longitude and latitude')
-    if not -np.pi / 2 <= pole[1] <= np.pi / 2:
-        raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
-    phase_angle = float(phase_angle)
-    if not np.isfinite(phase_angle) or not -np.pi <= phase_angle <= np.pi:
-        raise ValueError('phase_angle must lie in [-pi, pi] radians')
-
-    longitude, latitude = pole
-    relative_angle = phase_angle - longitude
-    dx = np.cos(relative_angle) * np.sin(latitude)
-    dy = np.sin(relative_angle)
-    dz = np.cos(relative_angle) * np.cos(latitude)
-    c, s = np.cos(phase), np.sin(phase)
-    return np.column_stack((
-        c * dx + s * dy,
-        -s * dx + c * dy,
-        np.full_like(phase, dz),
-    ))
 
 
 @dataclass(frozen=True, eq=False)
@@ -487,5 +404,5 @@ class Raycaster:
         """
 
         phase = np.linspace(0, 2 * np.pi, n_sampling, endpoint=False)
-        direction = sun_direction(phase, pole)
+        direction = _sun_direction(phase, pole)
         return np.array([self._eval(d, offset=offset) for d in direction]).T

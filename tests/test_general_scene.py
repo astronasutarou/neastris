@@ -8,7 +8,8 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Body, ConvexScene, Material, Scene
 from astris.body import create_concave_body, create_single_facet_body
-from astris.geometry import Raycaster, observer_direction, sun_direction
+from astris.coordinate import observer_direction, sun_direction
+from astris.geometry import Raycaster
 
 
 def _visibility_waveform(azimuth):
