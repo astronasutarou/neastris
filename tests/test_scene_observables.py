@@ -4,7 +4,11 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, Facet, LambertMaterial
+from astris import (
+    Body, ConvexScene, Facet, LambertMaterial, LommelSeeligerMaterial,
+    LSLMaterial, Scene,
+)
+from astris.body import create_single_facet_body
 
 
 @pytest.mark.parametrize('facet_count', [1, 2])
@@ -79,3 +83,63 @@ def test_observable_zero_temperature_facets_emit_no_radiation(
     assert_array_equal(intensity[1], np.zeros((2, 2)))
     assert np.all(np.isfinite(intensity))
     assert np.all(temperature[0] > 0.0)
+
+
+@pytest.mark.parametrize(
+    'times', [0.0, np.array([]), np.array([0.0, 0.25, 0.75, 1.5])],
+    ids=['scalar', 'empty', 'multiple'],
+)
+def test_reflected_intensity_uses_material_brdf(
+    axis_facets, angular_material_class, times,
+):
+    material = angular_material_class(100.0, albedo=0.4)
+    body = Body(axis_facets[:1], material, rotation_period=4.0)
+    scene = ConvexScene(body, 1.0, phase_angle=np.pi / 3)
+    phase = (np.pi / 2) * np.atleast_1d(times)
+    μ_in = np.cos(phase)
+    μ_out = np.cos(phase - np.pi / 3)
+    expected = (
+        scene.solar_flux * (0.4 / np.pi)
+        * (1.0 + (μ_in - 2.0 / 3.0) * (μ_out - 2.0 / 3.0))
+        * np.maximum(μ_in, 0.0) * np.maximum(μ_out, 0.0) * 0.5
+    )
+
+    actual = scene.reflected_intensity(times)
+
+    assert actual.shape == (1, phase.size)
+    assert_allclose(actual[0], expected, atol=1e-12)
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize(
+    'material_class', [LommelSeeligerMaterial, LSLMaterial]
+)
+def test_reflection_avoids_unilluminated_or_hidden_facets(
+    scene_type, material_class,
+):
+    body = create_single_facet_body(material=material_class)
+    times = np.array([0.0, 25.0, 50.0])
+    options = {'n_sampling': 64} if scene_type is Scene else {}
+    scene = scene_type(body, 1.0, phase_angle=np.pi, **options)
+
+    with np.errstate(all='raise'):
+        intensity = scene.reflected_intensity(times)
+
+    assert_array_equal(intensity, np.zeros((1, times.size)))
+
+
+@pytest.mark.parametrize(
+    ('material_class', 'coefficient'),
+    [(LommelSeeligerMaterial, 1.0 / 12.0), (LSLMaterial, 1.0 / 8.0)],
+)
+def test_reflection_includes_incidence_and_projection(
+    material_class, coefficient,
+):
+    body = create_single_facet_body(material=material_class)
+    scene = ConvexScene(body, 1.0, phase_angle=np.pi / 3)
+
+    intensity = scene.reflected_intensity(0.0)
+
+    # μ_in = 1, μ_out = 1/2, and the facet area is one square meter.
+    expected = scene.solar_flux * body.material.albedo * coefficient / np.pi
+    assert_allclose(intensity, [[expected]])

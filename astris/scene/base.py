@@ -569,7 +569,8 @@ class BaseScene(ABC):
     def reflected_intensity(self, t: float | NDArray) -> NDArray:
         """Return each facet's bolometric reflected radiant intensity.
 
-        Lambert reflection is assumed, with radiance normalized by pi.
+        Reflection follows body.material.brdf, without azimuthal dependence.
+        Only facets facing both the Sun and the observer contribute.
         Solar and observer visibility are averaged independently over
         each facet; general scenes use Fourier approximations.
 
@@ -589,10 +590,14 @@ class BaseScene(ABC):
         """
 
         t = np.atleast_1d(t)
+        μ_in = self.solar_mu(t)
+        μ_out = self.observer_mu(t)
+        active = (μ_in > 0.0) & (μ_out > 0.0)
+        brdf = np.zeros_like(μ_in)
+        brdf[active] = self.body.material.brdf(μ_in[active], μ_out[active])
 
         return (
-            (self.solar_flux / np.pi)
-            * self.body.material.albedo
+            (self.solar_flux * brdf)
             * self._thermal_input_factor(t)
             * self.projected_area(t)
         )
