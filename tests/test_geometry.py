@@ -1,4 +1,4 @@
-"""Checks for sphere lattices, tessellation, and equal-area triangles."""
+"""Checks for reference shapes and convex-hull tessellation."""
 
 from collections import Counter
 
@@ -7,11 +7,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Facet
-from astris.geometry import (
-    _equal_area_subtriangles,
-    fibonacci_sphere,
-    tessellation,
-)
+from astris.geometry import fibonacci_sphere, tessellation
 
 
 @pytest.mark.parametrize('n_side', [0, 1, np.int64(2), 100])
@@ -111,26 +107,3 @@ def test_tessellation_preserves_translated_scaled_octahedron():
 def test_tessellation_rejects_invalid_or_degenerate_points(points):
     with pytest.raises(ValueError, match='points'):
         tessellation(points)
-
-
-@pytest.mark.parametrize('n', [1, 2, 8])
-def test_raycaster_subtriangles_form_equal_area_lattice(n):
-    triangles = _equal_area_subtriangles(n)
-    cross = np.cross(
-        triangles[:, 1] - triangles[:, 0],
-        triangles[:, 2] - triangles[:, 0],
-    )
-    areas = np.linalg.norm(cross, axis=1) / 2.0
-
-    assert triangles.shape == (n**2, 3, 3)
-    assert np.all(triangles >= 0.0)
-    assert_allclose(triangles.sum(axis=2), 1.0)
-    assert_allclose(triangles * n, np.rint(triangles * n))
-    assert_allclose(areas, np.full(n**2, np.sqrt(3.0) / (2.0 * n**2)))
-    assert np.all(cross > 0.0)
-
-
-@pytest.mark.parametrize('n', [0, -1])
-def test_subtriangles_reject_nonpositive_edge_divisions(n):
-    with pytest.raises(ValueError, match='positive'):
-        _equal_area_subtriangles(n)

@@ -6,9 +6,8 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import ConvexScene
 from astris.body import create_pyramid_body
-from astris.geometry import (
-    Raycaster,
-)
+from astris.geometry import Raycaster
+from astris.geometry.raycaster import _equal_area_subtriangles
 
 
 @pytest.mark.parametrize('facet_count', [1, 2])
@@ -169,3 +168,26 @@ def test_raycaster_facet_visibility_rejects_invalid_batch_size(
     caster = Raycaster(np.array([[[0, 0, 0], [0, 1, 0], [0, 0, 1]]]))
     with pytest.raises(error, match='batch_size'):
         caster.facet_visibility(batch_size=batch_size)
+
+
+@pytest.mark.parametrize('n', [1, 2, 8])
+def test_raycaster_subtriangles_form_equal_area_lattice(n):
+    triangles = _equal_area_subtriangles(n)
+    cross = np.cross(
+        triangles[:, 1] - triangles[:, 0],
+        triangles[:, 2] - triangles[:, 0],
+    )
+    areas = np.linalg.norm(cross, axis=1) / 2.0
+
+    assert triangles.shape == (n**2, 3, 3)
+    assert np.all(triangles >= 0.0)
+    assert_allclose(triangles.sum(axis=2), 1.0)
+    assert_allclose(triangles * n, np.rint(triangles * n))
+    assert_allclose(areas, np.full(n**2, np.sqrt(3.0) / (2.0 * n**2)))
+    assert np.all(cross > 0.0)
+
+
+@pytest.mark.parametrize('n', [0, -1])
+def test_subtriangles_reject_nonpositive_edge_divisions(n):
+    with pytest.raises(ValueError, match='positive'):
+        _equal_area_subtriangles(n)
