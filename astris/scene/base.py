@@ -27,10 +27,11 @@ _SOLAR_CONSTANT.setflags(write=False)
 
 @dataclass(frozen=True, eq=False)
 class BaseScene(ABC):
-    """Abstract scene for a spinning model in the solar-system frame.
+    """Abstract scene for a spinning model in an external observation frame.
 
-    The external Sun direction is +x and the solar-system north pole is
-    +z. The observer lies in the external xy plane. All angles are radians.
+    The external Sun direction is +x. The observer lies in the external
+    xy plane, whose normal is +z. All angles are radians. Ecliptic positions
+    can be converted to this frame with coordinate.ecliptic_to_scene_angles.
 
     Model +z is aligned with pole using the fixed active rotation
     Q = Rz(longitude) @ Ry(pi / 2 - latitude). At time t, the model spins
