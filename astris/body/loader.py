@@ -1,4 +1,41 @@
-"""Readers for asteroid shape files."""
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""DAMIT shape models represent asteroid surfaces as triangular meshes.
+
+Vertices are Cartesian points in the asteroid's co-rotating frame.
+Each triangular facet references three vertices; adjacent facets can
+share vertices from the same list.
+
+The text format contains three consecutive blocks, with values separated
+by spaces or tabs:
+
+1. ``V N``: integer counts of vertices and facets on the first line.
+2. ``V`` lines of ``x y z``: coordinates of each vertex in order.
+3. ``N`` lines of ``i j k``: three vertex indices per facet. Indices
+   refer to the vertex block and range from 1 to ``V``.
+
+For example, a tetrahedron can be represented as::
+
+    4 4
+    0.00 0.00 0.00
+    1.00 0.00 0.00
+    0.00 1.00 0.00
+    0.00 0.00 1.00
+    1 3 2
+    1 2 4
+    1 4 3
+    2 3 4
+
+Facet vertices are ordered counterclockwise when viewed from outside
+the body, defining outward surface normals.
+
+Coordinate units are not specified in the text. DAMIT model metadata
+distinguishes shapes normalized to unit volume from shapes calibrated
+to physical sizes in kilometers.
+
+On the DAMIT website, these models are provided in files named
+``shape.txt``. See https://damit.cuni.cz/pages/documentation.
+"""
 
 from pathlib import Path
 from typing import IO
