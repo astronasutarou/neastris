@@ -171,8 +171,9 @@ def test_base_observables_use_mean_visibility_and_positive_incidence(
 
     assert_allclose(scene.projected_area(times), expected_area, atol=1e-15)
     assert_allclose(
-        scene.lambert_reflection(times),
-        expected_area * scene.body.material.albedo,
+        scene.reflected_intensity(times),
+        (scene.solar_flux / np.pi)
+        * scene.body.material.albedo * expected_area,
         atol=1e-15,
     )
     assert_allclose(scene.solar_mu(times)[0, 2], -1.0)
@@ -180,4 +181,4 @@ def test_base_observables_use_mean_visibility_and_positive_incidence(
 
     dark_side = replace(scene, phase_angle=np.pi)
     assert dark_side.projected_area(times)[0, 2] > 0.0
-    assert dark_side.lambert_reflection(times)[0, 2] == 0.0
+    assert dark_side.reflected_intensity(times)[0, 2] == 0.0

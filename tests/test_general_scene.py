@@ -134,6 +134,37 @@ def test_general_scene_projected_area_uses_observer_projection(smooth_scene):
     assert_allclose(scene.projected_area(times), expected, atol=1e-15)
 
 
+@pytest.mark.parametrize('solar_fraction', [0.0, 0.25, 1.0])
+def test_general_scene_reflected_intensity_includes_solar_occultation(
+    axis_facets, monkeypatch, solar_fraction
+):
+    observer_fraction = 0.6
+
+    def visibility(caster, direction, offset=1e-3):
+        fraction = (
+            solar_fraction if direction[2] > 0.75 else observer_fraction
+        )
+        return np.array([fraction])
+
+    monkeypatch.setattr(Raycaster, '_eval', visibility)
+    scene = Scene(
+        Body(axis_facets[2:], Material(100.0, albedo=0.4), 4.0),
+        1.0, phase_angle=np.pi / 3, pole=(0.0, 0.0),
+        expansion_order=0, n_sampling=1,
+    )
+    times = np.array([0.0, 0.5, -1.0, 4.0])
+    # Area is 0.5; solar and observer incidence cosines are 1 and 0.5.
+    expected = (
+        (scene.solar_flux / np.pi)
+        * 0.4 * solar_fraction * 0.5 * observer_fraction * 0.5
+    )
+
+    reflection = scene.reflected_intensity(times)
+
+    assert reflection.shape == (1, times.size)
+    assert_allclose(reflection, expected, atol=1e-15)
+
+
 def test_general_scene_concave_visibility_matches_direct_raycasting():
     scene = Scene(
         create_concave_body(), 1.0, phase_angle=0.7, pole=(0.4, 0.6),

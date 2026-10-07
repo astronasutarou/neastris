@@ -219,8 +219,8 @@ class BaseScene(ABC):
                 - Spectral radiant intensity: spectral radiance times the
                   visible projected area.
                   [intensity]
-                - Reflection factor: albedo times the positive
-                  solar-incidence cosine and visible projected area.
+                - Reflected radiant intensity: reflected solar power per
+                  unit solid angle, integrated over wavelength.
                   [visible]
 
                 Defaults to 'normal'.
@@ -288,7 +288,7 @@ class BaseScene(ABC):
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         elif mode == 'visible':
-            lx = self.lambert_reflection(t)
+            lx = self.reflected_intensity(t)
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
@@ -566,34 +566,35 @@ class BaseScene(ABC):
         t = np.atleast_1d(np.asarray(t, dtype=np.float64))
         return self.body.areas[..., np.newaxis] * self._observer_visibility(t)
 
-    def lambert_reflection(self, t: NDArray) -> NDArray:
-        """Return the albedo-weighted geometric reflection factor.
+    def reflected_intensity(self, t: float | NDArray) -> NDArray:
+        """Return each facet's bolometric reflected radiant intensity.
 
-        The definition is
-        ``max(solar_mu(t), 0) * projected_area(t) * material.albedo``.
-        Observer visibility is facet-averaged; illumination uses the
-        positive geometric solar-incidence cosine.
+        Lambert reflection is assumed, with radiance normalized by pi.
+        Solar and observer visibility are averaged independently over
+        each facet; general scenes use Fourier approximations.
 
         Arguments:
-            t (NDArray):
-                Finite sampling times in seconds, as a one-dimensional
-                array measured from the initial geometry.
+            t (float or NDArray):
+                Finite sampling times in seconds, as a scalar or
+                one-dimensional array measured from the initial geometry.
                 Scalar input is evaluated as one sampling time.
 
         Returns:
             NDArray:
-                Nonnegative reflection factors with shape (N, t.size),
-                in initial facet order and sampling-time order. Units
-                are the square of the units used for vertex coordinates,
-                as for facet areas.
+                Nonnegative radiant intensities with shape (N, T) for T
+                sampling times, in facet and sampling-time order.
+                Scalar input gives shape (N, 1). Units are W/sr when
+                vertex coordinates are in meters. All wavelengths are
+                integrated.
         """
 
         t = np.atleast_1d(t)
 
         return (
-            np.maximum(self.solar_mu(t), 0.0)
-            * self.projected_area(t)
+            (self.solar_flux / np.pi)
             * self.body.material.albedo
+            * self._thermal_input_factor(t)
+            * self.projected_area(t)
         )
 
     def temperature_profile(self, t: NDArray, z: NDArray) -> NDArray:
