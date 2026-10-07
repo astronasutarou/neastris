@@ -105,7 +105,7 @@ class Body:
         cls,
         source: str | Path | IO[str] | IO[bytes],
         thermal_inertia: float = 100.0,
-        rotational_period: float = 100.0,
+        rotation_period: float = 100.0,
         transform_matrix: ArrayLike = (
             (1.0, 0.0, 0.0),
             (0.0, 1.0, 0.0),
@@ -127,7 +127,7 @@ class Body:
                 current position and remain open.
             thermal_inertia (float):
                 Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
-            rotational_period (float):
+            rotation_period (float):
                 Finite, positive spin period in seconds. Defaults to 100.0.
             transform_matrix (ArrayLike):
                 Finite, nonsingular matrix M with shape (3, 3), mapping
@@ -160,7 +160,7 @@ class Body:
         return cls(
             facets=[Facet(triangle) for triangle in triangles],
             material=LambertMaterial(thermal_inertia=thermal_inertia),
-            rotation_period=rotational_period,
+            rotation_period=rotation_period,
         )
 
     @property

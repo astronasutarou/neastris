@@ -4,12 +4,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import wraps
+from inspect import signature
+from typing import ParamSpec
+
 import numpy as np
-from numpy.typing import ArrayLike
-from scipy.spatial import ConvexHull
+from numpy.typing import ArrayLike, NDArray
 
 from ..facet import Facet
-from ..geometry import fibonacci_sphere, tessellation
+from ..geometry import fibonacci_sphere, random_convex_shape, tessellation
 from ..material import BaseMaterial, LambertMaterial
 from .core import Body
 
@@ -23,18 +27,79 @@ __all__ = [
     'create_random_convex_body',
 ]
 
+_P = ParamSpec('_P')
 
+
+def _body_builder(builder: Callable[_P, NDArray]) -> Callable[_P, Body]:
+    """Wrap a triangle generator as a body builder.
+
+    Arguments:
+        builder (Callable):
+            Function returning transformed triangle vertices with shape
+            (N, 3, 3), accepting the common body-builder arguments.
+
+    Returns:
+        Callable:
+            Function with the same arguments, returning a Body.
+    """
+
+    builder_signature = signature(builder)
+
+    @wraps(builder)
+    def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> Body:
+        """Build a body from transformed triangle vertices."""
+
+        bound = builder_signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        arguments = bound.arguments
+        matrix = np.asarray(arguments['transform_matrix'], dtype=np.float64)
+        if matrix.shape != (3, 3):
+            raise ValueError('transform_matrix must have shape (3, 3)')
+        if not np.all(np.isfinite(matrix)):
+            raise ValueError('transform_matrix must contain finite values')
+        arguments['transform_matrix'] = matrix
+
+        facets = [Facet(vertices) for vertices in builder(
+            *bound.args, **bound.kwargs
+        )]
+        return Body(
+            facets=facets,
+            material=arguments['material'](
+                thermal_inertia=arguments['thermal_inertia']
+            ),
+            rotation_period=arguments['rotation_period'],
+        )
+
+    # Expose the Body return type rather than the generator's NDArray.
+    wrapped.__annotations__ = {**builder.__annotations__, 'return': 'Body'}
+    wrapped.__signature__ = builder_signature.replace(return_annotation='Body')
+    return wrapped
+
+
+def _single_facet_vertices() -> NDArray:
+    """Return a centered, unit-area yz triangle with normal [1, 0, 0]."""
+
+    radius = 2.0 / 3.0**0.75
+    half_side = np.sqrt(3.0) * radius / 2.0
+    return np.array([
+        (0.0, 0.0, radius),
+        (0.0, -half_side, -radius / 2.0),
+        (0.0, half_side, -radius / 2.0),
+    ])
+
+
+@_body_builder
 def create_single_facet_body(
     thermal_inertia: float = 100.0,
-    rotational_period: float = 100.0,
+    rotation_period: float = 100.0,
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
     transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
-    *,
-    material: type[BaseMaterial] = LambertMaterial,
-) -> Body:
+) -> NDArray:
     """Transform a unit-area equilateral facet centered at the origin.
 
     The reference facet lies in the yz plane, with centroid at the
@@ -46,15 +111,16 @@ def create_single_facet_body(
     Arguments:
         thermal_inertia (float):
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
-        rotational_period (float):
+        rotation_period (float):
             Spin period in seconds. Defaults to 100.0.
-        transform_matrix (ArrayLike):
-            Finite matrix M with shape (3, 3), mapping reference column
-            vectors v to M @ v in the initial model frame. Defaults to
-            the identity matrix; must leave the facet nondegenerate.
         material (type[BaseMaterial]):
             Material class instantiated with thermal_inertia. Keyword-only;
             defaults to LambertMaterial.
+        transform_matrix (ArrayLike):
+            Finite matrix M with shape (3, 3), mapping reference column
+            vectors v to M @ v in the initial model frame. Must leave
+            the facet nondegenerate. Keyword-only; defaults to the
+            identity matrix.
 
     Returns:
         Body:
@@ -63,37 +129,22 @@ def create_single_facet_body(
             model-frame unit normal [1, 0, 0].
     """
 
-    matrix = np.asarray(transform_matrix, dtype=np.float64)
-    if matrix.shape != (3, 3):
-        raise ValueError('transform_matrix must have shape (3, 3)')
-    if not np.all(np.isfinite(matrix)):
-        raise ValueError('transform_matrix must contain finite values')
-    radius = 2.0 / 3.0**0.75
-    half_side = np.sqrt(3.0) * radius / 2.0
-    vertices = np.array([
-        (0.0, 0.0, radius),
-        (0.0, -half_side, -radius / 2.0),
-        (0.0, half_side, -radius / 2.0),
-    ])
-    facet = Facet(vertices @ matrix.T)
-    return Body(
-        facets=[facet],
-        material=material(thermal_inertia=thermal_inertia),
-        rotation_period=rotational_period,
-    )
+    vertices = _single_facet_vertices()
+    return vertices[np.newaxis, ...] @ np.asarray(transform_matrix).T
 
 
+@_body_builder
 def create_double_facet_body(
     thermal_inertia: float = 100.0,
-    rotational_period: float = 100.0,
+    rotation_period: float = 100.0,
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
     transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
-    *,
-    material: type[BaseMaterial] = LambertMaterial,
-) -> Body:
+) -> NDArray:
     """Transform a reference facet and its reflection in the yz plane.
 
     The reference geometry is the triangle from create_single_facet_body
@@ -103,15 +154,16 @@ def create_double_facet_body(
     Arguments:
         thermal_inertia (float):
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
-        rotational_period (float):
+        rotation_period (float):
             Spin period in seconds. Defaults to 100.0.
-        transform_matrix (ArrayLike):
-            Finite matrix M with shape (3, 3), mapping reference column
-            vectors v to M @ v in the initial model frame. Defaults to
-            the identity matrix; must leave the facets nondegenerate.
         material (type[BaseMaterial]):
             Material class instantiated with thermal_inertia. Keyword-only;
             defaults to LambertMaterial.
+        transform_matrix (ArrayLike):
+            Finite matrix M with shape (3, 3), mapping reference column
+            vectors v to M @ v in the initial model frame. Must leave
+            the facets nondegenerate. Keyword-only; defaults to the
+            identity matrix.
 
     Returns:
         Body:
@@ -121,29 +173,23 @@ def create_double_facet_body(
             and [-1, 0, 0], in that order.
     """
 
-    body = create_single_facet_body(
-        thermal_inertia, rotational_period, transform_matrix, material=material
-    )
+    vertices = _single_facet_vertices() @ np.asarray(transform_matrix).T
     # Reflection in the reference yz plane changes only the winding.
-    mirrored_facet = Facet(body.facets[0].vertices[::-1])
-    return Body(
-        facets=[body.facets[0], mirrored_facet],
-        material=body.material,
-        rotation_period=body.rotation_period,
-    )
+    return np.array([vertices, vertices[::-1]])
 
 
+@_body_builder
 def create_pyramid_body(
     thermal_inertia: float = 100.0,
-    rotational_period: float = 100.0,
+    rotation_period: float = 100.0,
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
     transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
-    *,
-    material: type[BaseMaterial] = LambertMaterial,
-) -> Body:
+) -> NDArray:
     """Transform a regular tetrahedron centered at the origin.
 
     The reference tetrahedron has circumradius 1, with one vertex at
@@ -154,15 +200,15 @@ def create_pyramid_body(
     Arguments:
         thermal_inertia (float):
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
-        rotational_period (float):
+        rotation_period (float):
             Spin period in seconds. Defaults to 100.0.
-        transform_matrix (ArrayLike):
-            Finite, nonsingular matrix M with shape (3, 3), mapping
-            reference column vectors v to M @ v in the initial model
-            frame. Defaults to the identity matrix.
         material (type[BaseMaterial]):
             Material class instantiated with thermal_inertia. Keyword-only;
             defaults to LambertMaterial.
+        transform_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v in the initial model
+            frame. Keyword-only; defaults to the identity matrix.
 
     Returns:
         Body:
@@ -170,12 +216,6 @@ def create_pyramid_body(
             tetrahedron centered at the origin. With the identity matrix,
             it is regular, with circumradius 1 and facet areas 2 / sqrt(3).
     """
-
-    matrix = np.asarray(transform_matrix, dtype=np.float64)
-    if matrix.shape != (3, 3):
-        raise ValueError('transform_matrix must have shape (3, 3)')
-    if not np.all(np.isfinite(matrix)):
-        raise ValueError('transform_matrix must contain finite values')
 
     radius = 2.0 * np.sqrt(2.0) / 3.0
     half_side = np.sqrt(3.0) * radius / 2.0
@@ -185,25 +225,21 @@ def create_pyramid_body(
         (-radius / 2.0, half_side, -1.0 / 3.0),
         (-radius / 2.0, -half_side, -1.0 / 3.0),
     ])
-    facets = [Facet(points) for points in tessellation(vertices @ matrix.T)]
-    return Body(
-        facets=facets,
-        material=material(thermal_inertia=thermal_inertia),
-        rotation_period=rotational_period,
-    )
+    return np.asarray(tessellation(vertices @ np.asarray(transform_matrix).T))
 
 
+@_body_builder
 def create_concave_body(
     thermal_inertia: float = 100.0,
     rotation_period: float = 100.0,
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
     transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
-    *,
-    material: type[BaseMaterial] = LambertMaterial,
-) -> Body:
+) -> NDArray:
     """Transform a square pyramid with an indented base.
 
     The reference outer pyramid has height 2, apex [-4/3, 0, 0], and a
@@ -218,13 +254,13 @@ def create_concave_body(
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
         rotation_period (float):
             Finite, positive spin period in seconds. Defaults to 100.0.
-        transform_matrix (ArrayLike):
-            Finite, nonsingular matrix M with shape (3, 3), mapping
-            reference column vectors v to M @ v in the initial model
-            frame. Defaults to the identity matrix.
         material (type[BaseMaterial]):
             Material class instantiated with thermal_inertia. Keyword-only;
             defaults to LambertMaterial.
+        transform_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v in the initial model
+            frame. Keyword-only; defaults to the identity matrix.
 
     Returns:
         Body:
@@ -232,11 +268,7 @@ def create_concave_body(
             facets, in that order. The cavity apex remains at the origin.
     """
 
-    matrix = np.asarray(transform_matrix, dtype=np.float64)
-    if matrix.shape != (3, 3):
-        raise ValueError('transform_matrix must have shape (3, 3)')
-    if not np.all(np.isfinite(matrix)):
-        raise ValueError('transform_matrix must contain finite values')
+    matrix = np.asarray(transform_matrix)
     orientation, _ = np.linalg.slogdet(matrix)
     if orientation == 0:
         raise ValueError('transform_matrix must be nonsingular')
@@ -262,26 +294,22 @@ def create_concave_body(
     triangles = vertices[indices] @ matrix.T
     if orientation < 0:
         triangles = triangles[:, ::-1, :]
-    facets = [Facet(triangle) for triangle in triangles]
-    return Body(
-        facets=facets,
-        material=material(thermal_inertia=thermal_inertia),
-        rotation_period=rotation_period,
-    )
+    return triangles
 
 
+@_body_builder
 def create_spherical_body(
     nside: int,
     thermal_inertia: float = 100.0,
     rotation_period: float = 100.0,
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
     transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
-    *,
-    material: type[BaseMaterial] = LambertMaterial,
-) -> Body:
+) -> NDArray:
     """Return a transformed Fibonacci sphere as a closed triangular body.
 
     The reference vertices lie on the unit sphere centered at the origin.
@@ -296,13 +324,13 @@ def create_spherical_body(
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
         rotation_period (float):
             Finite, positive spin period in seconds. Defaults to 100.0.
-        transform_matrix (ArrayLike):
-            Finite, nonsingular matrix M with shape (3, 3), mapping
-            reference column vectors v to M @ v in the initial model
-            frame. Defaults to the identity matrix.
         material (type[BaseMaterial]):
             Material class instantiated with thermal_inertia. Keyword-only;
             defaults to LambertMaterial.
+        transform_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v in the initial model
+            frame. Keyword-only; defaults to the identity matrix.
 
     Returns:
         Body:
@@ -310,35 +338,25 @@ def create_spherical_body(
             With the identity matrix, all vertices lie on the unit sphere.
     """
 
-    matrix = np.asarray(transform_matrix, dtype=np.float64)
-    if matrix.shape != (3, 3):
-        raise ValueError('transform_matrix must have shape (3, 3)')
-    if not np.all(np.isfinite(matrix)):
-        raise ValueError('transform_matrix must contain finite values')
-
     points = fibonacci_sphere(nside)
     if nside < 2:
         raise ValueError('nside must be at least 2')
-    facets = [Facet(vertices) for vertices in tessellation(points @ matrix.T)]
-    return Body(
-        facets=facets,
-        material=material(thermal_inertia=thermal_inertia),
-        rotation_period=rotation_period,
-    )
+    return np.asarray(tessellation(points @ np.asarray(transform_matrix).T))
 
 
+@_body_builder
 def create_binary_body(
     nside: int,
     thermal_inertia: float = 100.0,
     rotation_period: float = 100.0,
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
     transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
-    *,
-    material: type[BaseMaterial] = LambertMaterial,
-) -> Body:
+) -> NDArray:
     """Return a transformed binary body made of two Fibonacci spheres.
 
     The reference spheres have centers [-0.4, 0, 0] and [1.6, 0, 0],
@@ -356,14 +374,14 @@ def create_binary_body(
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
         rotation_period (float):
             Finite, positive spin period in seconds. Defaults to 100.0.
-        transform_matrix (ArrayLike):
-            Finite, nonsingular matrix M with shape (3, 3), mapping
-            reference column vectors v to M @ v, including the sphere
-            centers, in the initial model frame. Defaults to the identity
-            matrix.
         material (type[BaseMaterial]):
             Material class instantiated with thermal_inertia. Keyword-only;
             defaults to LambertMaterial.
+        transform_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v, including the sphere
+            centers, in the initial model frame. Keyword-only; defaults
+            to the identity matrix.
 
     Returns:
         Body:
@@ -373,91 +391,62 @@ def create_binary_body(
             facets.
     """
 
-    matrix = np.asarray(transform_matrix, dtype=np.float64)
-    if matrix.shape != (3, 3):
-        raise ValueError('transform_matrix must have shape (3, 3)')
-    if not np.all(np.isfinite(matrix)):
-        raise ValueError('transform_matrix must contain finite values')
-
+    matrix = np.asarray(transform_matrix)
     points = fibonacci_sphere(nside)
     if nside < 2:
         raise ValueError('nside must be at least 2')
 
-    facets = []
+    triangles = []
     for center, radius in [((-0.4, 0.0, 0.0), 1.0), ((1.6, 0.0, 0.0), 0.5)]:
         vertices = (radius * points + center) @ matrix.T
-        facets.extend(Facet(triangle) for triangle in tessellation(vertices))
-    return Body(
-        facets=facets,
-        material=material(thermal_inertia=thermal_inertia),
-        rotation_period=rotation_period,
-    )
+        triangles.extend(tessellation(vertices))
+    return np.asarray(triangles)
 
 
+@_body_builder
 def create_random_convex_body(
     thermal_inertia: float = 100.0,
     rotation_period: float = 100.0,
+    *,
+    random_seed: int = 42,
+    n_points: int = 100000,
+    material: type[BaseMaterial] = LambertMaterial,
     transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
-    n_points: int = 100000,
-    random_seed: int = 42,
-    *,
-    material: type[BaseMaterial] = LambertMaterial,
-) -> Body:
+) -> NDArray:
     """Return a convex body generated by a random point cloud.
 
-    The reference vertices lie on the unit sphere centered at the origin.
-    Facet normals point outward. Unspecified material properties use
-    the material class defaults.
+    The reference mesh has outward normals and facet centroids whose
+    mean distance from the origin is one. Unspecified material properties
+    use the material class defaults.
 
     Arguments:
-        n_points (int):
-            Number of random points to generate on the unit sphere.
-            Must be at least 4 to form a convex hull.
         thermal_inertia (float):
             Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
         rotation_period (float):
             Finite, positive spin period in seconds. Defaults to 100.0.
-        transform_matrix (ArrayLike):
-            Finite, nonsingular matrix M with shape (3, 3), mapping
-            reference column vectors v to M @ v in the initial model
-            frame. Defaults to the identity matrix.
+        random_seed (int):
+            Nonnegative seed for the random point generator. Keyword-only;
+            defaults to 42.
+        n_points (int):
+            Number of normally distributed reference points. Must be at
+            least 4 to form a convex hull. Keyword-only; defaults to 100000.
         material (type[BaseMaterial]):
             Material class instantiated with thermal_inertia. Keyword-only;
             defaults to LambertMaterial.
+        transform_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v in the initial model
+            frame. Keyword-only; defaults to the identity matrix.
 
     Returns:
         Body:
-            A body with a closed, outward-oriented triangular surface.
-            With the identity matrix, all vertices lie on the unit sphere.
+            A body with a triangulated convex hull. With the identity
+            matrix, its facet centroids have mean radius one about the origin.
     """
 
-    matrix = np.asarray(transform_matrix, dtype=np.float64)
-    if matrix.shape != (3, 3):
-        raise ValueError('transform_matrix must have shape (3, 3)')
-    if not np.all(np.isfinite(matrix)):
-        raise ValueError('transform_matrix must contain finite values')
-
-    rng = np.random.default_rng(random_seed)
-    ptr = rng.normal(np.zeros(3), np.ones(3), size=(n_points, 3))
-    ptr = ptr / np.sqrt((ptr**2).sum(axis=1).max())
-    hull = ConvexHull(ptr)
-    vertices = []
-    for idx in hull.simplices:
-        v0 = ptr[idx[0]]
-        v1 = ptr[idx[1]]
-        v2 = ptr[idx[2]]
-        if np.cross(v1 - v0, v2 - v0).dot(v0) > 0:
-            vertices.append((v0, v1, v2))
-        else:
-            vertices.append((v0, v2, v1))
-    vertices = np.array(vertices)
-    facets = [Facet(v) for v in (vertices @ matrix.T)]
-    return Body(
-        facets=facets,
-        material=material(thermal_inertia=thermal_inertia),
-        rotation_period=rotation_period,
-    )
+    vertices = random_convex_shape(n_points, random_seed)
+    return vertices @ np.asarray(transform_matrix).T

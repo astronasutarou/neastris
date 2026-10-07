@@ -69,10 +69,14 @@ def test_factory_default_transform_is_identity(body_factory):
 
 
 def test_factory_accepts_material_class(body_factory, angular_material_class):
-    body = body_factory(thermal_inertia=250.0, material=angular_material_class)
+    body = body_factory(
+        thermal_inertia=250.0, rotation_period=3600.0,
+        material=angular_material_class,
+    )
 
     assert type(body.material) is angular_material_class
     assert body.material.thermal_inertia == 250.0
+    assert body.rotation_period == 3600.0
 
 
 @pytest.mark.parametrize(
@@ -120,7 +124,7 @@ def test_factory_transforms_vertices_and_recomputes_geometry(
     # Expected coordinates above are expressed in units of circumradius.
     vertices = np.array(vertices) * (2.0 / 3.0**0.75)
     matrix = np.array(matrix, dtype=float)
-    body = factory(250.0, 3600.0, matrix)
+    body = factory(250.0, 3600.0, transform_matrix=matrix)
     # Geometry must remain independent of the input matrix.
     matrix[:] = 0.0
 

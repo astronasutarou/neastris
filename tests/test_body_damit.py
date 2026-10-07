@@ -156,7 +156,7 @@ def test_damit_import_rejects_unsupported_sources(source):
         Body.from_DAMIT(source)
 
 
-@pytest.mark.parametrize('option', ['thermal_inertia', 'rotational_period'])
+@pytest.mark.parametrize('option', ['thermal_inertia', 'rotation_period'])
 def test_damit_import_validates_material_and_spin_period(option):
     with pytest.raises(ValueError):
         Body.from_DAMIT(StringIO(SHAPE), **{option: 0.0})

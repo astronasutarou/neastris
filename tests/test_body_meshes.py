@@ -142,8 +142,9 @@ def test_binary_factory_creates_two_separate_outward_spheres(nside):
     )
 
 
-def test_random_convex_factory_creates_closed_outward_convex_body():
-    body = create_random_convex_body(n_points=64)
+@pytest.mark.parametrize('n_points', [4, 64])
+def test_random_convex_factory_creates_closed_outward_convex_body(n_points):
+    body = create_random_convex_body(n_points=n_points)
     triangles = body.vertices()
     vertices = np.unique(triangles.reshape(-1, 3), axis=0)
     normals = body.normals()
@@ -155,6 +156,7 @@ def test_random_convex_factory_creates_closed_outward_convex_body():
     assert len(body.facets) >= 4
     assert np.all(body.areas > 0.0)
     assert np.all(distances <= 1e-12)
+    assert_allclose(np.linalg.norm(triangles.mean(axis=1), axis=1).mean(), 1.0)
     _assert_closed_surface(triangles)
 
 
@@ -172,7 +174,7 @@ def test_random_convex_factory_preserves_transform_and_body_parameters():
     matrix = np.array([[2.0, 0.5, 0.0], [0.0, 3.0, 0.2], [0.0, 0.0, 4.0]])
     expected_vertices = reference.vertices() @ matrix.T
     body = create_random_convex_body(
-        250.0, 3600.0, matrix, n_points=64, random_seed=9
+        250.0, 3600.0, n_points=64, random_seed=9, transform_matrix=matrix
     )
     matrix[:] = 0.0
 
@@ -216,7 +218,7 @@ def test_closed_mesh_transform_preserves_geometry_and_volume(
         reference_volume = reference.areas @ np.sum(
             reference.normals() * reference.vertices().mean(axis=1), axis=1
         ) / 3.0
-    body = factory(250.0, 3600.0, matrix)
+    body = factory(250.0, 3600.0, transform_matrix=matrix)
     matrix[:] = 0.0
     triangles = body.vertices()
     vertices = np.unique(triangles.reshape(-1, 3), axis=0)
