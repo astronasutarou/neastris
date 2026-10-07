@@ -1,3 +1,5 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
 """Geometry of a triangular surface facet."""
 
 from __future__ import annotations
