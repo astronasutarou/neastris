@@ -15,7 +15,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ..facet import Facet
-from ..material import Material
+from ..material import BaseMaterial, LambertMaterial
 from .loader import _read_damit
 
 __all__ = ['Body']
@@ -30,22 +30,22 @@ class Body:
     model in the external solar-system frame using its pole.
 
     Geometry, spin period, and the material reference are immutable.
-    The referenced Material's properties remain mutable.
+    The referenced material's properties remain mutable.
 
     Arguments:
         facets (Sequence[Facet]):
             At least one triangular facet in initial model coordinates.
             A NumPy coordinate array with shape (N, 3, 3) is also accepted.
-        material (Material):
+        material (BaseMaterial):
             Mutable surface material shared by all facets.
             A floating-point scalar specifies thermal inertia, with
-            other properties at Material defaults.
+            other properties at LambertMaterial defaults.
         rotation_period (float):
             Finite, positive spin period in seconds.
     """
 
     facets: Sequence[Facet]
-    material: Material
+    material: BaseMaterial
     rotation_period: float
     _vertices: NDArray = field(init=False, repr=False, compare=False)
     _normals: NDArray = field(init=False, repr=False, compare=False)
@@ -72,10 +72,10 @@ class Body:
 
         material = self.material
         if isinstance(material, (float, np.floating)):
-            material = Material(thermal_inertia=float(material))
-        if not isinstance(material, Material):
+            material = LambertMaterial(thermal_inertia=float(material))
+        if not isinstance(material, BaseMaterial):
             raise TypeError(
-                'material must be a Material instance or a floating-point '
+                'material must be a BaseMaterial instance or a floating-point '
                 'scalar'
             )
 
@@ -137,7 +137,7 @@ class Body:
         Returns:
             Body:
                 An immutable body with the imported facets, a shared
-                mutable Material, and the specified spin period.
+                mutable LambertMaterial, and the specified spin period.
 
         Raises:
             ValueError:
@@ -159,7 +159,7 @@ class Body:
             triangles = triangles[:, ::-1, :]
         return cls(
             facets=[Facet(triangle) for triangle in triangles],
-            material=Material(thermal_inertia=thermal_inertia),
+            material=LambertMaterial(thermal_inertia=thermal_inertia),
             rotation_period=rotational_period,
         )
 

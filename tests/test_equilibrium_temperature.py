@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, Material, Scene
+from astris import Body, ConvexScene, LambertMaterial, Scene
 from astris.body import create_concave_body
 from astris.scene import thermal
 
@@ -37,7 +37,7 @@ def _equilibrium_solve_count(solve):
 def test_equilibrium_temperature_matches_two_facet_analytic_solution(
     facing_vertices, heating, emissivity
 ):
-    material = Material(100.0, emissivity=emissivity)
+    material = LambertMaterial(100.0, emissivity=emissivity)
     scene = HeatedCouplingScene(
         Body(facing_vertices, material, 100.0), 1.0, heating=heating
     )
@@ -77,7 +77,7 @@ def test_equilibrium_temperature_recovers_prescribed_concave_body_solution(
 def test_equilibrium_temperature_keeps_single_facet_and_dark_cases(
     facing_vertices, heating, emissivity
 ):
-    material = Material(100.0, emissivity=emissivity)
+    material = LambertMaterial(100.0, emissivity=emissivity)
     scene = HeatedCouplingScene(
         Body(facing_vertices[:1], material, 100.0), 1.0, heating=heating
     )
@@ -96,7 +96,7 @@ def test_equilibrium_temperature_keeps_single_facet_and_dark_cases(
 def test_equilibrium_temperature_uses_current_material_properties(
     facing_vertices,
 ):
-    material = Material(100.0, emissivity=0.7)
+    material = LambertMaterial(100.0, emissivity=0.7)
     scene = HeatedCouplingScene(
         Body(facing_vertices, material, 100.0), 1.0, heating=(2.0, 0.0)
     )
@@ -121,7 +121,7 @@ def test_equilibrium_temperature_uses_current_material_properties(
 def test_equilibrium_temperature_reuses_solve_for_unchanged_material(
     facing_vertices, monkeypatch,
 ):
-    material = Material(100.0)
+    material = LambertMaterial(100.0)
     solve = Mock(wraps=np.linalg.solve)
     monkeypatch.setattr(np.linalg, 'solve', solve)
     scene = HeatedCouplingScene(
@@ -149,7 +149,7 @@ def test_equilibrium_temperature_reuses_solve_for_unchanged_material(
 def test_equilibrium_temperature_recomputes_after_material_change(
     facing_vertices, monkeypatch, name, value,
 ):
-    material = Material(100.0)
+    material = LambertMaterial(100.0)
     solve = Mock(wraps=np.linalg.solve)
     monkeypatch.setattr(np.linalg, 'solve', solve)
     scene = HeatedCouplingScene(
@@ -181,7 +181,7 @@ def test_coupled_equilibrium_is_baseline_of_temperature_profile(
     facing_vertices,
 ):
     scene = HeatedCouplingScene(
-        Body(facing_vertices, Material(100.0), 100.0), 1.0,
+        Body(facing_vertices, LambertMaterial(100.0), 100.0), 1.0,
         expansion_order=0, heating=(2.0, 0.0),
     )
     profile = scene.temperature_profile(np.array([0.0, 25.0]), [0.0, 0.001])
@@ -206,11 +206,13 @@ def test_equilibrium_temperature_rejects_singular_or_negative_flux(
     error = np.linalg.LinAlgError if coupling == 1.0 else ValueError
     with pytest.raises(error):
         HeatedCouplingScene(
-            Body(facing_vertices, Material(100.0, emissivity=1.0), 100.0),
+            Body(
+                facing_vertices, LambertMaterial(100.0, emissivity=1.0), 100.0
+            ),
             1.0, heating=(2.0, 2.0),
         )
 
-    material = Material(100.0, emissivity=0.2)
+    material = LambertMaterial(100.0, emissivity=0.2)
     scene = HeatedCouplingScene(
         Body(facing_vertices, material, 100.0), 1.0, heating=(2.0, 2.0),
     )
@@ -231,7 +233,7 @@ def test_equilibrium_temperature_rejects_singular_or_negative_flux(
 def test_equilibrium_temperature_satisfies_uncoupled_energy_balance(
     axis_facets, emissivity
 ):
-    material = Material(100.0, emissivity=emissivity)
+    material = LambertMaterial(100.0, emissivity=emissivity)
     scene = ConvexScene(Body(axis_facets, material, 100.0), 1.0)
     emitted_flux = (
         emissivity * 5.670374419e-8 * scene.equilibrium_temperature**4
@@ -242,7 +244,7 @@ def test_equilibrium_temperature_satisfies_uncoupled_energy_balance(
 
 
 def test_equilibrium_temperature_uses_current_emissivity(axis_facets):
-    material = Material(100.0, emissivity=0.7)
+    material = LambertMaterial(100.0, emissivity=0.7)
     scene = ConvexScene(Body(axis_facets, material, 100.0), 1.0)
     before = scene.equilibrium_temperature
 

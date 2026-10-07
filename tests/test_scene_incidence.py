@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, Facet, Material, Scene
+from astris import Body, ConvexScene, Facet, LambertMaterial, Scene
 
 
 @pytest.mark.parametrize('facet_count', [1, 2, 4])
@@ -18,7 +18,7 @@ def test_solar_mu_matches_rotating_facets(
         Facet(axis_facets[1].vertices[::-1]),
     ]
     scene = ConvexScene(
-        Body(facets[:facet_count], Material(100.0), 100.0),
+        Body(facets[:facet_count], LambertMaterial(100.0), 100.0),
         1.0,
         pole=pole,
         expansion_order=expansion_order,
@@ -38,7 +38,8 @@ def test_solar_mu_keeps_facet_and_time_axes_without_heating_harmonics(
     axis_facets, times
 ):
     scene = ConvexScene(
-        Body(axis_facets[:1], Material(100.0), 100.0), 1.0, expansion_order=0
+        Body(axis_facets[:1], LambertMaterial(100.0), 100.0),
+        1.0, expansion_order=0,
     )
     actual = scene.solar_mu(times)
     assert actual.shape == (1, len(times))
@@ -51,7 +52,9 @@ def test_solar_mu_keeps_facet_and_time_axes_without_heating_harmonics(
     'times', [[[0, 1]], [np.nan], [np.inf], [-np.inf]]
 )
 def test_incidence_mu_rejects_invalid_times(axis_facets, method, times):
-    scene = ConvexScene(Body(axis_facets[:1], Material(100.0), 100.0), 1.0)
+    scene = ConvexScene(
+        Body(axis_facets[:1], LambertMaterial(100.0), 100.0), 1.0
+    )
     with pytest.raises(ValueError, match='t must'):
         getattr(scene, method)(times)
 
@@ -62,7 +65,7 @@ def test_incidence_mu_rejects_invalid_times(axis_facets, method, times):
 def test_observer_mu_matches_normal_projection(
     axis_facets, facet_count, pole, phase_angle
 ):
-    body = Body(axis_facets[:facet_count], Material(100.0), 4.0)
+    body = Body(axis_facets[:facet_count], LambertMaterial(100.0), 4.0)
     scene = ConvexScene(body, 1.0, phase_angle, pole=pole)
     times = np.array([4.0, 0.7, -1.0, 2.3, 0.7, 0.0])
     expected = np.column_stack([
@@ -80,7 +83,7 @@ def test_observer_mu_keeps_facet_and_time_axes(
     axis_facets, facet_count, time_count
 ):
     scene = ConvexScene(
-        Body(axis_facets[:facet_count], Material(100.0), 4.0), 1.0, 0.0
+        Body(axis_facets[:facet_count], LambertMaterial(100.0), 4.0), 1.0, 0.0
     )
     times = np.ones(time_count)
     actual = scene.observer_mu(times)
@@ -96,7 +99,7 @@ def test_observer_mu_keeps_facet_and_time_axes(
 @pytest.mark.parametrize('time', [0.0, np.float64(0.7), np.array(-1.0)])
 def test_incidence_mu_accepts_scalar_times(axis_facets, method, time):
     scene = ConvexScene(
-        Body(axis_facets, Material(100.0), 4.0), 1.0,
+        Body(axis_facets, LambertMaterial(100.0), 4.0), 1.0,
         phase_angle=0.7, pole=(0.4, 0.6),
     )
     direction = getattr(
@@ -127,7 +130,8 @@ def test_convex_scene_visibility_matches_positive_incidence(
     axis_facets, method, mu_method, time, order,
 ):
     scene = ConvexScene(
-        Body(axis_facets, Material(100.0), 4.0), 1.0, expansion_order=order
+        Body(axis_facets, LambertMaterial(100.0), 4.0),
+        1.0, expansion_order=order,
     )
     actual = getattr(scene, method)(time)
 
@@ -146,7 +150,9 @@ def test_scene_visibility_rejects_invalid_times(
     axis_facets, method, scene_type, times,
 ):
     kwargs = {'n_sampling': 64} if scene_type is Scene else {}
-    scene = scene_type(Body(axis_facets, Material(100.0), 4.0), 1.0, **kwargs)
+    scene = scene_type(
+        Body(axis_facets, LambertMaterial(100.0), 4.0), 1.0, **kwargs
+    )
 
     with pytest.raises(ValueError, match='t must'):
         getattr(scene, method)(times)

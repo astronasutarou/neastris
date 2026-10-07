@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import BaseScene, Body, ConvexScene, Material, Scene
+from astris import BaseScene, Body, ConvexScene, LambertMaterial, Scene
 
 
 @dataclass(frozen=True, eq=False)
@@ -28,7 +28,7 @@ class IndependentPhaseScene(ConvexScene):
 
 def test_base_scene_requires_scene_specific_models(axis_facets):
     assert '_thermal_input_factor' in BaseScene.__abstractmethods__
-    body = Body(axis_facets, Material(100.0), 4.0)
+    body = Body(axis_facets, LambertMaterial(100.0), 4.0)
     with pytest.raises(TypeError, match='abstract'):
         BaseScene(body, distance=1.0)
 
@@ -47,7 +47,7 @@ def test_illumination_models_must_define_thermal_response(axis_facets):
         def _thermal_input_factor(self, t):
             return np.maximum(self.solar_mu(t), 0.0)
 
-    body = Body(axis_facets, Material(100.0), 4.0)
+    body = Body(axis_facets, LambertMaterial(100.0), 4.0)
     with pytest.raises(TypeError) as error:
         IlluminationOnlyScene(body, distance=1.0)
 
@@ -56,7 +56,7 @@ def test_illumination_models_must_define_thermal_response(axis_facets):
 
 
 def test_general_scene_provides_heating_and_visibility_models(axis_facets):
-    body = Body(axis_facets, Material(100.0), 4.0)
+    body = Body(axis_facets, LambertMaterial(100.0), 4.0)
     scene = Scene(body, distance=1.0, n_sampling=64)
 
     assert isinstance(scene, BaseScene)
@@ -81,7 +81,7 @@ def test_general_scene_provides_heating_and_visibility_models(axis_facets):
     ],
 )
 def test_convex_scene_attributes_are_frozen(axis_facets, attribute):
-    scene = ConvexScene(Body(axis_facets, Material(100.0), 4.0), 1.0)
+    scene = ConvexScene(Body(axis_facets, LambertMaterial(100.0), 4.0), 1.0)
     assert isinstance(scene, BaseScene)
     with pytest.raises(FrozenInstanceError):
         setattr(scene, attribute, getattr(scene, attribute))
@@ -90,7 +90,7 @@ def test_convex_scene_attributes_are_frozen(axis_facets, attribute):
 def test_scene_copies_pole_and_protects_cached_arrays(axis_facets):
     pole = np.array([0.4, 0.6])
     scene = ConvexScene(
-        Body(axis_facets, Material(100.0), 4.0), 1.0, pole=pole
+        Body(axis_facets, LambertMaterial(100.0), 4.0), 1.0, pole=pole
     )
     before = scene.normals(0.7)
     coeff, phase = scene._fourier_parameters()
@@ -105,7 +105,7 @@ def test_scene_copies_pole_and_protects_cached_arrays(axis_facets):
 
 
 def test_replace_rebuilds_placement_and_spectrum(axis_facets):
-    material = Material(100.0)
+    material = LambertMaterial(100.0)
     original = ConvexScene(
         Body(axis_facets[:1], material, 4.0), 1.0, expansion_order=6
     )
@@ -126,7 +126,7 @@ def test_replace_rebuilds_placement_and_spectrum(axis_facets):
 
 def test_base_temperature_uses_independent_harmonic_phases(axis_facets):
     scene = IndependentPhaseScene(
-        Body(axis_facets[:2], Material(200.0), 100.0),
+        Body(axis_facets[:2], LambertMaterial(200.0), 100.0),
         1.0,
         expansion_order=2,
     )
@@ -157,7 +157,7 @@ def test_base_observables_use_mean_visibility_and_positive_incidence(
     axis_facets,
 ):
     scene = IndependentPhaseScene(
-        Body(axis_facets, Material(200.0), 4.0),
+        Body(axis_facets, LambertMaterial(200.0), 4.0),
         1.0,
         phase_angle=0.0,
         expansion_order=2,

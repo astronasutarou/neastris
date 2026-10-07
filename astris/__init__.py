@@ -1,7 +1,9 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-from .material import Material
+from .material import (
+    BaseMaterial, LambertMaterial, LommelSeeligerMaterial, LSLMaterial,
+)
 from .facet import Facet
 from .body import Body
 from .scene import BaseScene, ConvexScene, Scene
@@ -18,7 +20,10 @@ __all__ = [
     'scene',
     'Body',
     'Facet',
-    'Material',
+    'BaseMaterial',
+    'LambertMaterial',
+    'LommelSeeligerMaterial',
+    'LSLMaterial',
     'BaseScene',
     'ConvexScene',
     'Scene',

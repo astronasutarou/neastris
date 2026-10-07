@@ -3,8 +3,23 @@
 import numpy as np
 import pytest
 
-from astris import Body, ConvexScene, Facet, Material, Scene
+from astris import (
+    BaseMaterial, Body, ConvexScene, Facet, LambertMaterial, Scene,
+)
 from astris.geometry import Raycaster
+
+
+@pytest.fixture
+def angular_material_class():
+    """Material class with a symmetric, angle-dependent reflection law."""
+
+    class AngularMaterial(BaseMaterial):
+        def brdf(self, μ_in, μ_out):
+            return (self.albedo / np.pi) * (
+                1.0 + (μ_in - 2.0 / 3.0) * (μ_out - 2.0 / 3.0)
+            )
+
+    return AngularMaterial
 
 
 @pytest.fixture
@@ -34,7 +49,7 @@ def thermal_scenes(unequal_area_facets):
     """A three-facet scene and matching scenes for each individual facet."""
 
     facets = unequal_area_facets
-    material = Material(200.0)
+    material = LambertMaterial(200.0)
     scenes = []
     for facet_group in [facets] + [[facet] for facet in facets]:
         body = Body(
@@ -79,7 +94,7 @@ def smooth_scene(axis_facets, monkeypatch):
 
     monkeypatch.setattr(Raycaster, '_eval', evaluate)
     scene = Scene(
-        Body(axis_facets[:2], Material(100.0), 4.0),
+        Body(axis_facets[:2], LambertMaterial(100.0), 4.0),
         distance=1.0, phase_angle=0.7, expansion_order=3, n_sampling=64,
     )
     return scene, directions

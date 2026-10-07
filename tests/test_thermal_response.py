@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, Material, Scene
+from astris import Body, ConvexScene, LambertMaterial, Scene
 from astris.scene import convex
 from astris.scene.thermal import _normalized_thermal_profile
 
@@ -28,7 +28,8 @@ def scene_factory(request, axis_facets):
     def create(facet_count=3, order=3, pole=(0.4, 0.6)):
         kwargs = {'n_sampling': 64} if request.param is Scene else {}
         return request.param(
-            Body(axis_facets[:facet_count], Material(200.0), 100.0), 1.0,
+            Body(axis_facets[:facet_count], LambertMaterial(200.0), 100.0),
+            1.0,
             subsurface_depth=0.001, expansion_order=order, pole=pole,
             **kwargs,
         )

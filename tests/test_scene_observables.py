@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, Facet, Material
+from astris import Body, ConvexScene, Facet, LambertMaterial
 
 
 @pytest.mark.parametrize('facet_count', [1, 2])
@@ -15,7 +15,7 @@ def test_projected_area_keeps_facet_and_time_axes(
     # Initial normals point along +x and +y, with areas 1 and 3.
     body = Body(
         unequal_area_facets[:facet_count],
-        Material(100.0),
+        LambertMaterial(100.0),
         rotation_period=4.0,
     )
     scene = ConvexScene(body, distance=1.0, phase_angle=0.0)
@@ -63,7 +63,7 @@ def test_observable_zero_temperature_facets_emit_no_radiation(
 ):
     lit = axis_facets[2]
     dark = Facet(lit.vertices[::-1])
-    body = Body([lit, dark], Material(100.0, albedo=albedo), 100.0)
+    body = Body([lit, dark], LambertMaterial(100.0, albedo=albedo), 100.0)
     scene = ConvexScene(body, 1.0, phase_angle=np.pi, pole=(0.0, 0.0))
     times = np.array([0.0, 25.0])
 

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, Material, coordinate
+from astris import Body, ConvexScene, LambertMaterial, coordinate
 
 
 def _pole_vector(pole):
@@ -93,7 +93,7 @@ def test_ecliptic_to_scene_angles_preserve_directional_angles(
         observer_location, object_location, pole
     )
     scene = ConvexScene(
-        Body(axis_facets, Material(100.0), 100.0),
+        Body(axis_facets, LambertMaterial(100.0), 100.0),
         distance=np.linalg.norm(object_location),
         phase_angle=phase_angle,
         pole=scene_pole,

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, Material
+from astris import Body, ConvexScene, LambertMaterial
 
 
 @pytest.mark.parametrize(
@@ -21,7 +21,7 @@ from astris import Body, ConvexScene, Material
     ],
 )
 def test_pole_direction_and_proper_placement(axis_facets, pole, expected):
-    body = Body(axis_facets, Material(200.0), rotation_period=4.0)
+    body = Body(axis_facets, LambertMaterial(200.0), rotation_period=4.0)
     scene = ConvexScene(body, 1.0, pole=pole)
 
     assert_allclose(scene.pole_vector, expected, atol=1e-15)
@@ -32,7 +32,7 @@ def test_pole_direction_and_proper_placement(axis_facets, pole, expected):
 
 
 def test_scene_applies_model_spin_before_placement(axis_facets):
-    body = Body(axis_facets, Material(100.0), rotation_period=4.0)
+    body = Body(axis_facets, LambertMaterial(100.0), rotation_period=4.0)
     scene = ConvexScene(body, 1.0, pole=(0.0, 0.0))
 
     # Ry(pi/2) maps model x -> -z, y -> y, and z -> x.
@@ -46,7 +46,7 @@ def test_scene_applies_model_spin_before_placement(axis_facets):
 
 
 def test_longitude_fixes_initial_phase_at_north_pole(axis_facets):
-    body = Body(axis_facets, Material(100.0), rotation_period=4.0)
+    body = Body(axis_facets, LambertMaterial(100.0), rotation_period=4.0)
     scene = ConvexScene(body, 1.0, pole=(np.pi / 2, np.pi / 2))
 
     assert_allclose(
@@ -55,7 +55,7 @@ def test_longitude_fixes_initial_phase_at_north_pole(axis_facets):
 
 
 def test_shared_body_remains_independent_of_scene_poles(axis_facets):
-    body = Body(axis_facets, Material(100.0), rotation_period=4.0)
+    body = Body(axis_facets, LambertMaterial(100.0), rotation_period=4.0)
     first = ConvexScene(body, 1.0)
     second = ConvexScene(body, 1.0, pole=(0.7, -0.4))
     initial_normals = body._normals.copy()
@@ -86,7 +86,7 @@ def test_shared_body_remains_independent_of_scene_poles(axis_facets):
 )
 def test_observer_direction(axis_facets, phase_angle, expected):
     scene = ConvexScene(
-        Body(axis_facets[:1], Material(100.0), 4.0),
+        Body(axis_facets[:1], LambertMaterial(100.0), 4.0),
         1.0,
         phase_angle,
         pole=(0.4, 0.6),
@@ -108,7 +108,7 @@ def test_observer_direction(axis_facets, phase_angle, expected):
     ],
 )
 def test_invalid_pole_is_rejected(axis_facets, pole):
-    body = Body(axis_facets[:1], Material(200.0), 3600.0)
+    body = Body(axis_facets[:1], LambertMaterial(200.0), 3600.0)
     with pytest.raises(ValueError, match='pole'):
         ConvexScene(body, 1.0, pole=pole)
 
@@ -118,7 +118,7 @@ def test_invalid_pole_is_rejected(axis_facets, pole):
 )
 def test_invalid_phase_angle_is_rejected(axis_facets, phase_angle):
     scene = ConvexScene(
-        Body(axis_facets[:1], Material(100.0), 4.0), 1.0, phase_angle
+        Body(axis_facets[:1], LambertMaterial(100.0), 4.0), 1.0, phase_angle
     )
     with pytest.raises(ValueError, match='phase_angle'):
         _ = scene.observer_direction
@@ -128,6 +128,6 @@ def test_invalid_phase_angle_is_rejected(axis_facets, phase_angle):
     ('order', 'error'), [(-1, ValueError), (1.5, TypeError), (True, TypeError)]
 )
 def test_invalid_expansion_order_is_rejected(axis_facets, order, error):
-    body = Body(axis_facets[:1], Material(100.0), 4.0)
+    body = Body(axis_facets[:1], LambertMaterial(100.0), 4.0)
     with pytest.raises(error, match='expansion_order'):
         ConvexScene(body, 1.0, expansion_order=order)

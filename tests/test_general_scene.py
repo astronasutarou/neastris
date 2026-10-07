@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, Material, Scene
+from astris import Body, ConvexScene, LambertMaterial, Scene
 from astris.body import create_concave_body, create_single_facet_body
 from astris.coordinate import observer_direction, sun_direction
 from astris.geometry import Raycaster
@@ -148,7 +148,7 @@ def test_general_scene_reflected_intensity_includes_solar_occultation(
 
     monkeypatch.setattr(Raycaster, '_eval', visibility)
     scene = Scene(
-        Body(axis_facets[2:], Material(100.0, albedo=0.4), 4.0),
+        Body(axis_facets[2:], LambertMaterial(100.0, albedo=0.4), 4.0),
         1.0, phase_angle=np.pi / 3, pole=(0.0, 0.0),
         expansion_order=0, n_sampling=1,
     )
@@ -263,7 +263,7 @@ def test_general_scene_single_facet_projection_includes_incidence(
 def test_general_and_convex_projection_agree_for_constant_incidence(
     axis_facets, phase_angle,
 ):
-    body = Body(axis_facets[2:], Material(100.0), 4.0)
+    body = Body(axis_facets[2:], LambertMaterial(100.0), 4.0)
     settings = dict(
         phase_angle=phase_angle, pole=(0.0, 0.0), expansion_order=0,
     )

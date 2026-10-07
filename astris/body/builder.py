@@ -10,7 +10,7 @@ from scipy.spatial import ConvexHull
 
 from ..facet import Facet
 from ..geometry import fibonacci_sphere, tessellation
-from ..material import Material
+from ..material import BaseMaterial, LambertMaterial
 from .core import Body
 
 __all__ = [
@@ -32,13 +32,16 @@ def create_single_facet_body(
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
 ) -> Body:
     """Transform a unit-area equilateral facet centered at the origin.
 
     The reference facet lies in the yz plane, with centroid at the
     origin and normal [1, 0, 0]. Its circumradius is r = 2 / 3**(3/4),
     with vertices (0, 0, r), (0, -sqrt(3)*r/2, -r/2), and
-    (0, sqrt(3)*r/2, -r/2). Other material properties use Material defaults.
+    (0, sqrt(3)*r/2, -r/2). Other material properties use the material
+    class defaults.
 
     Arguments:
         thermal_inertia (float):
@@ -49,6 +52,9 @@ def create_single_facet_body(
             Finite matrix M with shape (3, 3), mapping reference column
             vectors v to M @ v in the initial model frame. Defaults to
             the identity matrix; must leave the facet nondegenerate.
+        material (type[BaseMaterial]):
+            Material class instantiated with thermal_inertia. Keyword-only;
+            defaults to LambertMaterial.
 
     Returns:
         Body:
@@ -72,7 +78,7 @@ def create_single_facet_body(
     facet = Facet(vertices @ matrix.T)
     return Body(
         facets=[facet],
-        material=Material(thermal_inertia=thermal_inertia),
+        material=material(thermal_inertia=thermal_inertia),
         rotation_period=rotational_period,
     )
 
@@ -85,12 +91,14 @@ def create_double_facet_body(
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
 ) -> Body:
     """Transform a reference facet and its reflection in the yz plane.
 
     The reference geometry is the triangle from create_single_facet_body
-    and its reflection in the yz plane. Both facets share one Material;
-    unspecified material properties use Material defaults.
+    and its reflection in the yz plane. Both facets share one material;
+    unspecified material properties use the material class defaults.
 
     Arguments:
         thermal_inertia (float):
@@ -101,6 +109,9 @@ def create_double_facet_body(
             Finite matrix M with shape (3, 3), mapping reference column
             vectors v to M @ v in the initial model frame. Defaults to
             the identity matrix; must leave the facets nondegenerate.
+        material (type[BaseMaterial]):
+            Material class instantiated with thermal_inertia. Keyword-only;
+            defaults to LambertMaterial.
 
     Returns:
         Body:
@@ -111,7 +122,7 @@ def create_double_facet_body(
     """
 
     body = create_single_facet_body(
-        thermal_inertia, rotational_period, transform_matrix
+        thermal_inertia, rotational_period, transform_matrix, material=material
     )
     # Reflection in the reference yz plane changes only the winding.
     mirrored_facet = Facet(body.facets[0].vertices[::-1])
@@ -130,13 +141,15 @@ def create_pyramid_body(
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
 ) -> Body:
     """Transform a regular tetrahedron centered at the origin.
 
     The reference tetrahedron has circumradius 1, with one vertex at
     [0, 0, 1] and an equilateral base in the plane z = -1/3. Its four
-    facets have outward normals and share one Material; unspecified
-    material properties use Material defaults.
+    facets have outward normals and share one material; unspecified
+    material properties use the material class defaults.
 
     Arguments:
         thermal_inertia (float):
@@ -147,6 +160,9 @@ def create_pyramid_body(
             Finite, nonsingular matrix M with shape (3, 3), mapping
             reference column vectors v to M @ v in the initial model
             frame. Defaults to the identity matrix.
+        material (type[BaseMaterial]):
+            Material class instantiated with thermal_inertia. Keyword-only;
+            defaults to LambertMaterial.
 
     Returns:
         Body:
@@ -172,7 +188,7 @@ def create_pyramid_body(
     facets = [Facet(points) for points in tessellation(vertices @ matrix.T)]
     return Body(
         facets=facets,
-        material=Material(thermal_inertia=thermal_inertia),
+        material=material(thermal_inertia=thermal_inertia),
         rotation_period=rotational_period,
     )
 
@@ -185,6 +201,8 @@ def create_concave_body(
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
 ) -> Body:
     """Transform a square pyramid with an indented base.
 
@@ -192,7 +210,8 @@ def create_concave_body(
     square base of side length 2 in the plane x = 2/3. The whole base is
     indented toward -x to [0, 0, 0], giving a depth of 1/3 of the outer
     height. The eight facets have outward normals, including those
-    facing into the cavity. Other material properties use Material defaults.
+    facing into the cavity. Other material properties use the material
+    class defaults.
 
     Arguments:
         thermal_inertia (float):
@@ -203,6 +222,9 @@ def create_concave_body(
             Finite, nonsingular matrix M with shape (3, 3), mapping
             reference column vectors v to M @ v in the initial model
             frame. Defaults to the identity matrix.
+        material (type[BaseMaterial]):
+            Material class instantiated with thermal_inertia. Keyword-only;
+            defaults to LambertMaterial.
 
     Returns:
         Body:
@@ -243,7 +265,7 @@ def create_concave_body(
     facets = [Facet(triangle) for triangle in triangles]
     return Body(
         facets=facets,
-        material=Material(thermal_inertia=thermal_inertia),
+        material=material(thermal_inertia=thermal_inertia),
         rotation_period=rotation_period,
     )
 
@@ -257,12 +279,14 @@ def create_spherical_body(
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
 ) -> Body:
     """Return a transformed Fibonacci sphere as a closed triangular body.
 
     The reference vertices lie on the unit sphere centered at the origin.
     Facet normals point outward. Unspecified material properties use
-    Material defaults.
+    the material class defaults.
 
     Arguments:
         nside (int):
@@ -276,6 +300,9 @@ def create_spherical_body(
             Finite, nonsingular matrix M with shape (3, 3), mapping
             reference column vectors v to M @ v in the initial model
             frame. Defaults to the identity matrix.
+        material (type[BaseMaterial]):
+            Material class instantiated with thermal_inertia. Keyword-only;
+            defaults to LambertMaterial.
 
     Returns:
         Body:
@@ -295,7 +322,7 @@ def create_spherical_body(
     facets = [Facet(vertices) for vertices in tessellation(points @ matrix.T)]
     return Body(
         facets=facets,
-        material=Material(thermal_inertia=thermal_inertia),
+        material=material(thermal_inertia=thermal_inertia),
         rotation_period=rotation_period,
     )
 
@@ -309,13 +336,16 @@ def create_binary_body(
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
 ) -> Body:
     """Return a transformed binary body made of two Fibonacci spheres.
 
     The reference spheres have centers [-0.4, 0, 0] and [1.6, 0, 0],
     with radii 1.0 and 0.5, respectively. Both components share one
-    Material and rotate together about the model's +z axis through
-    the origin. Unspecified material properties use Material defaults.
+    material and rotate together about the model's +z axis through
+    the origin. Unspecified material properties use the material class
+    defaults.
 
     Arguments:
         nside (int):
@@ -331,6 +361,9 @@ def create_binary_body(
             reference column vectors v to M @ v, including the sphere
             centers, in the initial model frame. Defaults to the identity
             matrix.
+        material (type[BaseMaterial]):
+            Material class instantiated with thermal_inertia. Keyword-only;
+            defaults to LambertMaterial.
 
     Returns:
         Body:
@@ -356,7 +389,7 @@ def create_binary_body(
         facets.extend(Facet(triangle) for triangle in tessellation(vertices))
     return Body(
         facets=facets,
-        material=Material(thermal_inertia=thermal_inertia),
+        material=material(thermal_inertia=thermal_inertia),
         rotation_period=rotation_period,
     )
 
@@ -371,12 +404,14 @@ def create_random_convex_body(
     ),
     n_points: int = 100000,
     random_seed: int = 42,
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
 ) -> Body:
     """Return a convex body generated by a random point cloud.
 
     The reference vertices lie on the unit sphere centered at the origin.
     Facet normals point outward. Unspecified material properties use
-    Material defaults.
+    the material class defaults.
 
     Arguments:
         n_points (int):
@@ -390,6 +425,9 @@ def create_random_convex_body(
             Finite, nonsingular matrix M with shape (3, 3), mapping
             reference column vectors v to M @ v in the initial model
             frame. Defaults to the identity matrix.
+        material (type[BaseMaterial]):
+            Material class instantiated with thermal_inertia. Keyword-only;
+            defaults to LambertMaterial.
 
     Returns:
         Body:
@@ -420,6 +458,6 @@ def create_random_convex_body(
     facets = [Facet(v) for v in (vertices @ matrix.T)]
     return Body(
         facets=facets,
-        material=Material(thermal_inertia=thermal_inertia),
+        material=material(thermal_inertia=thermal_inertia),
         rotation_period=rotation_period,
     )

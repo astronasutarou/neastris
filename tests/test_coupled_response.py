@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, Material, Scene
+from astris import Body, LambertMaterial, Scene
 
 
 @dataclass(frozen=True, eq=False)
@@ -37,7 +37,8 @@ def coupled_scene_factory(facing_vertices):
     ):
         return PrescribedHarmonicScene(
             Body(
-                facing_vertices, Material(100.0, emissivity=emissivity), 100.0
+                facing_vertices,
+                LambertMaterial(100.0, emissivity=emissivity), 100.0,
             ),
             1.0, expansion_order=len(harmonics), n_sampling=16,
             heating=heating, harmonics=harmonics, phases=phases,
