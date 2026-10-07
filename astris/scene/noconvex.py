@@ -206,7 +206,7 @@ class Scene(BaseScene):
             self._thermal_input_phase[:, order],
         )
 
-    def _thermal_input_factor(self, t: float | NDArray) -> NDArray:
+    def thermal_input_factor(self, t: float | NDArray) -> NDArray:
         """Return Fourier-approximated solar-heating factors.
 
         The expanded quantity is the facet-averaged unoccluded fraction
@@ -239,7 +239,7 @@ class Scene(BaseScene):
         )
         return np.clip(visibility, 0.0, 1.0)
 
-    def _observer_visibility(self, t: float | NDArray) -> NDArray:
+    def observer_visibility(self, t: float | NDArray) -> NDArray:
         """Return Fourier-approximated observer projection factors.
 
         The expanded quantity is the facet-averaged unoccluded fraction

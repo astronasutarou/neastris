@@ -100,7 +100,7 @@ def test_general_scene_heating_spectrum_matches_cosine_and_sine_integrals(
 
 @pytest.mark.parametrize(
     ('method', 'phase_angle'),
-    [('_thermal_input_factor', 0.0), ('_observer_visibility', None)],
+    [('thermal_input_factor', 0.0), ('observer_visibility', None)],
 )
 @pytest.mark.parametrize(
     'times',
@@ -223,9 +223,9 @@ def test_general_scene_concave_visibility_matches_direct_raycasting():
 @pytest.mark.parametrize(
     ('method', 'angle', 'coeff_attribute', 'phase_attribute'),
     [
-        ('_thermal_input_factor', 0.0,
+        ('thermal_input_factor', 0.0,
          '_thermal_input_coefficients', '_thermal_input_phase'),
-        ('_observer_visibility', 0.7,
+        ('observer_visibility', 0.7,
          '_observer_visibility_coefficients', '_observer_visibility_phase'),
     ],
 )
@@ -272,8 +272,8 @@ def test_general_and_convex_projection_agree_for_constant_incidence(
     times = np.array([0.0, 0.25, -0.7, 4.0])
     expected = np.full((1, times.size), max(np.cos(phase_angle), 0.0))
 
-    assert_allclose(general_scene._observer_visibility(times), expected)
-    assert_allclose(convex_scene._observer_visibility(times), expected)
+    assert_allclose(general_scene.observer_visibility(times), expected)
+    assert_allclose(convex_scene.observer_visibility(times), expected)
     assert_allclose(
         general_scene.projected_area(times), convex_scene.projected_area(times)
     )
@@ -295,7 +295,7 @@ def test_general_scene_rebuilds_visibility_when_phase_angle_changes(
     )
     times = np.array([0.0, 0.11, -0.23, 4.0])
     assert_allclose(
-        changed._observer_visibility(times),
+        changed.observer_visibility(times),
         _projection_waveform(changed, times),
         atol=1e-15,
     )

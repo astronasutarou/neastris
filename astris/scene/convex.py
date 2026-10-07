@@ -144,7 +144,7 @@ class ConvexScene(BaseScene):
             order * self._thermal_input_phase,
         )
 
-    def _thermal_input_factor(self, t: float | NDArray) -> NDArray:
+    def thermal_input_factor(self, t: float | NDArray) -> NDArray:
         """Return solar-heating factors for unoccluded convex facets.
 
         Arguments:
@@ -164,7 +164,7 @@ class ConvexScene(BaseScene):
 
         return np.maximum(self.solar_mu(t), 0.0)
 
-    def _observer_visibility(self, t: float | NDArray) -> NDArray:
+    def observer_visibility(self, t: float | NDArray) -> NDArray:
         """Return observer projection factors for unoccluded convex facets.
 
         Arguments:

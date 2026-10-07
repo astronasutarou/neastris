@@ -117,8 +117,8 @@ def test_incidence_mu_accepts_scalar_times(axis_facets, method, time):
 @pytest.mark.parametrize(
     ('method', 'mu_method'),
     [
-        ('_thermal_input_factor', 'solar_mu'),
-        ('_observer_visibility', 'observer_mu'),
+        ('thermal_input_factor', 'solar_mu'),
+        ('observer_visibility', 'observer_mu'),
     ],
 )
 @pytest.mark.parametrize(
@@ -142,7 +142,7 @@ def test_convex_scene_visibility_matches_positive_incidence(
 
 
 @pytest.mark.parametrize(
-    'method', ['_thermal_input_factor', '_observer_visibility']
+    'method', ['thermal_input_factor', 'observer_visibility']
 )
 @pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
 @pytest.mark.parametrize('times', [np.nan, np.inf, -np.inf, [[0.0, 1.0]]])

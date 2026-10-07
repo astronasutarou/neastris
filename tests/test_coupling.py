@@ -20,7 +20,7 @@ class CouplingScene(Scene):
     def _harmonic_parameters(self, order):
         return np.zeros(len(self.body.facets)), np.zeros(len(self.body.facets))
 
-    def _observer_visibility(self, t):
+    def observer_visibility(self, t):
         return np.maximum(self.observer_mu(t), 0.0)
 
 

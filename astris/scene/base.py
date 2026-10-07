@@ -371,14 +371,14 @@ class BaseScene(ABC):
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(ts))
         elif mode in ('solar', 'irradiation', 'reflect', 'lambert'):
-            lx = self._thermal_input_factor(t)
+            lx = self.thermal_input_factor(t)
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         elif mode in ('observer', 'visibility'):
-            lx = self._observer_visibility(t)
+            lx = self.observer_visibility(t)
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
@@ -456,7 +456,7 @@ class BaseScene(ABC):
         """
 
     @abstractmethod
-    def _thermal_input_factor(self, t: float | NDArray) -> NDArray:
+    def thermal_input_factor(self, t: float | NDArray) -> NDArray:
         """Return dimensionless solar-heating factors.
 
         The heating factor is the facet-averaged unoccluded fraction
@@ -478,7 +478,7 @@ class BaseScene(ABC):
         """
 
     @abstractmethod
-    def _observer_visibility(self, t: float | NDArray) -> NDArray:
+    def observer_visibility(self, t: float | NDArray) -> NDArray:
         """Return observer visibility weighted by positive incidence.
 
         The projection factor is the facet-averaged unoccluded fraction
@@ -675,7 +675,7 @@ class BaseScene(ABC):
         """
 
         t = np.atleast_1d(np.asarray(t, dtype=np.float64))
-        return self.body.areas[..., np.newaxis] * self._observer_visibility(t)
+        return self.body.areas[..., np.newaxis] * self.observer_visibility(t)
 
     def reflected_intensity(self, t: float | NDArray) -> NDArray:
         """Return each facet's bolometric reflected radiant intensity.
@@ -709,7 +709,7 @@ class BaseScene(ABC):
 
         return (
             (self.solar_flux * brdf)
-            * self._thermal_input_factor(t)
+            * self.thermal_input_factor(t)
             * self.projected_area(t)
         )
 
