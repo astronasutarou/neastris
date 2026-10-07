@@ -10,7 +10,7 @@ from numpy.testing import assert_allclose
 from astris import Scene
 from astris.body import create_concave_body, create_single_facet_body
 from astris.geometry import Raycaster
-from astris.scene import general
+from astris.scene import noconvex
 
 
 def test_general_scene_cached_spectra_are_read_only(smooth_scene):
@@ -69,7 +69,7 @@ def test_general_scene_releases_raycaster_and_facet_samples(monkeypatch):
         references.extend((ref(raycaster), ref(raycaster.samples)))
         return raycaster
 
-    monkeypatch.setattr(general, 'Raycaster', capture_raycaster)
+    monkeypatch.setattr(noconvex, 'Raycaster', capture_raycaster)
     scene = Scene(create_concave_body(), 1.0, n_sampling=64)
 
     assert len(references) == 2
