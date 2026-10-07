@@ -274,14 +274,14 @@ class BaseScene(ABC):
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         elif mode in ('thermal', 'radiance'):
-            lx = self.radiance(t, wavelength * 1e-6)[:, 0]
+            lx = self.thermal_radiance(t, wavelength * 1e-6)[:, 0]
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         elif mode == 'intensity':
-            lx = self.intensity(t, wavelength * 1e-6)[:, 0]
+            lx = self.thermal_intensity(t, wavelength * 1e-6)[:, 0]
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
@@ -679,8 +679,8 @@ class BaseScene(ABC):
         z = np.zeros(1)
         return self.temperature_profile(t, z)[:, :, 0]
 
-    def radiance(self, t: NDArray, wavelength: NDArray) -> NDArray:
-        """Return each facet's blackbody spectral radiance.
+    def thermal_radiance(self, t: NDArray, wavelength: NDArray) -> NDArray:
+        """Return each facet's thermal spectral radiance.
 
         This evaluates the Planck radiance at surface_temperature(t).
 
@@ -708,8 +708,8 @@ class BaseScene(ABC):
 
         return Blackbody(temperature)(wavelength)
 
-    def intensity(self, t: NDArray, wavelength: NDArray) -> NDArray:
-        """Return each facet's blackbody spectral radiant intensity.
+    def thermal_intensity(self, t: NDArray, wavelength: NDArray) -> NDArray:
+        """Return each facet's thermal spectral radiant intensity.
 
         This multiplies the nonnegative projected area by the Planck
         radiance evaluated at surface_temperature(t).

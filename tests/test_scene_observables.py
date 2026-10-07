@@ -37,7 +37,7 @@ def test_projected_area_keeps_facet_and_time_axes(
 
 
 @pytest.mark.parametrize('time_count', [1, 4])
-def test_surface_temperature_and_intensity_match_individual_facets(
+def test_surface_temperature_and_thermal_intensity_match_individual_facets(
     thermal_scenes, time_count
 ):
     scene, individual_scenes = thermal_scenes
@@ -48,12 +48,12 @@ def test_surface_temperature_and_intensity_match_individual_facets(
         for individual in individual_scenes
     ])
     expected_intensity = np.concatenate([
-        individual.intensity(times, wavelengths)
+        individual.thermal_intensity(times, wavelengths)
         for individual in individual_scenes
     ])
 
     temperature = scene.surface_temperature(times)
-    intensity = scene.intensity(times, wavelengths)
+    intensity = scene.thermal_intensity(times, wavelengths)
 
     assert temperature.shape == (3, time_count)
     assert intensity.shape == (3, time_count, wavelengths.size)
@@ -74,7 +74,7 @@ def test_observable_zero_temperature_facets_emit_no_radiation(
     with np.errstate(all='raise'):
         temperature = scene.surface_temperature(times)
         shift = scene.temperature_shift
-        intensity = scene.intensity(times, np.array([1e-6, 1e-5]))
+        intensity = scene.thermal_intensity(times, np.array([1e-6, 1e-5]))
 
     assert_array_equal(scene.q0, [2.0, 0.0])
     assert_array_equal(shift, [0.0, 0.0])
