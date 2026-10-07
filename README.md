@@ -80,7 +80,7 @@ temperatures.
 | Module | Role |
 | --- | --- |
 | `astris.facet` | `Facet`: triangular geometry, area, and unit normal. |
-| `astris.material` | `Material`: surface thermal and optical properties. |
+| `astris.material` | `BaseMaterial`, `LambertMaterial`, `LommelSeeligerMaterial`, and `LSLMaterial`: surface thermal properties and reflection models. |
 | `astris.body` | `Body`: surface mesh, shared material, spin period, and body factories. |
 | `astris.scene` | `BaseScene`, `ConvexScene`, and `Scene`: model placement, illumination, observation, and temperature calculations. |
 | `astris.coordinate` | Ecliptic-to-scene parameters and Sun/observer directions in model coordinates. |
