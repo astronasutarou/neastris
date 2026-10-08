@@ -5,17 +5,19 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Self
 
 from matplotlib.cbook import normalize_kwargs
 from matplotlib.pyplot import get_cmap
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from ..body import Body
 from ..emission import Blackbody
+from ..material import BaseMaterial
 from .thermal import _normalized_thermal_profile
 
 __all__ = ['BaseScene']
@@ -25,12 +27,36 @@ _SOLAR_CONSTANT = np.array(1361.1664)  # Solar constant in W/m²
 _SOLAR_CONSTANT.setflags(write=False)
 
 
+def _normalize_phase_angle(phase_angle: float) -> float:
+    """Return a finite scalar observer phase angle in [-pi, pi]."""
+
+    angle = np.asarray(phase_angle, dtype=np.float64)
+    if (
+        angle.ndim != 0 or not np.isfinite(angle)
+        or not -np.pi <= angle <= np.pi
+    ):
+        raise ValueError('phase_angle must lie in [-pi, pi] radians')
+    return float(angle)
+
+
+def _normalize_pole(pole: ArrayLike) -> tuple[float, float]:
+    """Return finite pole coordinates with latitude in [-pi/2, pi/2]."""
+
+    angles = np.asarray(pole, dtype=np.float64)
+    if angles.shape != (2,) or not np.all(np.isfinite(angles)):
+        raise ValueError('pole must contain a finite longitude and latitude')
+    if not -np.pi / 2 <= angles[1] <= np.pi / 2:
+        raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
+    return float(angles[0]), float(angles[1])
+
+
 @dataclass(frozen=True, eq=False)
 class BaseScene(ABC):
-    """Abstract scene for a spinning model in the solar-system frame.
+    """Abstract scene for a spinning model in an external observation frame.
 
-    The external Sun direction is +x and the solar-system north pole is
-    +z. The observer lies in the external xy plane. All angles are radians.
+    The external Sun direction is +x. The observer lies in the external
+    xy plane, whose normal is +z. All angles are radians. Ecliptic positions
+    can be converted to this frame with coordinate.ecliptic_to_scene_angles.
 
     Model +z is aligned with pole using the fixed active rotation
     Q = Rz(longitude) @ Ry(pi / 2 - latitude). At time t, the model spins
@@ -38,8 +64,8 @@ class BaseScene(ABC):
     At the north pole, longitude still sets the initial orientation of
     model +x and +y.
 
-    Scene attributes are immutable; body.material properties remain
-    mutable. Subclasses provide heating harmonics, incidence-weighted
+    Scene, body, facet, and material attributes are immutable.
+    Subclasses provide heating harmonics, incidence-weighted
     observer visibility, equilibrium temperatures, and thermal responses.
     Incidence cosines are signed geometric values.
 
@@ -49,7 +75,7 @@ class BaseScene(ABC):
         distance (float):
             Heliocentric distance in astronomical units.
         phase_angle (float):
-            Observation phase angle in radians.
+            Finite observation phase angle in [-pi, pi] radians.
             Defaults to +π/2.
         subsurface_depth (float):
             Bottom depth of the thermal profile in meters.
@@ -70,23 +96,27 @@ class BaseScene(ABC):
     pole: tuple[float, float] = field(default=(0.0, np.pi / 2.0), kw_only=True)
     expansion_order: int = field(default=16, kw_only=True)
     _rotation_matrix: NDArray = field(init=False, repr=False)
-    _thermal_response_cache: (
-        tuple[tuple[float, float, float], NDArray, NDArray] | None
-    ) = field(default=None, init=False, repr=False)
+    _equilibrium_cache: NDArray | None = field(
+        default=None, init=False, repr=False
+    )
+    _thermal_response_cache: tuple[NDArray, NDArray] | None = field(
+        default=None, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
-        """Validate the body, external pole, and Fourier expansion order."""
+        """Validate the body, observation angles, and Fourier order."""
 
         if not isinstance(self.body, Body):
             raise TypeError('body must be a Body instance')
-        pole = np.asarray(self.pole, dtype=np.float64)
-        if pole.shape != (2,) or not np.all(np.isfinite(pole)):
-            raise ValueError(
-                'pole must contain a finite longitude and latitude'
-            )
-        if not -np.pi / 2 <= pole[1] <= np.pi / 2:
-            raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
-        object.__setattr__(self, 'pole', (float(pole[0]), float(pole[1])))
+        for name in ('distance', 'subsurface_depth'):
+            value = np.asarray(getattr(self, name), dtype=np.float64)
+            if value.ndim != 0:
+                raise ValueError(f'{name} must be a scalar')
+            object.__setattr__(self, name, float(value))
+        object.__setattr__(self, 'pole', _normalize_pole(self.pole))
+        object.__setattr__(
+            self, 'phase_angle', _normalize_phase_angle(self.phase_angle)
+        )
         if not isinstance(
             self.expansion_order, (int, np.integer)
         ) or isinstance(self.expansion_order, (bool, np.bool_)):
@@ -105,6 +135,90 @@ class BaseScene(ABC):
         ])
         rotation_matrix.setflags(write=False)
         object.__setattr__(self, '_rotation_matrix', rotation_matrix)
+
+    def with_updated_params(
+        self,
+        *,
+        phase_angle: float | None = None,
+        pole: ArrayLike | None = None,
+        thermal_inertia: float | None = None,
+        material: BaseMaterial | None = None,
+    ) -> Self:
+        """Return a new scene with updated observation or material values.
+
+        Arguments:
+            phase_angle (float or None):
+                Finite observer phase angle in [-pi, pi] radians.
+            pole (ArrayLike or None):
+                Finite spin-axis longitude and latitude in radians.
+                Latitude must lie in [-pi/2, pi/2].
+            thermal_inertia (float or None):
+                Finite, positive thermal inertia in J/(m²·K·s^0.5).
+                Preserves the material type and its other properties.
+            material (BaseMaterial or None):
+                Immutable material instance for all facets. Cannot be
+                specified together with thermal_inertia.
+                All arguments are keyword-only. Omitted arguments and
+                None preserve their current values.
+
+        Returns:
+            BaseScene:
+                A new instance of the same concrete class. Other scene
+                settings and the body's geometry and spin are preserved.
+
+        Raises:
+            TypeError:
+                material is not a BaseMaterial instance.
+            ValueError:
+                An angle or thermal inertia is invalid, or material and
+                thermal_inertia are both specified.
+        """
+
+        if material is not None and thermal_inertia is not None:
+            raise ValueError(
+                'material and thermal_inertia cannot both be specified'
+            )
+        if material is not None and not isinstance(material, BaseMaterial):
+            raise TypeError('material must be a BaseMaterial instance')
+        if phase_angle is None:
+            phase_angle = self.phase_angle
+        phase_angle = _normalize_phase_angle(phase_angle)
+        pole = _normalize_pole(self.pole if pole is None else pole)
+        if material is None:
+            material = self.body.material
+        if thermal_inertia is not None:
+            inertia = np.asarray(thermal_inertia, dtype=np.float64)
+            if inertia.ndim != 0:
+                raise ValueError('thermal_inertia must be a finite scalar')
+            material = replace(material, thermal_inertia=float(inertia))
+        return self._with_updated_params(
+            phase_angle=phase_angle, pole=pole, material=material
+        )
+
+    @abstractmethod
+    def _with_updated_params(
+        self,
+        *,
+        phase_angle: float,
+        pole: tuple[float, float],
+        material: BaseMaterial,
+    ) -> Self:
+        """Return a scene with normalized parameters and valid cached values.
+
+        Arguments:
+            phase_angle (float):
+                Validated observer phase angle in radians.
+            pole (tuple[float, float]):
+                Validated spin-axis longitude and latitude in radians.
+            material (BaseMaterial):
+                Immutable material for the new scene.
+
+        Returns:
+            BaseScene:
+                A new instance of the same concrete class.
+        """
+
+        raise NotImplementedError
 
     @property
     def pole_vector(self) -> NDArray:
@@ -142,9 +256,7 @@ class BaseScene(ABC):
                 External-frame unit direction with shape (3,).
         """
 
-        phase_angle = float(self.phase_angle)
-        if not np.isfinite(phase_angle) or not -np.pi <= phase_angle <= np.pi:
-            raise ValueError('phase_angle must lie in [-pi, pi] radians')
+        phase_angle = self.phase_angle
         return np.array([np.cos(phase_angle), np.sin(phase_angle), 0.0])
 
     def normals(self, t: float) -> NDArray:
@@ -218,8 +330,8 @@ class BaseScene(ABC):
                 - Spectral radiant intensity: spectral radiance times the
                   visible projected area.
                   [intensity]
-                - Reflection factor: albedo times the positive
-                  solar-incidence cosine and visible projected area.
+                - Reflected radiant intensity: reflected solar power per
+                  unit solid angle, integrated over wavelength.
                   [visible]
 
                 Defaults to 'normal'.
@@ -259,35 +371,35 @@ class BaseScene(ABC):
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(ts))
         elif mode in ('solar', 'irradiation', 'reflect', 'lambert'):
-            lx = self._thermal_input_factor(t)
+            lx = self.thermal_input_factor(t)
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         elif mode in ('observer', 'visibility'):
-            lx = self._observer_visibility(t)
+            lx = self.observer_visibility(t)
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         elif mode in ('thermal', 'radiance'):
-            lx = self.radiance(t, wavelength * 1e-6)[:, 0]
+            lx = self.thermal_radiance(t, wavelength * 1e-6)[:, 0]
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         elif mode == 'intensity':
-            lx = self.intensity(t, wavelength * 1e-6)[:, 0]
+            lx = self.thermal_intensity(t, wavelength * 1e-6)[:, 0]
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
             else:
                 fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
         elif mode == 'visible':
-            lx = self.lambert_reflection(t)
+            lx = self.reflected_intensity(t)
             lm, lM = np.percentile(lx, percentile)
             if lM - lm > 0:
                 fc = get_cmap(cmap)((lx - lm) / (lM - lm))
@@ -344,7 +456,7 @@ class BaseScene(ABC):
         """
 
     @abstractmethod
-    def _thermal_input_factor(self, t: float | NDArray) -> NDArray:
+    def thermal_input_factor(self, t: float | NDArray) -> NDArray:
         """Return dimensionless solar-heating factors.
 
         The heating factor is the facet-averaged unoccluded fraction
@@ -366,7 +478,7 @@ class BaseScene(ABC):
         """
 
     @abstractmethod
-    def _observer_visibility(self, t: float | NDArray) -> NDArray:
+    def observer_visibility(self, t: float | NDArray) -> NDArray:
         """Return observer visibility weighted by positive incidence.
 
         The projection factor is the facet-averaged unoccluded fraction
@@ -563,36 +675,42 @@ class BaseScene(ABC):
         """
 
         t = np.atleast_1d(np.asarray(t, dtype=np.float64))
-        return self.body.areas[..., np.newaxis] * self._observer_visibility(t)
+        return self.body.areas[..., np.newaxis] * self.observer_visibility(t)
 
-    def lambert_reflection(self, t: NDArray) -> NDArray:
-        """Return the albedo-weighted geometric reflection factor.
+    def reflected_intensity(self, t: float | NDArray) -> NDArray:
+        """Return each facet's bolometric reflected radiant intensity.
 
-        The definition is
-        ``max(solar_mu(t), 0) * projected_area(t) * material.albedo``.
-        Observer visibility is facet-averaged; illumination uses the
-        positive geometric solar-incidence cosine.
+        Reflection follows body.material.brdf, without azimuthal dependence.
+        Only facets facing both the Sun and the observer contribute.
+        Solar and observer visibility are averaged independently over
+        each facet; general scenes use Fourier approximations.
 
         Arguments:
-            t (NDArray):
-                Finite sampling times in seconds, as a one-dimensional
-                array measured from the initial geometry.
+            t (float or NDArray):
+                Finite sampling times in seconds, as a scalar or
+                one-dimensional array measured from the initial geometry.
                 Scalar input is evaluated as one sampling time.
 
         Returns:
             NDArray:
-                Nonnegative reflection factors with shape (N, t.size),
-                in initial facet order and sampling-time order. Units
-                are the square of the units used for vertex coordinates,
-                as for facet areas.
+                Nonnegative radiant intensities with shape (N, T) for T
+                sampling times, in facet and sampling-time order.
+                Scalar input gives shape (N, 1). Units are W/sr when
+                vertex coordinates are in meters. All wavelengths are
+                integrated.
         """
 
         t = np.atleast_1d(t)
+        μ_in = self.solar_mu(t)
+        μ_out = self.observer_mu(t)
+        active = (μ_in > 0.0) & (μ_out > 0.0)
+        brdf = np.zeros_like(μ_in)
+        brdf[active] = self.body.material.brdf(μ_in[active], μ_out[active])
 
         return (
-            np.maximum(self.solar_mu(t), 0.0)
+            (self.solar_flux * brdf)
+            * self.thermal_input_factor(t)
             * self.projected_area(t)
-            * self.body.material.albedo
         )
 
     def temperature_profile(self, t: NDArray, z: NDArray) -> NDArray:
@@ -672,8 +790,8 @@ class BaseScene(ABC):
         z = np.zeros(1)
         return self.temperature_profile(t, z)[:, :, 0]
 
-    def radiance(self, t: NDArray, wavelength: NDArray) -> NDArray:
-        """Return each facet's blackbody spectral radiance.
+    def thermal_radiance(self, t: NDArray, wavelength: NDArray) -> NDArray:
+        """Return each facet's thermal spectral radiance.
 
         This evaluates the Planck radiance at surface_temperature(t).
 
@@ -701,8 +819,8 @@ class BaseScene(ABC):
 
         return Blackbody(temperature)(wavelength)
 
-    def intensity(self, t: NDArray, wavelength: NDArray) -> NDArray:
-        """Return each facet's blackbody spectral radiant intensity.
+    def thermal_intensity(self, t: NDArray, wavelength: NDArray) -> NDArray:
+        """Return each facet's thermal spectral radiant intensity.
 
         This multiplies the nonnegative projected area by the Planck
         radiance evaluated at surface_temperature(t).

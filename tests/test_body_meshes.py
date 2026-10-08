@@ -14,6 +14,7 @@ from astris.body import (
     create_random_convex_body,
     create_spherical_body,
 )
+from astris.geometry import random_convex_shape
 
 
 def _assert_closed_surface(triangles, expected_edge_count=None):
@@ -59,14 +60,14 @@ def test_concave_factory_creates_closed_indented_square_pyramid():
     body = create_concave_body()
     triangles = body.vertices()
     vertices = np.unique(triangles.reshape(-1, 3), axis=0)
-    base = vertices[vertices[:, 0] == 1.0 / 3.0]
+    base = vertices[vertices[:, 0] == 2.0 / 3.0]
     normals = body.normals()
     centroids = triangles.mean(axis=1)
     assert triangles.shape == (8, 3, 3)
     assert vertices.shape == (6, 3)
     assert body.material.thermal_inertia == 100.0
     assert body.rotation_period == 100.0
-    assert np.any(np.all(vertices == [-2.0 / 3.0, 0.0, 0.0], axis=1))
+    assert np.any(np.all(vertices == [-4.0 / 3.0, 0.0, 0.0], axis=1))
     assert_array_equal(base[:, 1:], [[-1, -1], [-1, 1], [1, -1], [1, 1]])
     assert_array_equal(triangles[4:, 0], np.zeros((4, 3)))
     outer_height = vertices[:, 0].max() - vertices[:, 0].min()
@@ -78,7 +79,7 @@ def test_concave_factory_creates_closed_indented_square_pyramid():
     _assert_closed_surface(triangles, expected_edge_count=24)
     assert body.areas @ np.sum(
         normals * centroids, axis=1
-    ) / 3 == pytest.approx(8.0 / 9.0)
+    ) / 3 == pytest.approx(16.0 / 9.0)
     # A concave surface has vertices outside some outward facet half-spaces.
     distances = np.sum(
         (vertices[np.newaxis, ...] - triangles[..., 0, np.newaxis, :])
@@ -142,8 +143,9 @@ def test_binary_factory_creates_two_separate_outward_spheres(nside):
     )
 
 
-def test_random_convex_factory_creates_closed_outward_convex_body():
-    body = create_random_convex_body(n_points=64)
+@pytest.mark.parametrize('n_samples', [4, 64])
+def test_random_convex_factory_creates_closed_outward_convex_body(n_samples):
+    body = create_random_convex_body(n_samples=n_samples)
     triangles = body.vertices()
     vertices = np.unique(triangles.reshape(-1, 3), axis=0)
     normals = body.normals()
@@ -155,24 +157,26 @@ def test_random_convex_factory_creates_closed_outward_convex_body():
     assert len(body.facets) >= 4
     assert np.all(body.areas > 0.0)
     assert np.all(distances <= 1e-12)
+    assert_allclose(triangles.mean(axis=1).mean(axis=0), 0.0, atol=1e-15)
     _assert_closed_surface(triangles)
 
 
 def test_random_convex_factory_is_reproducible_with_seed():
-    first = create_random_convex_body(n_points=64, random_seed=9)
-    repeated = create_random_convex_body(n_points=64, random_seed=9)
-    different = create_random_convex_body(n_points=64, random_seed=10)
+    first = create_random_convex_body(n_samples=64, random_seed=9)
+    repeated = create_random_convex_body(n_samples=64, random_seed=9)
+    different = create_random_convex_body(n_samples=64, random_seed=10)
 
     assert_array_equal(first.vertices(), repeated.vertices())
     assert not np.array_equal(first.vertices(), different.vertices())
 
 
 def test_random_convex_factory_preserves_transform_and_body_parameters():
-    reference = create_random_convex_body(n_points=64, random_seed=9)
+    reference = random_convex_shape(n_samples=64, random_seed=9, sigma=0.15)
     matrix = np.array([[2.0, 0.5, 0.0], [0.0, 3.0, 0.2], [0.0, 0.0, 4.0]])
-    expected_vertices = reference.vertices() @ matrix.T
+    expected_vertices = reference @ matrix.T
     body = create_random_convex_body(
-        250.0, 3600.0, matrix, n_points=64, random_seed=9
+        250.0, 3600.0, n_samples=64, random_seed=9, sigma=0.15,
+        transform_matrix=matrix,
     )
     matrix[:] = 0.0
 
@@ -187,7 +191,7 @@ def test_random_convex_factory_preserves_transform_and_body_parameters():
         pytest.param(
             create_pyramid_body, 8.0 / (9.0 * np.sqrt(3.0)), id='pyramid',
         ),
-        pytest.param(create_concave_body, 8.0 / 9.0, id='concave'),
+        pytest.param(create_concave_body, 16.0 / 9.0, id='concave'),
         pytest.param(partial(create_spherical_body, 10), None, id='spherical'),
         pytest.param(partial(create_binary_body, 10), None, id='binary'),
     ],
@@ -216,7 +220,7 @@ def test_closed_mesh_transform_preserves_geometry_and_volume(
         reference_volume = reference.areas @ np.sum(
             reference.normals() * reference.vertices().mean(axis=1), axis=1
         ) / 3.0
-    body = factory(250.0, 3600.0, matrix)
+    body = factory(250.0, 3600.0, transform_matrix=matrix)
     matrix[:] = 0.0
     triangles = body.vertices()
     vertices = np.unique(triangles.reshape(-1, 3), axis=0)

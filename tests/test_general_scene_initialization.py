@@ -10,7 +10,7 @@ from numpy.testing import assert_allclose
 from astris import Scene
 from astris.body import create_concave_body, create_single_facet_body
 from astris.geometry import Raycaster
-from astris.scene import general
+from astris.scene import noconvex
 
 
 def test_general_scene_cached_spectra_are_read_only(smooth_scene):
@@ -40,8 +40,8 @@ def test_general_scene_discards_samples_and_uses_spectra_after_initialization(
         assert not hasattr(scene, name)
 
     times = np.array([0.0, 0.11, -0.23, 4.0])
-    expected_solar = scene._thermal_input_factor(times)
-    expected_visibility = scene._observer_visibility(times)
+    expected_solar = scene.thermal_input_factor(times)
+    expected_visibility = scene.observer_visibility(times)
     expected_temperature = scene.surface_temperature(times)
 
     def reject_raycasting(*args, **kwargs):
@@ -52,8 +52,8 @@ def test_general_scene_discards_samples_and_uses_spectra_after_initialization(
     monkeypatch.setattr(Scene, 'observer_mu', reject_raycasting)
     monkeypatch.setattr(Scene, 'solar_mu', reject_raycasting)
 
-    assert_allclose(scene._thermal_input_factor(times), expected_solar)
-    assert_allclose(scene._observer_visibility(times), expected_visibility)
+    assert_allclose(scene.thermal_input_factor(times), expected_solar)
+    assert_allclose(scene.observer_visibility(times), expected_visibility)
     assert_allclose(
         scene.projected_area(times),
         scene.body.areas[..., np.newaxis] * expected_visibility,
@@ -69,7 +69,7 @@ def test_general_scene_releases_raycaster_and_facet_samples(monkeypatch):
         references.extend((ref(raycaster), ref(raycaster.samples)))
         return raycaster
 
-    monkeypatch.setattr(general, 'Raycaster', capture_raycaster)
+    monkeypatch.setattr(noconvex, 'Raycaster', capture_raycaster)
     scene = Scene(create_concave_body(), 1.0, n_sampling=64)
 
     assert len(references) == 2

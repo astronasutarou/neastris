@@ -7,9 +7,12 @@ illumination, surface and subsurface temperatures, and thermal emission.
 
 Models rotate about their local +z axis. A scene sets the spin pole and
 observation geometry in an external frame, where +x points toward the Sun
-and +z is the solar-system north pole. Sunlight is approximated as parallel
-rays. The observer lies in the external xy plane, with phase angle π/2
-along +y. All angles are in radians.
+and +z is normal to the observing plane. Sunlight is approximated as
+parallel rays. The observer lies in the external xy plane, with phase
+angle π/2 along +y. All angles are in radians. The
+`astris.coordinate.ecliptic_to_scene_angles` function converts heliocentric
+ecliptic positions and an ecliptic spin pole to this frame, returning
+signed phase angles in [-π, π].
 
 The package is released under the [MIT License](LICENSE).
 
@@ -67,18 +70,22 @@ contains temperatures in kelvin, with rows for facets and columns for
 sampling times.
 
 `ConvexScene` assumes a convex body without mutual facet occultation.
-Scene settings are immutable, while `body.material` properties can be
-updated. `BaseScene` defines the shared interface. The general-mesh `Scene`
-accounts for mutual facet occultation and radiative coupling in equilibrium
-temperatures.
+Scene, Body, Facet, and material properties are immutable.
+`scene.with_updated_params(...)` returns a new scene with changes to
+`phase_angle`, `pole`, `thermal_inertia`, or a material instance. All update
+arguments are keyword-only; `thermal_inertia` and `material` cannot be
+specified together. `BaseScene` defines the shared interface. The general-mesh
+`Scene` accounts for mutual facet occultation and radiative coupling in
+equilibrium temperatures.
 
 ## Package structure
 
 | Module | Role |
 | --- | --- |
 | `astris.facet` | `Facet`: triangular geometry, area, and unit normal. |
-| `astris.material` | `Material`: surface thermal and optical properties. |
+| `astris.material` | `BaseMaterial`, `LambertMaterial`, `LommelSeeligerMaterial`, and `LSLMaterial`: surface thermal properties and reflection models. |
 | `astris.body` | `Body`: surface mesh, shared material, spin period, and body factories. |
 | `astris.scene` | `BaseScene`, `ConvexScene`, and `Scene`: model placement, illumination, observation, and temperature calculations. |
+| `astris.coordinate` | Ecliptic-to-scene parameters and Sun/observer directions in model coordinates. |
 | `astris.geometry` | Fibonacci sphere sampling, surface tessellation, and facet visibility with `Raycaster`. |
 | `astris.emission` | `Blackbody`: spectral radiance from Planck's law. |

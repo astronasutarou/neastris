@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, Material
-from astris.geometry import (
+from astris import Body, ConvexScene, LambertMaterial
+from astris.coordinate import (
     observer_direction,
     sun_direction,
 )
@@ -44,7 +44,7 @@ from astris.geometry import (
 def test_model_direction_matches_scene_incidence(
     axis_facets, direction_function, phase_angle, phase, pole,
 ):
-    body = Body(axis_facets, Material(100.0), rotation_period=13.0)
+    body = Body(axis_facets, LambertMaterial(100.0), rotation_period=13.0)
     scene = ConvexScene(body, 1.0, pole=pole, phase_angle=phase_angle)
     times = phase / body.angular_frequency
     if direction_function is sun_direction:

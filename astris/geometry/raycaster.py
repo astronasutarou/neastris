@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Surface geometry, model-frame directions, and mesh visibility."""
+"""Facet sampling and ray-based mesh visibility."""
 
 from __future__ import annotations
 
@@ -9,15 +9,10 @@ from dataclasses import dataclass, field
 import numpy as np
 import open3d as o3d
 from numpy.typing import NDArray
-from scipy.spatial import ConvexHull, QhullError
 
+from ..coordinate import sun_direction as _sun_direction
 
-__all__ = [
-    'fibonacci_sphere',
-    'tessellation',
-    'sun_direction',
-    'observer_direction',
-]
+__all__ = ['Raycaster']
 
 
 def _equal_area_subtriangles(n: int) -> NDArray:
@@ -59,195 +54,6 @@ def _equal_area_subtriangles(n: int) -> NDArray:
 
 _FACET_CENTROID_WEIGHTS = _equal_area_subtriangles(8).mean(axis=1)
 _FACET_CENTROID_WEIGHTS.setflags(write=False)
-
-
-def fibonacci_sphere(
-    n_side: int,
-    x_scale: float = 1.0,
-    y_scale: float = 1.0,
-    z_scale: float = 1.0,
-) -> NDArray:
-    """Return a scaled Fibonacci lattice on the unit sphere.
-
-    The lattice follows González (2010) and is approximately uniform
-    before scaling. It excludes the poles and includes [x_scale, 0, 0].
-    Positive scales define ellipsoid semi-axes; negative scales reflect
-    an axis and zero scales collapse it. For Body geometry, the scales
-    refer to the model frame.
-
-    Arguments:
-        n_side (int):
-            Nonnegative number of points on each side of the equator.
-            The total number of points is 2 * n_side + 1.
-        x_scale (float):
-            Finite multiplier for the x coordinates. Defaults to 1.0.
-        y_scale (float):
-            Finite multiplier for the y coordinates. Defaults to 1.0.
-        z_scale (float):
-            Finite multiplier for the z coordinates. Defaults to 1.0.
-
-    Returns:
-        NDArray:
-            Scaled Cartesian coordinates with shape (2 * n_side + 1, 3),
-            ordered by increasing unscaled z coordinate. For tessellation,
-            use n_side >= 2 and nonzero scales to obtain a closed surface.
-
-    References:
-        González, Á. (2010). Measurement of Areas on a Sphere Using
-        Fibonacci and Latitude–Longitude Lattices.
-        Mathematical Geosciences, 42, 49–64.
-        https://doi.org/10.1007/s11004-009-9257-x
-    """
-
-    if not isinstance(n_side, (int, np.integer)) or isinstance(
-        n_side, (bool, np.bool_)
-    ):
-        raise TypeError('n_side must be an integer')
-    if n_side < 0:
-        raise ValueError('n_side must be nonnegative')
-    n_side = int(n_side)
-    scales = np.asarray([x_scale, y_scale, z_scale], dtype=np.float64)
-    if scales.shape != (3,) or not np.all(np.isfinite(scales)):
-        raise ValueError(
-            'x_scale, y_scale, and z_scale must be finite scalars'
-        )
-
-    index = np.arange(-n_side, n_side + 1, dtype=np.float64)
-    n_point = 2 * n_side + 1
-    z = 2.0 * index / n_point
-    radius = np.sqrt(1.0 - z * z)
-    golden_ratio = (1.0 + np.sqrt(5.0)) / 2.0
-    longitude = 2.0 * np.pi / golden_ratio * index
-    points = np.column_stack((
-        radius * np.cos(longitude),
-        radius * np.sin(longitude),
-        z,
-    ))
-    return points * scales
-
-
-def tessellation(points: NDArray) -> list[NDArray]:
-    """Triangulate the convex hull of a three-dimensional point cloud.
-
-    Each triangle's vertex order follows the right-hand rule with an
-    outward normal. The returned arrays are suitable for Facet.
-
-    Arguments:
-        points (NDArray):
-            Finite Cartesian coordinates with shape (N, 3), where N >= 4.
-            The points must span three dimensions. Coordinates and their
-            units are preserved; only convex-hull vertices are used.
-
-    Returns:
-        list[NDArray]:
-            Triangle vertex arrays, each with shape (3, 3), suitable for
-            ``[Facet(vertices) for vertices in tessellation(points)]``.
-    """
-
-    points = np.asarray(points, dtype=np.float64)
-    if points.ndim != 2 or points.shape[1] != 3 or points.shape[0] < 4:
-        raise ValueError('points must have shape (N, 3) with N >= 4')
-    if not np.all(np.isfinite(points)):
-        raise ValueError('points must contain only finite coordinates')
-
-    try:
-        hull = ConvexHull(points)
-    except QhullError as error:
-        raise ValueError(
-            'points must define a nondegenerate three-dimensional convex hull'
-        ) from error
-
-    triangles = points[hull.simplices]
-    normals = np.cross(
-        triangles[:, 1] - triangles[:, 0],
-        triangles[:, 2] - triangles[:, 0],
-    )
-    inward = np.sum(normals * hull.equations[:, :3], axis=1) < 0.0
-    triangles[inward] = triangles[inward, ::-1]
-    return list(triangles)
-
-
-def sun_direction(phase: NDArray, pole: tuple[float, float]) -> NDArray:
-    """Return unit directions toward the Sun in the initial model frame.
-
-    External +x is transformed by Rz(-phase) @ Q.T, where
-    Q = Rz(longitude) @ Ry(pi / 2 - latitude), as in Scene.
-
-    Arguments:
-        phase (NDArray):
-            Finite spin phases in radians with shape (N,), measured
-            from the initial model orientation. Positive rotation
-            takes model +x toward +y.
-        pole (tuple[float, float]):
-            Finite spin-axis longitude and latitude in the external
-            frame, in radians. Latitude must lie in [-pi / 2, pi / 2],
-            as in Scene.pole.
-
-    Returns:
-        NDArray:
-            Unit directions toward the Sun with shape (N, 3), where
-            N = phase.size, in phase order and expressed in the
-            coordinate frame of the unrotated model geometry.
-    """
-
-    return observer_direction(phase, pole, 0.0)
-
-
-def observer_direction(
-    phase: NDArray, pole: tuple[float, float], phase_angle: float
-) -> NDArray:
-    """Return unit observer directions in the initial model frame.
-
-    The observer lies in the external xy plane at
-    [cos(phase_angle), sin(phase_angle), 0], with +y at pi / 2.
-    This external direction is transformed by Rz(-phase) @ Q.T, where
-    Q = Rz(longitude) @ Ry(pi / 2 - latitude), as in Scene.
-
-    Arguments:
-        phase (NDArray):
-            Finite spin phases in radians with shape (N,), measured
-            from the initial model orientation. Positive rotation
-            takes model +x toward +y.
-        pole (tuple[float, float]):
-            Finite spin-axis longitude and latitude in the external
-            frame, in radians. Latitude must lie in [-pi / 2, pi / 2],
-            as in Scene.pole.
-        phase_angle (float):
-            Finite observer angle in radians from external +x toward
-            +y. Must lie in [-pi, pi], as in Scene.phase_angle.
-
-    Returns:
-        NDArray:
-            Unit observer directions with shape (N, 3), where
-            N = phase.size, in phase order and expressed in the
-            coordinate frame of the unrotated model geometry.
-    """
-
-    phase = np.asarray(phase, dtype=np.float64)
-    if phase.ndim != 1 or not np.all(np.isfinite(phase)):
-        raise ValueError(
-            'phase must be a finite one-dimensional array in radians'
-        )
-    pole = np.asarray(pole, dtype=np.float64)
-    if pole.shape != (2,) or not np.all(np.isfinite(pole)):
-        raise ValueError('pole must contain a finite longitude and latitude')
-    if not -np.pi / 2 <= pole[1] <= np.pi / 2:
-        raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
-    phase_angle = float(phase_angle)
-    if not np.isfinite(phase_angle) or not -np.pi <= phase_angle <= np.pi:
-        raise ValueError('phase_angle must lie in [-pi, pi] radians')
-
-    longitude, latitude = pole
-    relative_angle = phase_angle - longitude
-    dx = np.cos(relative_angle) * np.sin(latitude)
-    dy = np.sin(relative_angle)
-    dz = np.cos(relative_angle) * np.cos(latitude)
-    c, s = np.cos(phase), np.sin(phase)
-    return np.column_stack((
-        c * dx + s * dy,
-        -s * dx + c * dy,
-        np.full_like(phase, dz),
-    ))
 
 
 @dataclass(frozen=True, eq=False)
@@ -487,5 +293,5 @@ class Raycaster:
         """
 
         phase = np.linspace(0, 2 * np.pi, n_sampling, endpoint=False)
-        direction = sun_direction(phase, pole)
+        direction = _sun_direction(phase, pole)
         return np.array([self._eval(d, offset=offset) for d in direction]).T

@@ -1,4 +1,4 @@
-"""Checks for sphere lattices, tessellation, and equal-area triangles."""
+"""Checks for reference shapes and convex-hull tessellation."""
 
 from collections import Counter
 
@@ -7,11 +7,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import Facet
-from astris.geometry import (
-    _equal_area_subtriangles,
-    fibonacci_sphere,
-    tessellation,
-)
+from astris.geometry import fibonacci_sphere, random_convex_shape, tessellation
 
 
 @pytest.mark.parametrize('n_side', [0, 1, np.int64(2), 100])
@@ -113,24 +109,52 @@ def test_tessellation_rejects_invalid_or_degenerate_points(points):
         tessellation(points)
 
 
-@pytest.mark.parametrize('n', [1, 2, 8])
-def test_raycaster_subtriangles_form_equal_area_lattice(n):
-    triangles = _equal_area_subtriangles(n)
-    cross = np.cross(
-        triangles[:, 1] - triangles[:, 0],
-        triangles[:, 2] - triangles[:, 0],
+def test_random_convex_shape_samples_uniform_directions_and_normal_radii(
+    monkeypatch,
+):
+    def check_samples(points):
+        assert points.shape == (50000, 3)
+        radii = np.linalg.norm(points, axis=1)
+        directions = points / radii[..., np.newaxis]
+        assert radii.mean() == pytest.approx(1.0, abs=0.001)
+        assert radii.std() == pytest.approx(0.05, abs=0.001)
+        assert_allclose(directions.mean(axis=0), 0.0, atol=0.01)
+        assert_allclose((directions**2).mean(axis=0), 1.0 / 3.0, atol=0.006)
+        return tessellation(points[:64])
+
+    monkeypatch.setattr('astris.geometry.shape.tessellation', check_samples)
+
+    triangles = random_convex_shape(n_samples=50000, random_seed=0)
+
+    assert_allclose(triangles.mean(axis=1).mean(axis=0), 0.0, atol=1e-15)
+
+
+def test_random_convex_shape_zero_sigma_preserves_unit_sphere_radius():
+    triangles = random_convex_shape(n_samples=np.int64(64), sigma=0.0)
+    vertices = np.unique(triangles.reshape(-1, 3), axis=0)
+    # Recover the sphere center after the facet-based translation.
+    coefficients, *_ = np.linalg.lstsq(
+        np.column_stack((2.0 * vertices, np.ones(vertices.shape[0]))),
+        np.sum(vertices**2, axis=1), rcond=None,
     )
-    areas = np.linalg.norm(cross, axis=1) / 2.0
 
-    assert triangles.shape == (n**2, 3, 3)
-    assert np.all(triangles >= 0.0)
-    assert_allclose(triangles.sum(axis=2), 1.0)
-    assert_allclose(triangles * n, np.rint(triangles * n))
-    assert_allclose(areas, np.full(n**2, np.sqrt(3.0) / (2.0 * n**2)))
-    assert np.all(cross > 0.0)
+    assert vertices.shape == (64, 3)
+    assert_allclose(np.linalg.norm(vertices - coefficients[:3], axis=1), 1.0)
 
 
-@pytest.mark.parametrize('n', [0, -1])
-def test_subtriangles_reject_nonpositive_edge_divisions(n):
-    with pytest.raises(ValueError, match='positive'):
-        _equal_area_subtriangles(n)
+@pytest.mark.parametrize('n_samples', [-1, 0, 3])
+def test_random_convex_shape_rejects_insufficient_samples(n_samples):
+    with pytest.raises(ValueError, match='n_samples'):
+        random_convex_shape(n_samples=n_samples)
+
+
+@pytest.mark.parametrize('n_samples', [True, 4.5, '4'])
+def test_random_convex_shape_rejects_noninteger_counts(n_samples):
+    with pytest.raises(TypeError, match='n_samples'):
+        random_convex_shape(n_samples=n_samples)
+
+
+@pytest.mark.parametrize('sigma', [-0.1, np.nan, np.inf, [0.05]])
+def test_random_convex_shape_rejects_invalid_sigma(sigma):
+    with pytest.raises(ValueError, match='sigma'):
+        random_convex_shape(n_samples=64, sigma=sigma)

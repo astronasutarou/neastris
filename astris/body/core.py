@@ -5,14 +5,19 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import copy
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO, Self
+
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from ..facet import Facet
-from ..material import Material
+from ..material import BaseMaterial, LambertMaterial
+from .loader import _read_damit
 
 __all__ = ['Body']
 
@@ -25,23 +30,22 @@ class Body:
     axis. Positive rotation takes model +x toward +y. Scene places this
     model in the external solar-system frame using its pole.
 
-    Geometry, spin period, and the material reference are immutable.
-    The referenced Material's properties remain mutable.
+    Geometry, spin period, and material properties are immutable.
 
     Arguments:
         facets (Sequence[Facet]):
             At least one triangular facet in initial model coordinates.
             A NumPy coordinate array with shape (N, 3, 3) is also accepted.
-        material (Material):
-            Mutable surface material shared by all facets.
+        material (BaseMaterial):
+            Immutable surface material shared by all facets.
             A floating-point scalar specifies thermal inertia, with
-            other properties at Material defaults.
+            other properties at LambertMaterial defaults.
         rotation_period (float):
             Finite, positive spin period in seconds.
     """
 
     facets: Sequence[Facet]
-    material: Material
+    material: BaseMaterial
     rotation_period: float
     _vertices: NDArray = field(init=False, repr=False, compare=False)
     _normals: NDArray = field(init=False, repr=False, compare=False)
@@ -68,10 +72,10 @@ class Body:
 
         material = self.material
         if isinstance(material, (float, np.floating)):
-            material = Material(thermal_inertia=float(material))
-        if not isinstance(material, Material):
+            material = LambertMaterial(thermal_inertia=float(material))
+        if not isinstance(material, BaseMaterial):
             raise TypeError(
-                'material must be a Material instance or a floating-point '
+                'material must be a BaseMaterial instance or a floating-point '
                 'scalar'
             )
 
@@ -95,6 +99,88 @@ class Body:
         object.__setattr__(self, '_vertices', vertices)
         object.__setattr__(self, '_normals', normals)
         object.__setattr__(self, '_areas', areas)
+
+    def _with_material(self, material: BaseMaterial) -> Self:
+        """Return a new body sharing its geometry with this body.
+
+        Arguments:
+            material (BaseMaterial):
+                Immutable surface material for the new body.
+
+        Returns:
+            Body:
+                A body of the same type with the specified material and
+                the original facets, geometry arrays, and spin period.
+        """
+
+        if not isinstance(material, BaseMaterial):
+            raise TypeError('material must be a BaseMaterial instance')
+        updated = copy(self)
+        object.__setattr__(updated, 'material', material)
+        return updated
+
+    @classmethod
+    def from_DAMIT(
+        cls,
+        source: str | Path | IO[str] | IO[bytes],
+        thermal_inertia: float = 100.0,
+        rotation_period: float = 100.0,
+        transform_matrix: ArrayLike = (
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (0.0, 0.0, 1.0),
+        ),
+    ) -> Self:
+        """Load a triangular body from a DAMIT shape file.
+
+        The first record gives vertex and facet counts, followed by xyz
+        vertex coordinates and three one-based vertex indices per facet.
+        Coordinates retain the file's scale; transform_matrix can scale
+        them to meters. Facet order and surface-normal orientation are
+        preserved, including under reflections.
+
+        Arguments:
+            source (str, Path, or file object):
+                Local filename, HTTP(S) URL, pathlib.Path, or readable
+                text or binary file. Supplied files are read from their
+                current position and remain open.
+            thermal_inertia (float):
+                Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
+            rotation_period (float):
+                Finite, positive spin period in seconds. Defaults to 100.0.
+            transform_matrix (ArrayLike):
+                Finite, nonsingular matrix M with shape (3, 3), mapping
+                file coordinates v to M @ v in the initial model frame.
+                Defaults to the identity matrix.
+
+        Returns:
+            Body:
+                An immutable body with the imported facets, a shared
+                LambertMaterial, and the specified spin period.
+
+        Raises:
+            ValueError:
+                Invalid shape data, transform, material, or spin period.
+        """
+
+        matrix = np.asarray(transform_matrix, dtype=np.float64)
+        if matrix.shape != (3, 3):
+            raise ValueError('transform_matrix must have shape (3, 3)')
+        if not np.all(np.isfinite(matrix)):
+            raise ValueError('transform_matrix must contain finite values')
+        orientation, _ = np.linalg.slogdet(matrix)
+        if orientation == 0:
+            raise ValueError('transform_matrix must be nonsingular')
+
+        vertices, indices = _read_damit(source)
+        triangles = (vertices @ matrix.T)[indices]
+        if orientation < 0:
+            triangles = triangles[:, ::-1, :]
+        return cls(
+            facets=[Facet(triangle) for triangle in triangles],
+            material=LambertMaterial(thermal_inertia=thermal_inertia),
+            rotation_period=rotation_period,
+        )
 
     @property
     def areas(self) -> NDArray:

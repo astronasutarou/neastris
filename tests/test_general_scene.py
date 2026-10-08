@@ -6,9 +6,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, Material, Scene
+from astris import Body, ConvexScene, LambertMaterial, Scene
 from astris.body import create_concave_body, create_single_facet_body
-from astris.geometry import Raycaster, observer_direction, sun_direction
+from astris.coordinate import observer_direction, sun_direction
+from astris.geometry import Raycaster
 
 
 def _visibility_waveform(azimuth):
@@ -99,7 +100,7 @@ def test_general_scene_heating_spectrum_matches_cosine_and_sine_integrals(
 
 @pytest.mark.parametrize(
     ('method', 'phase_angle'),
-    [('_thermal_input_factor', 0.0), ('_observer_visibility', None)],
+    [('thermal_input_factor', 0.0), ('observer_visibility', None)],
 )
 @pytest.mark.parametrize(
     'times',
@@ -131,6 +132,37 @@ def test_general_scene_projected_area_uses_observer_projection(smooth_scene):
     )
 
     assert_allclose(scene.projected_area(times), expected, atol=1e-15)
+
+
+@pytest.mark.parametrize('solar_fraction', [0.0, 0.25, 1.0])
+def test_general_scene_reflected_intensity_includes_solar_occultation(
+    axis_facets, monkeypatch, solar_fraction
+):
+    observer_fraction = 0.6
+
+    def visibility(caster, direction, offset=1e-3):
+        fraction = (
+            solar_fraction if direction[2] > 0.75 else observer_fraction
+        )
+        return np.array([fraction])
+
+    monkeypatch.setattr(Raycaster, '_eval', visibility)
+    scene = Scene(
+        Body(axis_facets[2:], LambertMaterial(100.0, albedo=0.4), 4.0),
+        1.0, phase_angle=np.pi / 3, pole=(0.0, 0.0),
+        expansion_order=0, n_sampling=1,
+    )
+    times = np.array([0.0, 0.5, -1.0, 4.0])
+    # Area is 0.5; solar and observer incidence cosines are 1 and 0.5.
+    expected = (
+        (scene.solar_flux / np.pi)
+        * 0.4 * solar_fraction * 0.5 * observer_fraction * 0.5
+    )
+
+    reflection = scene.reflected_intensity(times)
+
+    assert reflection.shape == (1, times.size)
+    assert_allclose(reflection, expected, atol=1e-15)
 
 
 def test_general_scene_concave_visibility_matches_direct_raycasting():
@@ -191,9 +223,9 @@ def test_general_scene_concave_visibility_matches_direct_raycasting():
 @pytest.mark.parametrize(
     ('method', 'angle', 'coeff_attribute', 'phase_attribute'),
     [
-        ('_thermal_input_factor', 0.0,
+        ('thermal_input_factor', 0.0,
          '_thermal_input_coefficients', '_thermal_input_phase'),
-        ('_observer_visibility', 0.7,
+        ('observer_visibility', 0.7,
          '_observer_visibility_coefficients', '_observer_visibility_phase'),
     ],
 )
@@ -231,7 +263,7 @@ def test_general_scene_single_facet_projection_includes_incidence(
 def test_general_and_convex_projection_agree_for_constant_incidence(
     axis_facets, phase_angle,
 ):
-    body = Body(axis_facets[2:], Material(100.0), 4.0)
+    body = Body(axis_facets[2:], LambertMaterial(100.0), 4.0)
     settings = dict(
         phase_angle=phase_angle, pole=(0.0, 0.0), expansion_order=0,
     )
@@ -240,8 +272,8 @@ def test_general_and_convex_projection_agree_for_constant_incidence(
     times = np.array([0.0, 0.25, -0.7, 4.0])
     expected = np.full((1, times.size), max(np.cos(phase_angle), 0.0))
 
-    assert_allclose(general_scene._observer_visibility(times), expected)
-    assert_allclose(convex_scene._observer_visibility(times), expected)
+    assert_allclose(general_scene.observer_visibility(times), expected)
+    assert_allclose(convex_scene.observer_visibility(times), expected)
     assert_allclose(
         general_scene.projected_area(times), convex_scene.projected_area(times)
     )
@@ -263,7 +295,7 @@ def test_general_scene_rebuilds_visibility_when_phase_angle_changes(
     )
     times = np.array([0.0, 0.11, -0.23, 4.0])
     assert_allclose(
-        changed._observer_visibility(times),
+        changed.observer_visibility(times),
         _projection_waveform(changed, times),
         atol=1e-15,
     )

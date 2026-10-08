@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
+from astris import LambertMaterial
 from astris.body import (
     create_binary_body,
     create_concave_body,
@@ -25,7 +26,7 @@ from astris.body import (
     pytest.param(partial(create_spherical_body, 10), id='spherical'),
     pytest.param(partial(create_binary_body, 10), id='binary'),
     pytest.param(
-        partial(create_random_convex_body, n_points=64, random_seed=9),
+        partial(create_random_convex_body, n_samples=64, random_seed=9),
         id='random-convex',
     ),
 ])
@@ -60,10 +61,22 @@ def test_factory_default_transform_is_identity(body_factory):
     default = body_factory()
     explicit = body_factory(transform_matrix=np.eye(3).tolist())
 
+    assert type(default.material) is LambertMaterial
     assert_array_equal(default.areas, explicit.areas)
     assert_array_equal(default.normals(0.0), explicit.normals(0.0))
     for original, transformed in zip(default.facets, explicit.facets):
         assert_array_equal(original.vertices, transformed.vertices)
+
+
+def test_factory_accepts_material_class(body_factory, angular_material_class):
+    body = body_factory(
+        thermal_inertia=250.0, rotation_period=3600.0,
+        material=angular_material_class,
+    )
+
+    assert type(body.material) is angular_material_class
+    assert body.material.thermal_inertia == 250.0
+    assert body.rotation_period == 3600.0
 
 
 @pytest.mark.parametrize(
@@ -75,9 +88,9 @@ def test_factory_default_transform_is_identity(body_factory):
         (
             [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
             [
-                [0, 0, 1],
-                [np.sqrt(3) / 2, 0, -0.5],
-                [-np.sqrt(3) / 2, 0, -0.5],
+                [1, 0, 0],
+                [-0.5, 0, -np.sqrt(3) / 2],
+                [-0.5, 0, np.sqrt(3) / 2],
             ],
             [0, 1, 0],
             1.0,
@@ -85,9 +98,9 @@ def test_factory_default_transform_is_identity(body_factory):
         (
             [[1, 1, 0], [0, 2, 0], [0, 0, 3]],
             [
-                [1, 2, 0],
-                [-0.5, -1, 3 * np.sqrt(3) / 2],
-                [-0.5, -1, -3 * np.sqrt(3) / 2],
+                [0, 0, 3],
+                [-np.sqrt(3) / 2, -np.sqrt(3), -1.5],
+                [np.sqrt(3) / 2, np.sqrt(3), -1.5],
             ],
             np.array([2, -1, 0]) / np.sqrt(5),
             3 * np.sqrt(5),
@@ -95,9 +108,9 @@ def test_factory_default_transform_is_identity(body_factory):
         (
             [[1, 0, 0], [0, -1, 0], [0, 0, 1]],
             [
-                [0, -1, 0],
-                [0, 0.5, np.sqrt(3) / 2],
-                [0, 0.5, -np.sqrt(3) / 2],
+                [0, 0, 1],
+                [0, np.sqrt(3) / 2, -0.5],
+                [0, -np.sqrt(3) / 2, -0.5],
             ],
             [-1, 0, 0],
             1.0,
@@ -111,7 +124,7 @@ def test_factory_transforms_vertices_and_recomputes_geometry(
     # Expected coordinates above are expressed in units of circumradius.
     vertices = np.array(vertices) * (2.0 / 3.0**0.75)
     matrix = np.array(matrix, dtype=float)
-    body = factory(250.0, 3600.0, matrix)
+    body = factory(250.0, 3600.0, transform_matrix=matrix)
     # Geometry must remain independent of the input matrix.
     matrix[:] = 0.0
 

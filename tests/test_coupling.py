@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, Material, Scene
+from astris import Body, LambertMaterial, Scene
 from astris.body import create_concave_body, create_pyramid_body
 from astris.scene import thermal
 
@@ -20,7 +20,7 @@ class CouplingScene(Scene):
     def _harmonic_parameters(self, order):
         return np.zeros(len(self.body.facets)), np.zeros(len(self.body.facets))
 
-    def _observer_visibility(self, t):
+    def observer_visibility(self, t):
         return np.maximum(self.observer_mu(t), 0.0)
 
 
@@ -29,7 +29,9 @@ def test_coupling_uses_emitting_area_and_inverse_square_distance(
     facing_vertices, distance
 ):
     facing_vertices[1, :, 0] = distance
-    scene = CouplingScene(Body(facing_vertices, Material(100.0), 100.0), 1.0)
+    scene = CouplingScene(
+        Body(facing_vertices, LambertMaterial(100.0), 100.0), 1.0
+    )
     expected = np.array([[0.0, 6.0], [1.5, 0.0]]) / (np.pi * distance**2)
 
     assert scene._thermal_coupling.shape == (2, 2)
@@ -44,7 +46,9 @@ def test_coupling_uses_emitting_area_and_inverse_square_distance(
 
 def test_coupling_uses_both_incidence_cosines(facing_vertices):
     facing_vertices[1] += [0.0, 3.0, 0.0]
-    scene = CouplingScene(Body(facing_vertices, Material(100.0), 100.0), 1.0)
+    scene = CouplingScene(
+        Body(facing_vertices, LambertMaterial(100.0), 100.0), 1.0
+    )
     # The separation is (4, 3, 0), so both incidence cosines are 4/5.
     expected = np.array([[0.0, 6.0], [1.5, 0.0]]) * (4 / 5)**2 / (25 * np.pi)
 
@@ -56,7 +60,9 @@ def test_coupling_excludes_each_back_facing_facet(
     facing_vertices, reversed_facets
 ):
     facing_vertices[reversed_facets] = facing_vertices[reversed_facets, ::-1]
-    scene = CouplingScene(Body(facing_vertices, Material(100.0), 100.0), 1.0)
+    scene = CouplingScene(
+        Body(facing_vertices, LambertMaterial(100.0), 100.0), 1.0
+    )
 
     assert_array_equal(scene._thermal_coupling, np.zeros((2, 2)))
 
@@ -66,7 +72,7 @@ def test_coupling_excludes_centroid_paths_blocked_by_another_facet(
 ):
     blocker = facing_vertices[0] + [2.0, 0.0, 0.0]
     vertices = np.concatenate((facing_vertices, blocker[np.newaxis]))
-    scene = CouplingScene(Body(vertices, Material(100.0), 100.0), 1.0)
+    scene = CouplingScene(Body(vertices, LambertMaterial(100.0), 100.0), 1.0)
 
     assert scene._thermal_coupling[0, 1] == 0.0
     assert scene._thermal_coupling[1, 0] == 0.0
@@ -100,7 +106,7 @@ def test_coupling_excludes_self_and_coincident_centroids(
     facing_vertices, facet_count
 ):
     vertices = np.array([facing_vertices[0], facing_vertices[0, ::-1]])
-    body = Body(vertices[:facet_count], Material(100.0), 100.0)
+    body = Body(vertices[:facet_count], LambertMaterial(100.0), 100.0)
 
     with np.errstate(all='raise'):
         scene = CouplingScene(body, 1.0)
@@ -118,9 +124,11 @@ def test_coupling_preserves_rigid_transforms_and_uniform_scaling(
     rotation = np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
     vertices = scale * (facing_vertices @ rotation.T + [5, -3, 7])
     original = CouplingScene(
-        Body(facing_vertices, Material(100.0), 100.0), 1.0
+        Body(facing_vertices, LambertMaterial(100.0), 100.0), 1.0
     )
-    transformed = CouplingScene(Body(vertices, Material(100.0), 100.0), 1.0)
+    transformed = CouplingScene(
+        Body(vertices, LambertMaterial(100.0), 100.0), 1.0
+    )
 
     assert_allclose(
         transformed._thermal_coupling, original._thermal_coupling, rtol=1e-14
@@ -130,10 +138,14 @@ def test_coupling_preserves_rigid_transforms_and_uniform_scaling(
 def test_coupling_is_immutable_and_independent_of_material_and_placement(
     facing_vertices,
 ):
-    scene = CouplingScene(Body(facing_vertices, Material(100.0), 100.0), 1.0)
+    scene = CouplingScene(
+        Body(facing_vertices, LambertMaterial(100.0), 100.0), 1.0
+    )
     expected = scene._thermal_coupling.copy()
-    scene.body.material.emissivity = 0.5
-    placed = replace(scene, pole=(0.4, 0.6), phase_angle=0.7, distance=2.0)
+    placed = replace(scene, distance=2.0).with_updated_params(
+        pole=(0.4, 0.6), phase_angle=0.7,
+        material=replace(scene.body.material, emissivity=0.5),
+    )
 
     assert_array_equal(scene._thermal_coupling, expected)
     assert_array_equal(

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, Facet, Material
+from astris import Body, ConvexScene, Facet, LambertMaterial
 
 
 @pytest.mark.parametrize(
@@ -37,7 +37,7 @@ def test_temperature_shift_uses_first_harmonic_amplitude(
 ):
     facets = axis_facets[:2] + [Facet(axis_facets[2].vertices[::-1])]
     scene = ConvexScene(
-        Body(facets[:facet_count], Material(200.0), 100.0),
+        Body(facets[:facet_count], LambertMaterial(200.0), 100.0),
         1.0,
         expansion_order=6,
     )
@@ -123,7 +123,7 @@ def test_temperature_profile_geometric_rotation_matches_time_shift(
     c, s = np.cos(rotation_angle), np.sin(rotation_angle)
     rotation = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
     rotated_facet = Facet(facet.vertices @ rotation.T)
-    material = Material(200.0)
+    material = LambertMaterial(200.0)
     scenes = [
         ConvexScene(
             Body(

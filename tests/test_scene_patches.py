@@ -7,7 +7,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, Material
+from astris import Body, ConvexScene, LambertMaterial
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def test_scene_patches_render_each_mode(
     axis_facets, patch_axes, mode, facet_count
 ):
     scene = ConvexScene(
-        Body(axis_facets[:facet_count], Material(100.0), 4.0), 1.0
+        Body(axis_facets[:facet_count], LambertMaterial(100.0), 4.0), 1.0
     )
     patches = scene.patches(0.25, mode=mode)
     patch_axes.add_collection3d(patches)
@@ -56,7 +56,7 @@ def test_scene_patches_render_each_mode(
 def test_scene_patches_preserve_explicit_colors_and_drawing_options(
     axis_facets, patch_axes, face, edge, width
 ):
-    scene = ConvexScene(Body(axis_facets, Material(100.0), 4.0), 1.0)
+    scene = ConvexScene(Body(axis_facets, LambertMaterial(100.0), 4.0), 1.0)
     options = {
         face: 'red', edge: 'blue', width: 2.0, 'alpha': 0.4, 'zorder': 7,
     }
@@ -79,7 +79,7 @@ def test_scene_patches_preserve_explicit_colors_and_drawing_options(
 def test_scene_patches_accept_collection_constructor_options(
     axis_facets, patch_axes, options
 ):
-    scene = ConvexScene(Body(axis_facets, Material(100.0), 4.0), 1.0)
+    scene = ConvexScene(Body(axis_facets, LambertMaterial(100.0), 4.0), 1.0)
     patches = scene.patches(**options)
     patch_axes.add_collection3d(patches)
     patch_axes.figure.canvas.draw()
@@ -93,7 +93,7 @@ def test_scene_patches_accept_collection_constructor_options(
 
 @pytest.mark.parametrize('mode', ['int', 'vis', ''])
 def test_scene_patches_reject_incomplete_mode_names(axis_facets, mode):
-    scene = ConvexScene(Body(axis_facets, Material(100.0), 4.0), 1.0)
+    scene = ConvexScene(Body(axis_facets, LambertMaterial(100.0), 4.0), 1.0)
 
     with pytest.raises(ValueError, match='Unsupported mode'):
         scene.patches(mode=mode)
