@@ -130,7 +130,7 @@ def test_reflection_avoids_unilluminated_or_hidden_facets(
 
 @pytest.mark.parametrize(
     ('material_class', 'coefficient'),
-    [(LommelSeeligerMaterial, 1.0 / 12.0), (LSLMaterial, 1.0 / 8.0)],
+    [(LommelSeeligerMaterial, 1.0 / 12.0), (LSLMaterial, 3.0 / 32.0)],
 )
 def test_reflection_includes_incidence_and_projection(
     material_class, coefficient,

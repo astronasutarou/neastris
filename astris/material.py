@@ -189,10 +189,10 @@ class LSLMaterial(BaseMaterial):
     Arguments:
         lambert_fraction (float):
             Weight of the Lambert BRDF in [0, 1]. The Lommel-Seeliger
-            weight is 1 - lambert_fraction. Defaults to 0.1.
+            weight is 1 - lambert_fraction. Defaults to 0.025.
     """
 
-    lambert_fraction: float = 0.1
+    lambert_fraction: float = 0.025
 
     def __post_init__(self) -> None:
         """Validate thermal properties and the reflection mixing fraction."""
@@ -231,6 +231,6 @@ class LSLMaterial(BaseMaterial):
                 self.albedo / np.pi,
             )
         return np.asarray(
-            (self.albedo / np.pi)
-            * (fraction + (1.0 - fraction) / (4.0 * (μ_in + μ_out)))
+            (self.albedo / np.pi / 4.0)
+            * (4.0 * fraction + (1.0 - fraction) / (μ_in + μ_out))
         )

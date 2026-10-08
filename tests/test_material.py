@@ -100,7 +100,7 @@ def test_material_copies_scalar_array_values():
     material = LSLMaterial(**arguments)
     for value in arguments.values():
         value[...] = 0.0
-    assert material == LSLMaterial(100.0)
+    assert material == LSLMaterial(100.0, lambert_fraction=0.1)
     assert all(
         isinstance(getattr(material, name), float) for name in arguments
     )
@@ -145,15 +145,15 @@ def test_lambert_brdf_is_constant_with_broadcast_shape(
     assert_allclose(material.brdf(μ_in, μ_out), 0.0)
 
 
-def test_lsl_material_defaults_to_ten_percent_lambert():
+def test_lsl_material_default_fraction_and_brdf():
     material = LSLMaterial(100.0, albedo=0.4)
 
     result = material.brdf(np.array(1.0), np.array(1.0))
 
-    assert material.lambert_fraction == 0.1
+    assert material.lambert_fraction == 0.025
     assert isinstance(result, np.ndarray)
     assert result.shape == ()
-    assert_allclose(result, (0.4 / np.pi) * (0.1 + 0.9 / 8.0))
+    assert_allclose(result, (0.4 / np.pi) * (0.025 + 0.975 / 8.0))
 
 
 @pytest.mark.parametrize('fraction', [0.0, 0.1, 0.4, 1.0])
@@ -181,9 +181,10 @@ def test_lsl_material_rejects_invalid_lambert_fraction(fraction):
         LSLMaterial(100.0, lambert_fraction=fraction)
 
     material = LSLMaterial(100.0)
+    previous = material.lambert_fraction
     with pytest.raises(ValueError, match='lambert_fraction'):
         replace(material, lambert_fraction=fraction)
-    assert material.lambert_fraction == 0.1
+    assert material.lambert_fraction == previous
 
 
 def test_lsl_material_can_switch_between_pure_reflection_laws():
