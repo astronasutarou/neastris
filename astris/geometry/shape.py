@@ -77,33 +77,55 @@ def fibonacci_sphere(
 
 
 def random_convex_shape(
-    n_points: int = 100000, random_seed: int = 42,
+    n_samples: int = 200, random_seed: int = 42, sigma: float = 0.05,
 ) -> NDArray:
-    """Return a convex triangular mesh from a random point cloud.
+    """Return a centered convex mesh from random spherical coordinates.
 
-    The convex hull of normally distributed points is scaled so its
-    facet centroids have mean distance one from the origin. Facet
-    normals point outward.
+    Directions are sampled uniformly on the unit sphere, with independent
+    radii drawn from a normal distribution of mean 1 and standard
+    deviation sigma. The convex hull is translated so the unweighted
+    mean position of its facet centroids is the origin. Facet normals
+    point outward.
 
     Arguments:
-        n_points (int):
+        n_samples (int):
             Number of reference points. Must be at least 4 to form a
-            convex hull. Defaults to 100000.
+            convex hull. Defaults to 200.
         random_seed (int):
             Nonnegative seed for the random point generator. Defaults to 42.
+        sigma (float):
+            Finite, nonnegative standard deviation of the sampled radii.
+            Defaults to 0.05.
 
     Returns:
         NDArray:
             Triangle vertex coordinates with shape (N, 3, 3), where N is
-            the number of hull facets. Facet centroids have mean radius
-            one about the origin.
+            the number of hull facets. Facet centroids have mean position
+            [0, 0, 0].
     """
 
+    if not isinstance(n_samples, (int, np.integer)) or isinstance(
+        n_samples, (bool, np.bool_)
+    ):
+        raise TypeError('n_samples must be an integer')
+    if n_samples < 4:
+        raise ValueError('n_samples must be at least 4')
+    sigma = np.asarray(sigma, dtype=np.float64)
+    if sigma.ndim != 0 or not np.isfinite(sigma) or sigma < 0.0:
+        raise ValueError('sigma must be a finite, nonnegative scalar')
+
     rng = np.random.default_rng(random_seed)
-    points = rng.normal(np.zeros(3), np.ones(3), size=(n_points, 3))
+    longitude = rng.uniform(0.0, 2.0 * np.pi, size=n_samples)
+    latitude = np.arcsin(rng.uniform(-1.0, 1.0, size=n_samples))
+    radius = rng.normal(1.0, float(sigma), size=n_samples)
+    cos_latitude = np.cos(latitude)
+    points = radius[..., np.newaxis] * np.column_stack((
+        cos_latitude * np.cos(longitude),
+        cos_latitude * np.sin(longitude),
+        np.sin(latitude),
+    ))
     triangles = np.asarray(tessellation(points))
-    mean_radius = np.linalg.norm(triangles.mean(axis=1), axis=1).mean()
-    return triangles / mean_radius
+    return triangles - triangles.mean(axis=1).mean(axis=0)
 
 
 def tessellation(points: NDArray) -> list[NDArray]:

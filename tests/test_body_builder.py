@@ -26,7 +26,7 @@ from astris.body import (
     pytest.param(partial(create_spherical_body, 10), id='spherical'),
     pytest.param(partial(create_binary_body, 10), id='binary'),
     pytest.param(
-        partial(create_random_convex_body, n_points=64, random_seed=9),
+        partial(create_random_convex_body, n_samples=64, random_seed=9),
         id='random-convex',
     ),
 ])

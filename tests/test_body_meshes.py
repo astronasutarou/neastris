@@ -14,6 +14,7 @@ from astris.body import (
     create_random_convex_body,
     create_spherical_body,
 )
+from astris.geometry import random_convex_shape
 
 
 def _assert_closed_surface(triangles, expected_edge_count=None):
@@ -142,9 +143,9 @@ def test_binary_factory_creates_two_separate_outward_spheres(nside):
     )
 
 
-@pytest.mark.parametrize('n_points', [4, 64])
-def test_random_convex_factory_creates_closed_outward_convex_body(n_points):
-    body = create_random_convex_body(n_points=n_points)
+@pytest.mark.parametrize('n_samples', [4, 64])
+def test_random_convex_factory_creates_closed_outward_convex_body(n_samples):
+    body = create_random_convex_body(n_samples=n_samples)
     triangles = body.vertices()
     vertices = np.unique(triangles.reshape(-1, 3), axis=0)
     normals = body.normals()
@@ -156,25 +157,26 @@ def test_random_convex_factory_creates_closed_outward_convex_body(n_points):
     assert len(body.facets) >= 4
     assert np.all(body.areas > 0.0)
     assert np.all(distances <= 1e-12)
-    assert_allclose(np.linalg.norm(triangles.mean(axis=1), axis=1).mean(), 1.0)
+    assert_allclose(triangles.mean(axis=1).mean(axis=0), 0.0, atol=1e-15)
     _assert_closed_surface(triangles)
 
 
 def test_random_convex_factory_is_reproducible_with_seed():
-    first = create_random_convex_body(n_points=64, random_seed=9)
-    repeated = create_random_convex_body(n_points=64, random_seed=9)
-    different = create_random_convex_body(n_points=64, random_seed=10)
+    first = create_random_convex_body(n_samples=64, random_seed=9)
+    repeated = create_random_convex_body(n_samples=64, random_seed=9)
+    different = create_random_convex_body(n_samples=64, random_seed=10)
 
     assert_array_equal(first.vertices(), repeated.vertices())
     assert not np.array_equal(first.vertices(), different.vertices())
 
 
 def test_random_convex_factory_preserves_transform_and_body_parameters():
-    reference = create_random_convex_body(n_points=64, random_seed=9)
+    reference = random_convex_shape(n_samples=64, random_seed=9, sigma=0.15)
     matrix = np.array([[2.0, 0.5, 0.0], [0.0, 3.0, 0.2], [0.0, 0.0, 4.0]])
-    expected_vertices = reference.vertices() @ matrix.T
+    expected_vertices = reference @ matrix.T
     body = create_random_convex_body(
-        250.0, 3600.0, n_points=64, random_seed=9, transform_matrix=matrix
+        250.0, 3600.0, n_samples=64, random_seed=9, sigma=0.15,
+        transform_matrix=matrix,
     )
     matrix[:] = 0.0
 
