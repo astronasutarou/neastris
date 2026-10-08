@@ -11,6 +11,9 @@ from astris import (
 )
 
 
+LS_MEAN_REFLECTANCE = 2.0 * (1.0 - np.log(2.0)) / 3.0
+
+
 INVALID_MATERIAL_VALUES = [
     ('thermal_inertia', 0.0),
     ('thermal_inertia', -1.0),
@@ -150,10 +153,13 @@ def test_lsl_material_default_fraction_and_brdf():
 
     result = material.brdf(np.array(1.0), np.array(1.0))
 
-    assert material.lambert_fraction == 0.025
+    assert material.lambert_fraction == 0.1
     assert isinstance(result, np.ndarray)
     assert result.shape == ()
-    assert_allclose(result, (0.4 / np.pi) * (0.025 + 0.975 / 8.0))
+    assert_allclose(
+        result, (0.4 / np.pi)
+        * (0.1 + 0.9 / (8.0 * LS_MEAN_REFLECTANCE)),
+    )
 
 
 @pytest.mark.parametrize('fraction', [0.0, 0.1, 0.4, 1.0])
@@ -191,7 +197,9 @@ def test_lsl_material_can_switch_between_pure_reflection_laws():
     material = LSLMaterial(100.0, albedo=0.4)
     μ = np.array(1.0)
     material = replace(material, lambert_fraction=0.0)
-    assert_allclose(material.brdf(μ, μ), 0.4 / (8.0 * np.pi))
+    assert_allclose(
+        material.brdf(μ, μ), 0.4 / (8.0 * np.pi * LS_MEAN_REFLECTANCE)
+    )
 
     material = replace(material, lambert_fraction=1.0)
     zeros = np.zeros((2, 3))
@@ -224,8 +232,73 @@ def test_lommel_seeliger_brdf(μ_in, μ_out, expected):
 
     assert isinstance(result, np.ndarray)
     assert result.shape == expected.shape
-    assert_allclose(result, expected)
+    assert_allclose(result, expected / LS_MEAN_REFLECTANCE)
     assert_allclose(result, material.brdf(μ_out, μ_in))
 
     material = replace(material, albedo=0.0)
     assert_allclose(material.brdf(μ_in, μ_out), 0.0)
+
+
+@pytest.mark.parametrize(
+    'material_type', [LommelSeeligerMaterial, LSLMaterial]
+)
+def test_normalized_ls_material_preserves_default_albedo(material_type):
+    material = material_type(100.0)
+
+    assert material.albedo == 0.3
+    assert material.albedo / LS_MEAN_REFLECTANCE > 1.0
+
+
+@pytest.mark.parametrize(
+    ('material_type', 'options', 'limit'),
+    [
+        (LommelSeeligerMaterial, {}, 2.0 * LS_MEAN_REFLECTANCE),
+        (
+            LSLMaterial, {'lambert_fraction': 0.0},
+            2.0 * LS_MEAN_REFLECTANCE,
+        ),
+        (
+            LSLMaterial, {'lambert_fraction': 0.1},
+            1.0 / (0.1 + 0.9 / (2.0 * LS_MEAN_REFLECTANCE)),
+        ),
+        (
+            LSLMaterial, {'lambert_fraction': 0.8},
+            1.0 / (0.8 + 0.2 / (2.0 * LS_MEAN_REFLECTANCE)),
+        ),
+        (LSLMaterial, {'lambert_fraction': 1.0}, 1.0),
+    ],
+)
+def test_normalized_ls_material_warns_above_directional_reflectance_limit(
+    material_type, options, limit,
+):
+    allowed = np.nextafter(limit, 0.0) if limit == 1.0 else limit
+    material = material_type(100.0, albedo=allowed, **options)
+    above_limit = np.nextafter(limit, np.inf)
+
+    assert material.albedo == allowed
+    if limit == 1.0:
+        with pytest.raises(ValueError, match='albedo'):
+            material_type(100.0, albedo=above_limit, **options)
+        return
+
+    with pytest.warns(UserWarning, match='reflectance can exceed one'):
+        warned = material_type(100.0, albedo=above_limit, **options)
+    with pytest.warns(UserWarning, match='reflectance can exceed one'):
+        updated = replace(material, albedo=above_limit)
+
+    assert warned.albedo == above_limit
+    assert updated.albedo == above_limit
+    assert np.all(np.isfinite(warned.brdf(np.array(1.0), np.array(1.0))))
+    assert material.albedo == allowed
+
+
+def test_lsl_fraction_update_warns_about_directional_reflectance():
+    material = LSLMaterial(100.0, albedo=0.7, lambert_fraction=0.8)
+
+    with pytest.warns(UserWarning, match='reflectance can exceed one'):
+        updated = replace(material, lambert_fraction=0.0)
+
+    assert updated.lambert_fraction == 0.0
+    assert updated.albedo == 0.7
+    assert material.lambert_fraction == 0.8
+    assert material.albedo == 0.7
