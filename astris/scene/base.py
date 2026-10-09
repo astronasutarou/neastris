@@ -557,6 +557,47 @@ class BaseScene(ABC):
 
         return self._direction_mu(t, self.observer_direction)
 
+    def relative_azimuth(self, t: float | NDArray) -> NDArray:
+        """Return signed Sun-to-observer azimuth differences on each facet.
+
+        Directions toward the Sun and observer are projected onto the
+        facet's tangent plane. Positive angles follow the right-hand
+        rule around its outward normal. If either direction is parallel
+        to the normal, the azimuth difference is defined as zero.
+        Occultation does not affect these geometric angles.
+
+        Arguments:
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial model
+                geometry. Scalar input is evaluated as one sampling time.
+
+        Returns:
+            NDArray:
+                Signed angles in [-pi, pi] radians with shape (N, T),
+                in facet and sampling-time order. Scalar input gives
+                shape (N, 1), preserving singleton and empty time axes.
+        """
+
+        nx = self.solar_mu(t)
+        ny = self._direction_mu(t, np.array([0.0, 1.0, 0.0]))
+        nz = self._direction_mu(t, np.array([0.0, 0.0, 1.0]))
+        cos_phase = np.cos(self.phase_angle)
+        sin_phase = np.sin(self.phase_angle)
+        observer_transverse = cos_phase * ny - sin_phase * nx
+
+        # Equivalent to cos(phase_angle) - solar_mu * observer_mu,
+        # avoiding cancellation near a direction parallel to the normal.
+        tangent_dot = ny * observer_transverse + cos_phase * nz**2
+        angle = np.arctan2(nz * sin_phase, tangent_dot)
+
+        tolerance = 16 * np.finfo(np.float64).eps
+        parallel = (
+            (np.hypot(ny, nz) <= tolerance)
+            | (np.hypot(observer_transverse, nz) <= tolerance)
+        )
+        return np.where(parallel, 0.0, angle)
+
     def _direction_mu(self, t: float | NDArray, direction: NDArray) -> NDArray:
         """Return signed incidence cosines toward an external-frame direction.
 
