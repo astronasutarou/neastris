@@ -59,9 +59,10 @@ def _body_builder(builder: Callable[_P, NDArray]) -> Callable[_P, Body]:
             raise ValueError('transform_matrix must contain finite values')
         arguments['transform_matrix'] = matrix
 
-        facets = [Facet(vertices) for vertices in builder(
-            *bound.args, **bound.kwargs
-        )]
+        facets = [
+            Facet(vertices)
+            for vertices in builder(*bound.args, **bound.kwargs)
+        ]
         return Body(
             facets=facets,
             material=arguments['material'](

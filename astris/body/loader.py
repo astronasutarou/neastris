@@ -68,9 +68,10 @@ def _read_damit(
 
     if hasattr(source, 'read'):
         text = source.read()
-    elif isinstance(source, str) and source.lower().startswith(
-        ('http://', 'https://')
-    ):
+    elif isinstance(source, str) and source.lower().startswith((
+        'http://',
+        'https://',
+    )):
         with urlopen(source, timeout=30) as response:
             text = response.read()
     elif isinstance(source, (str, Path)):
@@ -84,7 +85,8 @@ def _read_damit(
         raise TypeError('source must provide text or bytes')
 
     rows = [
-        line.split() for line in text.lstrip('\ufeff').splitlines()
+        line.split()
+        for line in text.lstrip('\ufeff').splitlines()
         if line.strip()
     ]
     if not rows or len(rows[0]) != 2:
@@ -103,16 +105,19 @@ def _read_damit(
         raise ValueError('DAMIT vertex and facet rows must have three values')
 
     try:
-        vertices = np.asarray(rows[1:1 + vertex_count], dtype=np.float64)
+        vertices = np.asarray(rows[1 : 1 + vertex_count], dtype=np.float64)
     except ValueError as error:
         raise ValueError('DAMIT vertex coordinates must be numeric') from error
     if not np.all(np.isfinite(vertices)):
         raise ValueError('DAMIT vertex coordinates must be finite')
     try:
-        indices = np.asarray([
-            [int(value) for value in row]
-            for row in rows[1 + vertex_count:]
-        ], dtype=np.int64)
+        indices = np.asarray(
+            [
+                [int(value) for value in row]
+                for row in rows[1 + vertex_count :]
+            ],
+            dtype=np.int64,
+        )
     except (ValueError, OverflowError) as error:
         raise ValueError('DAMIT facet indices must be integers') from error
     if np.any(indices < 1) or np.any(indices > vertex_count):

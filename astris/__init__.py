@@ -2,7 +2,10 @@
 # -*- coding: utf-8 -*-
 
 from .material import (
-    BaseMaterial, LambertMaterial, LommelSeeligerMaterial, LSLMaterial,
+    BaseMaterial,
+    LambertMaterial,
+    LommelSeeligerMaterial,
+    LSLMaterial,
 )
 from .facet import Facet
 from .body import Body

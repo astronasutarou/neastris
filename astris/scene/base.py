@@ -32,7 +32,8 @@ def _normalize_phase_angle(phase_angle: float) -> float:
 
     angle = np.asarray(phase_angle, dtype=np.float64)
     if (
-        angle.ndim != 0 or not np.isfinite(angle)
+        angle.ndim != 0
+        or not np.isfinite(angle)
         or not -np.pi <= angle <= np.pi
     ):
         raise ValueError('phase_angle must lie in [-pi, pi] radians')
@@ -592,9 +593,8 @@ class BaseScene(ABC):
         angle = np.arctan2(nz * sin_phase, tangent_dot)
 
         tolerance = 16 * np.finfo(np.float64).eps
-        parallel = (
-            (np.hypot(ny, nz) <= tolerance)
-            | (np.hypot(observer_transverse, nz) <= tolerance)
+        parallel = (np.hypot(ny, nz) <= tolerance) | (
+            np.hypot(observer_transverse, nz) <= tolerance
         )
         return np.where(parallel, 0.0, angle)
 
@@ -749,7 +749,9 @@ class BaseScene(ABC):
         active = (μ_in > 0.0) & (μ_out > 0.0)
         brdf = np.zeros_like(μ_in)
         brdf[active] = self.body.material.brdf(
-            μ_in[active], μ_out[active], φ[active],
+            μ_in[active],
+            μ_out[active],
+            φ[active],
         )
 
         return (

@@ -77,7 +77,9 @@ def fibonacci_sphere(
 
 
 def random_convex_shape(
-    n_samples: int = 200, random_seed: int = 42, sigma: float = 0.05,
+    n_samples: int = 200,
+    random_seed: int = 42,
+    sigma: float = 0.05,
 ) -> NDArray:
     """Return a centered convex mesh from random spherical coordinates.
 

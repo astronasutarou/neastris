@@ -45,7 +45,8 @@ class SmoothSurface:
         """
 
         shape = np.broadcast_shapes(
-            np.shape(solar_mu), np.shape(observer_mu),
+            np.shape(solar_mu),
+            np.shape(observer_mu),
             np.shape(relative_azimuth),
         )
         return np.ones(shape, dtype=np.float64)
@@ -95,11 +96,13 @@ class CraterSurface:
         crater's self-absorption ratio. The result lies in [emissivity, 1].
         """
 
-        s = sin(self.opening_angle / 2.0)**2
+        s = sin(self.opening_angle / 2.0) ** 2
         reflected_fraction = (1.0 - self.emissivity) * s
         # (1 - beta) / (1 - S) = 1 / (1 - reflected_fraction).
         return self.emissivity * (
-            1.0 + self.covering_factor * reflected_fraction
+            1.0
+            + self.covering_factor
+            * reflected_fraction
             / (1.0 - reflected_fraction)
         )
 
@@ -130,7 +133,8 @@ class CraterSurface:
         """
 
         shape = np.broadcast_shapes(
-            np.shape(solar_mu), np.shape(observer_mu),
+            np.shape(solar_mu),
+            np.shape(observer_mu),
             np.shape(relative_azimuth),
         )
         return np.ones(shape, dtype=np.float64)

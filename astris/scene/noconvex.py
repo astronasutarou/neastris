@@ -127,7 +127,8 @@ class Scene(BaseScene):
             object.__setattr__(self, '_thermal_input_coefficients', coeff)
             object.__setattr__(self, '_thermal_input_phase', phase)
         coeff, phase = _compute_directional_parameters(
-            self, raycaster,
+            self,
+            raycaster,
             observer_direction(spin_phase, self.pole, self.phase_angle),
         )
         object.__setattr__(self, '_observer_visibility_coefficients', coeff)
@@ -297,7 +298,8 @@ class Scene(BaseScene):
         if temperature is None:
             absorbed_flux = self.thermal_input * self.q0 / 2.0
             temperature = thermal._coupled_equilibrium_temperature(
-                self.body.material.emissivity, self._thermal_coupling,
+                self.body.material.emissivity,
+                self._thermal_coupling,
                 absorbed_flux,
             )
             temperature.setflags(write=False)
@@ -340,9 +342,13 @@ class Scene(BaseScene):
                 for order in range(1, self.expansion_order + 1)
             ])
             amplitude, delay = thermal._coupled_thermal_response(
-                material.thermal_inertia, material.emissivity,
+                material.thermal_inertia,
+                material.emissivity,
                 self.equilibrium_temperature,
-                frequency, self._thermal_coupling, forcing, phase,
+                frequency,
+                self._thermal_coupling,
+                forcing,
+                phase,
             )
         else:
             shape = (len(self.body.facets), 0)

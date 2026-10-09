@@ -47,8 +47,11 @@ class BaseMaterial(ABC):
         """Validate the surface thermal and optical properties."""
 
         for name in (
-            'thermal_inertia', 'specific_heat_capacity', 'density',
-            'albedo', 'emissivity',
+            'thermal_inertia',
+            'specific_heat_capacity',
+            'density',
+            'albedo',
+            'emissivity',
         ):
             value = np.asarray(getattr(self, name), dtype=np.float64)
             if value.ndim != 0:
