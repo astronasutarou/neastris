@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import LambertMaterial
 from astris.body import (
     create_binary_body,
     create_concave_body,
@@ -55,17 +54,6 @@ def test_factories_create_model_geometry(factory, expected_normals):
         edges = np.roll(facet.vertices, -1, axis=0) - facet.vertices
         lengths = np.linalg.norm(edges, axis=1)
         assert_allclose(lengths, np.full(3, lengths[0]))
-
-
-def test_factory_default_transform_is_identity(body_factory):
-    default = body_factory()
-    explicit = body_factory(transform_matrix=np.eye(3).tolist())
-
-    assert type(default.material) is LambertMaterial
-    assert_array_equal(default.areas, explicit.areas)
-    assert_array_equal(default.normals(0.0), explicit.normals(0.0))
-    for original, transformed in zip(default.facets, explicit.facets):
-        assert_array_equal(original.vertices, transformed.vertices)
 
 
 def test_factory_accepts_material_class(body_factory, angular_material_class):

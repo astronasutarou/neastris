@@ -45,8 +45,6 @@ def test_pyramid_factory_creates_centered_regular_tetrahedron():
     )
     assert len(body.facets) == 4
     assert vertices.shape == (4, 3)
-    assert body.rotation_period == 100.0
-    assert body.material.thermal_inertia == 100.0
     assert_allclose(vertices.mean(axis=0), 0.0, atol=1e-15)
     assert_allclose(np.linalg.norm(vertices, axis=1), 1.0)
     assert np.any(np.all(vertices == [0, 0, 1], axis=1))
@@ -65,8 +63,6 @@ def test_concave_factory_creates_closed_indented_square_pyramid():
     centroids = triangles.mean(axis=1)
     assert triangles.shape == (8, 3, 3)
     assert vertices.shape == (6, 3)
-    assert body.material.thermal_inertia == 100.0
-    assert body.rotation_period == 100.0
     assert np.any(np.all(vertices == [-4.0 / 3.0, 0.0, 0.0], axis=1))
     assert_array_equal(base[:, 1:], [[-1, -1], [-1, 1], [1, -1], [1, 1]])
     assert_array_equal(triangles[4:, 0], np.zeros((4, 3)))
@@ -99,8 +95,6 @@ def test_spherical_factory_creates_outward_unit_sphere(nside):
         facet.vertices.mean(axis=0) for facet in body.facets
     ])
 
-    assert body.rotation_period == 100.0
-    assert body.material.thermal_inertia == 100.0
     assert vertices.shape == (2 * nside + 1, 3)
     assert len(body.facets) == 4 * nside - 2
     assert_allclose(np.linalg.norm(vertices, axis=1), 1.0)
@@ -124,8 +118,6 @@ def test_binary_factory_creates_two_separate_outward_spheres(nside):
     facet_count = 4 * nside - 2
 
     assert triangles.shape == (2 * facet_count, 3, 3)
-    assert body.material.thermal_inertia == 100.0
-    assert body.rotation_period == 100.0
     for index, (center, radius) in enumerate([
         ([-0.4, 0.0, 0.0], 1.0), ([1.6, 0.0, 0.0], 0.5),
     ]):

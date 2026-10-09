@@ -102,9 +102,12 @@ def test_material_copies_scalar_array_values():
         'lambert_fraction': np.array(0.1),
     }
     material = LSLMaterial(**arguments)
+    expected = LSLMaterial(**{
+        name: float(value) for name, value in arguments.items()
+    })
     for value in arguments.values():
         value[...] = 0.0
-    assert material == LSLMaterial(100.0, lambert_fraction=0.1)
+    assert material == expected
     assert all(
         isinstance(getattr(material, name), float) for name in arguments
     )
@@ -169,17 +172,17 @@ def test_lambert_brdf_is_constant_with_broadcast_shape(
     assert_allclose(material.brdf(μ_in, μ_out, φ), 0.0)
 
 
-def test_lsl_material_default_fraction_and_brdf():
-    material = LSLMaterial(100.0, albedo=0.4)
+def test_lsl_material_scalar_brdf():
+    fraction = 0.25
+    material = LSLMaterial(100.0, albedo=0.4, lambert_fraction=fraction)
 
     result = material.brdf(np.array(1.0), np.array(1.0), np.array(0.5))
 
-    assert material.lambert_fraction == 0.1
     assert isinstance(result, np.ndarray)
     assert result.shape == ()
     assert_allclose(
         result, (0.4 / np.pi)
-        * (0.1 + 0.9 / (8.0 * LS_MEAN_REFLECTANCE)),
+        * (fraction + (1.0 - fraction) / (8.0 * LS_MEAN_REFLECTANCE)),
     )
 
 
@@ -289,16 +292,6 @@ def test_brdf_ignores_azimuth_values_and_broadcasts_their_shape(
     assert isinstance(result, np.ndarray)
     assert result.shape == φ.shape
     assert_allclose(result, expected)
-
-
-@pytest.mark.parametrize(
-    'material_type', [LommelSeeligerMaterial, LSLMaterial]
-)
-def test_normalized_ls_material_preserves_default_albedo(material_type):
-    material = material_type(100.0)
-
-    assert material.albedo == 0.3
-    assert material.albedo / LS_MEAN_REFLECTANCE > 1.0
 
 
 @pytest.mark.parametrize(

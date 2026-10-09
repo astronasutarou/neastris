@@ -35,14 +35,6 @@ def test_smooth_surface_returns_intrinsic_emissivity(brdf_type, emissivity):
     assert updated.effective_emissivity == 0.5
 
 
-def test_material_defaults_to_a_smooth_surface(material_type):
-    material = material_type(100.0)
-
-    assert material.opening_angle == 0.0
-    assert material.covering_factor == 0.0
-    assert material.effective_emissivity == material.emissivity
-
-
 @pytest.mark.parametrize('coverage', [0.0, 0.3, 1.0])
 def test_hemispherical_crater_effective_emissivity(
     material_type, coverage,

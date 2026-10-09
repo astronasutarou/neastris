@@ -112,19 +112,23 @@ def test_tessellation_rejects_invalid_or_degenerate_points(points):
 def test_random_convex_shape_samples_uniform_directions_and_normal_radii(
     monkeypatch,
 ):
+    sigma = 0.1
+
     def check_samples(points):
         assert points.shape == (50000, 3)
         radii = np.linalg.norm(points, axis=1)
         directions = points / radii[..., np.newaxis]
         assert radii.mean() == pytest.approx(1.0, abs=0.001)
-        assert radii.std() == pytest.approx(0.05, abs=0.001)
+        assert radii.std() == pytest.approx(sigma, abs=0.001)
         assert_allclose(directions.mean(axis=0), 0.0, atol=0.01)
         assert_allclose((directions**2).mean(axis=0), 1.0 / 3.0, atol=0.006)
         return tessellation(points[:64])
 
     monkeypatch.setattr('astris.geometry.shape.tessellation', check_samples)
 
-    triangles = random_convex_shape(n_samples=50000, random_seed=0)
+    triangles = random_convex_shape(
+        n_samples=50000, random_seed=0, sigma=sigma,
+    )
 
     assert_allclose(triangles.mean(axis=1).mean(axis=0), 0.0, atol=1e-15)
 

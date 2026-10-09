@@ -160,22 +160,28 @@ def test_reflection_avoids_unilluminated_or_hidden_facets(
 
 
 @pytest.mark.parametrize(
-    ('material_class', 'coefficient'),
+    ('material_class', 'options', 'coefficient'),
     [
         (
             LommelSeeligerMaterial,
+            {},
             1.0 / (8.0 * (1.0 - np.log(2.0))),
         ),
         (
             LSLMaterial,
-            0.1 / 2.0 + 0.9 / (8.0 * (1.0 - np.log(2.0))),
+            {'lambert_fraction': 0.4},
+            0.4 / 2.0 + 0.6 / (8.0 * (1.0 - np.log(2.0))),
         ),
     ],
 )
 def test_reflection_includes_incidence_and_projection(
-    material_class, coefficient,
+    material_class, options, coefficient,
 ):
-    body = create_single_facet_body(material=material_class)
+    body = Body(
+        create_single_facet_body().facets,
+        material_class(100.0, **options),
+        rotation_period=4.0,
+    )
     scene = ConvexScene(body, 1.0, phase_angle=np.pi / 3)
 
     intensity = scene.reflected_intensity(0.0)

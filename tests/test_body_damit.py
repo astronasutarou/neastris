@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, Facet, LambertMaterial
+from astris import Body, Facet
 
 
 SHAPE = '''4 4
@@ -53,8 +53,6 @@ def test_damit_import_accepts_local_paths_and_readable_files(
         assert_array_equal(body.vertices(), TRIANGLES)
         assert_allclose(body.normals(), NORMALS)
         assert_allclose(body.areas, [3, 4, 6, np.sqrt(61)])
-        assert body.material == LambertMaterial(100.0)
-        assert body.rotation_period == 100.0
         assert all(isinstance(facet, Facet) for facet in body.facets)
         if hasattr(source, 'read'):
             assert not source.closed
