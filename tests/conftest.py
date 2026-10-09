@@ -9,6 +9,7 @@ from astris import (
     BaseMaterial, Body, ConvexScene, Facet, LambertMaterial, Scene,
 )
 from astris.geometry import Raycaster
+from astris.material import SmoothSurface
 
 
 @pytest.fixture
@@ -16,7 +17,7 @@ def angular_material_class():
     """Material class with a symmetric, angle-dependent reflection law."""
 
     @dataclass(frozen=True)
-    class AngularMaterial(BaseMaterial):
+    class AngularMaterial(SmoothSurface, BaseMaterial):
         def brdf(self, μ_in, μ_out, φ):
             return (self.albedo / np.pi) * (
                 1.0 + (μ_in - 2.0 / 3.0) * (μ_out - 2.0 / 3.0)

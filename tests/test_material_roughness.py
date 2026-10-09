@@ -1,12 +1,15 @@
 """Checks for spherical-crater roughness and its material interface."""
 
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError, dataclass, replace
 
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from astris import LambertMaterial, LommelSeeligerMaterial, LSLMaterial
+from astris.material import (
+    BaseMaterial, LambertBRDF, LommelSeeligerBRDF, LSLBRDF, SmoothSurface,
+)
 
 
 @pytest.fixture(params=[LambertMaterial, LommelSeeligerMaterial, LSLMaterial])
@@ -14,6 +17,22 @@ def material_type(request):
     """Reflection materials sharing the crater roughness parameters."""
 
     return request.param
+
+
+@pytest.mark.parametrize(
+    'brdf_type', [LambertBRDF, LommelSeeligerBRDF, LSLBRDF],
+)
+@pytest.mark.parametrize('emissivity', [0.2, 0.7, 1.0])
+def test_smooth_surface_returns_intrinsic_emissivity(brdf_type, emissivity):
+    @dataclass(frozen=True)
+    class SmoothMaterial(brdf_type, SmoothSurface, BaseMaterial):
+        pass
+
+    material = SmoothMaterial(100.0, emissivity=emissivity)
+    updated = replace(material, emissivity=0.5)
+
+    assert material.effective_emissivity == emissivity
+    assert updated.effective_emissivity == 0.5
 
 
 def test_material_defaults_to_a_smooth_surface(material_type):
@@ -151,41 +170,30 @@ def test_crater_parameters_preserve_positional_lsl_arguments():
 
 
 @pytest.mark.parametrize(
-    ('angle', 'coverage'), [(0.0, 0.0), (0.0, 1.0), (np.pi / 2, 0.0)],
+    'surface_type',
+    [SmoothSurface, LambertMaterial, LommelSeeligerMaterial, LSLMaterial],
 )
-def test_smooth_beaming_is_unity_with_broadcast_inputs(angle, coverage):
-    material = LambertMaterial(
-        100.0, opening_angle=angle, covering_factor=coverage,
-    )
-    actual = material.beaming_factor(
-        np.array([[-0.2], [0.7]]), np.array([0.1, 0.5, 0.9]), np.zeros(3),
-    )
-
-    assert_array_equal(actual, np.ones((2, 3)))
-
-
-def test_crater_beaming_requires_a_beaming_law(material_type):
-    material = material_type(
-        100.0, opening_angle=np.pi / 2, covering_factor=0.5,
-    )
-
-    with pytest.raises(NotImplementedError, match='beaming law'):
-        material.beaming_factor(np.ones((2, 1)), np.ones(3), np.zeros(3))
-
-
 @pytest.mark.parametrize(
     ('solar_mu', 'observer_mu', 'azimuth', 'shape'),
     [
         (np.array(1.0), np.array(0.5), np.array(0.2), ()),
         (np.empty((1, 0)), np.ones((2, 1)), np.empty((1, 0)), (2, 0)),
+        (
+            np.array([[-0.2], [0.7]]), np.array([0.1, 0.5, 0.9]),
+            np.zeros(3), (2, 3),
+        ),
     ],
+    ids=['scalar', 'empty', 'broadcast'],
 )
-def test_smooth_beaming_preserves_scalar_and_empty_shapes(
-    material_type, solar_mu, observer_mu, azimuth, shape,
+def test_surface_beaming_is_unity_with_broadcast_shape(
+    surface_type, solar_mu, observer_mu, azimuth, shape,
 ):
-    result = material_type(100.0).beaming_factor(
-        solar_mu, observer_mu, azimuth,
+    surface = (
+        SmoothSurface() if surface_type is SmoothSurface else surface_type(
+            100.0, opening_angle=np.pi / 2, covering_factor=0.5,
+        )
     )
+    result = surface.beaming_factor(solar_mu, observer_mu, azimuth)
 
     assert isinstance(result, np.ndarray)
     assert result.shape == shape

@@ -6,27 +6,29 @@ from dataclasses import dataclass
 
 from .base import BaseMaterial
 from .brdf import LambertBRDF, LommelSeeligerBRDF, LSLBRDF
+from .surface import CraterSurface
 
 __all__ = ['LambertMaterial', 'LommelSeeligerMaterial', 'LSLMaterial']
 
 
 @dataclass(frozen=True)
-class LambertMaterial(LambertBRDF, BaseMaterial):
+class LambertMaterial(LambertBRDF, CraterSurface, BaseMaterial):
     """Surface material with a constant Lambert BRDF of albedo / pi.
 
     Thermal properties and constructor arguments follow BaseMaterial.
+    Crater parameters follow CraterSurface.
     """
 
     pass
 
 
 @dataclass(frozen=True)
-class LommelSeeligerMaterial(LommelSeeligerBRDF, BaseMaterial):
+class LommelSeeligerMaterial(LommelSeeligerBRDF, CraterSurface, BaseMaterial):
     """Surface material with a normalized Lommel-Seeliger reflection law.
 
-    Other constructor arguments follow BaseMaterial. The LS coefficient
-    is albedo / C, where C = 2 * (1 - ln(2)) / 3. It is a normalization
-    coefficient and can exceed one.
+    Other constructor arguments follow BaseMaterial and CraterSurface.
+    The LS coefficient is albedo / C, where C = 2 * (1 - ln(2)) / 3.
+    It is a normalization coefficient and can exceed one.
 
     Arguments:
         albedo (float):
@@ -39,11 +41,12 @@ class LommelSeeligerMaterial(LommelSeeligerBRDF, BaseMaterial):
 
 
 @dataclass(frozen=True)
-class LSLMaterial(LSLBRDF, BaseMaterial):
+class LSLMaterial(LSLBRDF, CraterSurface, BaseMaterial):
     """Surface material mixing Lambert and Lommel-Seeliger reflection.
 
     Both components have hemispherical–hemispherical reflectance equal
-    to albedo. Other constructor arguments follow BaseMaterial.
+    to albedo. Other constructor arguments follow BaseMaterial and
+    CraterSurface.
 
     Arguments:
         albedo (float):

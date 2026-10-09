@@ -1,6 +1,6 @@
 """Checks for material parameters that keep thermal response defined."""
 
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError, dataclass, replace
 
 import numpy as np
 import pytest
@@ -9,6 +9,7 @@ from numpy.testing import assert_allclose
 from astris import (
     BaseMaterial, LambertMaterial, LommelSeeligerMaterial, LSLMaterial,
 )
+from astris.material import LambertBRDF, SmoothSurface
 
 
 LS_MEAN_REFLECTANCE = 2.0 * (1.0 - np.log(2.0)) / 3.0
@@ -117,9 +118,28 @@ def test_material_accepts_albedo_boundaries(
     assert material.albedo == albedo
 
 
-def test_base_material_requires_a_reflection_law():
-    with pytest.raises(TypeError, match='brdf'):
-        BaseMaterial(100.0)
+@pytest.mark.parametrize(
+    ('mixin', 'missing'),
+    [(SmoothSurface, 'brdf'), (LambertBRDF, 'effective_emissivity')],
+)
+def test_base_material_requires_reflection_and_surface_models(mixin, missing):
+    @dataclass(frozen=True)
+    class IncompleteMaterial(mixin, BaseMaterial):
+        pass
+
+    with pytest.raises(TypeError, match=missing):
+        IncompleteMaterial(100.0)
+
+
+def test_base_material_requires_a_beaming_law():
+    @dataclass(frozen=True)
+    class MaterialWithoutBeaming(LambertBRDF, BaseMaterial):
+        @property
+        def effective_emissivity(self):
+            return self.emissivity
+
+    with pytest.raises(TypeError, match='beaming_factor'):
+        MaterialWithoutBeaming(100.0)
 
 
 @pytest.mark.parametrize(

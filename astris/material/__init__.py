@@ -4,6 +4,7 @@
 
 from .base import BaseMaterial
 from .brdf import LambertBRDF, LommelSeeligerBRDF, LSLBRDF
+from .surface import SmoothSurface, CraterSurface
 from .materials import LambertMaterial, LommelSeeligerMaterial, LSLMaterial
 
 __all__ = [
@@ -11,6 +12,8 @@ __all__ = [
     'LambertBRDF',
     'LommelSeeligerBRDF',
     'LSLBRDF',
+    'SmoothSurface',
+    'CraterSurface',
     'LambertMaterial',
     'LommelSeeligerMaterial',
     'LSLMaterial',

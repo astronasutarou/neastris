@@ -1,12 +1,12 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Shared thermal properties and the abstract reflection interface."""
+"""Shared thermal properties and abstract surface interfaces."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
-from math import isfinite, sin
+from dataclasses import dataclass
+from math import isfinite
 
 import numpy as np
 from numpy.typing import NDArray
@@ -35,13 +35,6 @@ class BaseMaterial(ABC):
         emissivity (float):
             Dimensionless thermal emissivity in (0, 1].
             Defaults to 0.7.
-        opening_angle (float):
-            Opening half-angle of spherical-section craters in radians,
-            in [0, pi/2]. Zero is flat and pi/2 is hemispherical.
-            Keyword-only; defaults to 0.0.
-        covering_factor (float):
-            Fraction of the facet's projected area covered by crater
-            openings, in [0, 1]. Keyword-only; defaults to 0.0.
     """
 
     thermal_inertia: float
@@ -49,15 +42,13 @@ class BaseMaterial(ABC):
     density: float = 700.0
     albedo: float = 0.3
     emissivity: float = 0.7
-    opening_angle: float = field(default=0.0, kw_only=True)
-    covering_factor: float = field(default=0.0, kw_only=True)
 
     def __post_init__(self) -> None:
         """Validate the surface thermal and optical properties."""
 
         for name in (
             'thermal_inertia', 'specific_heat_capacity', 'density',
-            'albedo', 'emissivity', 'opening_angle', 'covering_factor',
+            'albedo', 'emissivity',
         ):
             value = np.asarray(getattr(self, name), dtype=np.float64)
             if value.ndim != 0:
@@ -69,29 +60,15 @@ class BaseMaterial(ABC):
             raise ValueError('albedo must lie in [0, 1)')
         if not 0.0 < self.emissivity <= 1.0:
             raise ValueError('emissivity must lie in (0, 1]')
-        if not 0.0 <= self.opening_angle <= np.pi / 2.0:
-            raise ValueError('opening_angle must lie in [0, pi/2] radians')
-        if not 0.0 <= self.covering_factor <= 1.0:
-            raise ValueError('covering_factor must lie in [0, 1]')
 
     @property
+    @abstractmethod
     def effective_emissivity(self) -> float:
-        """Return the rough surface's effective emissivity.
+        """Return the surface model's dimensionless effective emissivity."""
 
-        This is emissivity * (1 - fc + fc * (1 - beta) / (1 - S)),
-        where fc is covering_factor, S = sin(opening_angle / 2)**2,
-        and beta = emissivity * S / (1 - (1 - emissivity) * S) is the
-        crater's self-absorption ratio. The result lies in [emissivity, 1].
-        """
+        raise NotImplementedError
 
-        s = sin(self.opening_angle / 2.0)**2
-        reflected_fraction = (1.0 - self.emissivity) * s
-        # (1 - beta) / (1 - S) = 1 / (1 - reflected_fraction).
-        return self.emissivity * (
-            1.0 + self.covering_factor * reflected_fraction
-            / (1.0 - reflected_fraction)
-        )
-
+    @abstractmethod
     def beaming_factor(
         self,
         solar_mu: NDArray,
@@ -99,8 +76,6 @@ class BaseMaterial(ABC):
         relative_azimuth: NDArray,
     ) -> NDArray:
         """Return dimensionless angular thermal-beaming factors.
-
-        Smooth surfaces have unit beaming factors.
 
         Arguments:
             solar_mu (NDArray):
@@ -116,21 +91,9 @@ class BaseMaterial(ABC):
         Returns:
             NDArray:
                 Beaming factors with the broadcast shape of all inputs.
-
-        Raises:
-            NotImplementedError:
-                Nonzero crater roughness requires a beaming law.
         """
 
-        if self.opening_angle > 0.0 and self.covering_factor > 0.0:
-            raise NotImplementedError(
-                'a beaming law for crater roughness is not implemented'
-            )
-        shape = np.broadcast_shapes(
-            np.shape(solar_mu), np.shape(observer_mu),
-            np.shape(relative_azimuth),
-        )
-        return np.ones(shape, dtype=np.float64)
+        raise NotImplementedError
 
     @abstractmethod
     def brdf(self, μ_in: NDArray, μ_out: NDArray, φ: NDArray) -> NDArray:
