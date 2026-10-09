@@ -33,7 +33,7 @@ class LommelSeeligerMaterial(LommelSeeligerBRDF, CraterSurface, BaseMaterial):
     Arguments:
         albedo (float):
             Hemispherical–hemispherical reflectance in [0, 1).
-            Defaults to 0.3. Values above 2 * C emit UserWarning because
+            Defaults to 0.15. Values above 2 * C emit UserWarning because
             directional–hemispherical reflectance can exceed one.
     """
 
@@ -50,7 +50,7 @@ class LSLMaterial(LSLBRDF, CraterSurface, BaseMaterial):
 
     Arguments:
         albedo (float):
-            Hemispherical–hemispherical reflectance. Defaults to 0.3.
+            Hemispherical–hemispherical reflectance. Defaults to 0.15.
             Must lie in [0, 1). Values above
             1 / (f + (1 - f) / (2 * C)) emit UserWarning because
             directional–hemispherical reflectance can exceed one.

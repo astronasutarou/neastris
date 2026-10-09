@@ -31,17 +31,17 @@ class BaseMaterial(ABC):
             Defaults to 700.0 kg/m³.
         albedo (float):
             Dimensionless hemispherical–hemispherical reflectance in
-            [0, 1). Defaults to 0.3.
+            [0, 1). Defaults to 0.15.
         emissivity (float):
             Dimensionless thermal emissivity in (0, 1].
-            Defaults to 0.7.
+            Defaults to 0.85.
     """
 
     thermal_inertia: float
     specific_heat_capacity: float = 2000.0
     density: float = 700.0
-    albedo: float = 0.3
-    emissivity: float = 0.7
+    albedo: float = 0.15
+    emissivity: float = 0.85
 
     def __post_init__(self) -> None:
         """Validate the surface thermal and optical properties."""
