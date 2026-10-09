@@ -1,5 +1,7 @@
 """Checks for projected areas and per-facet radiant intensities."""
 
+from dataclasses import dataclass
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -108,6 +110,35 @@ def test_reflected_intensity_uses_material_brdf(
 
     assert actual.shape == (1, phase.size)
     assert_allclose(actual[0], expected, atol=1e-12)
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize('phase_angle', [-np.pi / 3, np.pi / 3])
+def test_reflected_intensity_uses_signed_relative_azimuth(
+    scene_type, phase_angle,
+):
+    @dataclass(frozen=True)
+    class AzimuthMaterial(LambertMaterial):
+        def brdf(self, μ_in, μ_out, φ):
+            return super().brdf(μ_in, μ_out, φ) * (1.0 + 0.2 * np.sin(φ))
+
+    facet = Facet([(0, 0, 0), (0, 1, 0), (-1, 0, 1)])
+    body = Body([facet], AzimuthMaterial(100.0, albedo=0.4), 4.0)
+    options = {'n_sampling': 64} if scene_type is Scene else {}
+    scene = scene_type(body, 1.0, phase_angle=phase_angle, **options)
+    times = np.array([0.0, 0.25, 0.75, 1.5])
+    φ = scene.relative_azimuth(times)
+    active = (scene.solar_mu(times) > 0) & (scene.observer_mu(times) > 0)
+    expected = (
+        scene.solar_flux * (body.material.albedo / np.pi)
+        * (1.0 + 0.2 * np.sin(φ)) * scene.thermal_input_factor(times)
+        * scene.projected_area(times)
+    )
+
+    assert np.any(np.abs(φ[active]) > 0.1)
+    assert_allclose(
+        scene.reflected_intensity(times), np.where(active, expected, 0.0),
+    )
 
 
 @pytest.mark.parametrize('scene_type', [ConvexScene, Scene])

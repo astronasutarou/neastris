@@ -44,8 +44,7 @@ def _warn_ls_reflectance(albedo: float, lambert_fraction: float = 0.0) -> None:
 class BaseMaterial(ABC):
     """Immutable abstract surface material with thermal properties and a BRDF.
 
-    Reflection depends on incidence and emergence cosines; azimuthal
-    dependence is omitted.
+    The BRDF takes incidence and emergence cosines and a relative azimuth.
 
     Arguments:
         thermal_inertia (float):
@@ -160,7 +159,7 @@ class BaseMaterial(ABC):
         return np.ones(shape, dtype=np.float64)
 
     @abstractmethod
-    def brdf(self, μ_in: NDArray, μ_out: NDArray) -> NDArray:
+    def brdf(self, μ_in: NDArray, μ_out: NDArray, φ: NDArray) -> NDArray:
         """Return the bidirectional reflectance distribution in sr⁻¹.
 
         Arguments:
@@ -170,11 +169,14 @@ class BaseMaterial(ABC):
             μ_out (NDArray):
                 Cosines of the angles between the surface normal and
                 the outgoing direction. Must broadcast with μ_in.
+            φ (NDArray):
+                Signed incident-to-outgoing azimuth differences around
+                the surface normal, in [-pi, pi] radians. Must broadcast
+                with μ_in and μ_out.
 
         Returns:
             NDArray:
-                BRDF values with the broadcast shape of μ_in and μ_out.
-                Azimuthal dependence is omitted.
+                BRDF values with the broadcast shape of all three inputs.
         """
 
         raise NotImplementedError
@@ -227,7 +229,7 @@ class LambertMaterial(BaseMaterial):
     Thermal properties and constructor arguments follow BaseMaterial.
     """
 
-    def brdf(self, μ_in: NDArray, μ_out: NDArray) -> NDArray:
+    def brdf(self, μ_in: NDArray, μ_out: NDArray, φ: NDArray) -> NDArray:
         """Return albedo / pi, independent of the incident and outgoing angles.
 
         Arguments:
@@ -235,15 +237,19 @@ class LambertMaterial(BaseMaterial):
                 Cosines of the incidence angles.
             μ_out (NDArray):
                 Cosines of the emergence angles. Must broadcast with μ_in.
+            φ (NDArray):
+                Signed relative azimuths in radians, ignored by this law.
+                Must broadcast with μ_in and μ_out.
 
         Returns:
             NDArray:
                 Constant BRDF values in sr⁻¹, with the broadcast shape
-                of μ_in and μ_out.
+                of all three inputs.
         """
 
         return np.full(
-            np.broadcast_shapes(μ_in.shape, μ_out.shape), self.albedo / np.pi
+            np.broadcast_shapes(μ_in.shape, μ_out.shape, φ.shape),
+            self.albedo / np.pi,
         )
 
 
@@ -268,7 +274,7 @@ class LommelSeeligerMaterial(BaseMaterial):
         super().__post_init__()
         _warn_ls_reflectance(self.albedo)
 
-    def brdf(self, μ_in: NDArray, μ_out: NDArray) -> NDArray:
+    def brdf(self, μ_in: NDArray, μ_out: NDArray, φ: NDArray) -> NDArray:
         """Return albedo / (4 pi C (μ_in + μ_out)) in sr⁻¹.
 
         C = 2 * (1 - ln(2)) / 3 normalizes the hemispherical–hemispherical
@@ -280,12 +286,16 @@ class LommelSeeligerMaterial(BaseMaterial):
             μ_out (NDArray):
                 Nonnegative cosines of the emergence angles. Must
                 broadcast with μ_in, with μ_in + μ_out > 0.
+            φ (NDArray):
+                Signed relative azimuths in radians, ignored by this law.
+                Must broadcast with μ_in and μ_out.
 
         Returns:
             NDArray:
-                BRDF values with the broadcast shape of μ_in and μ_out.
+                BRDF values with the broadcast shape of all three inputs.
         """
 
+        μ_in, μ_out, _ = np.broadcast_arrays(μ_in, μ_out, φ)
         coefficient = self.albedo / _LS_MEAN_REFLECTANCE
         return np.asarray(coefficient / (4.0 * np.pi) / (μ_in + μ_out))
 
@@ -324,7 +334,7 @@ class LSLMaterial(BaseMaterial):
             raise ValueError('lambert_fraction must lie in [0, 1]')
         _warn_ls_reflectance(self.albedo, self.lambert_fraction)
 
-    def brdf(self, μ_in: NDArray, μ_out: NDArray) -> NDArray:
+    def brdf(self, μ_in: NDArray, μ_out: NDArray, φ: NDArray) -> NDArray:
         """Return f * Lambert + (1 - f) * Lommel-Seeliger, in sr⁻¹.
 
         Both components have hemispherical–hemispherical reflectance
@@ -337,13 +347,17 @@ class LSLMaterial(BaseMaterial):
                 Nonnegative cosines of the emergence angles. Must
                 broadcast with μ_in. Their sum must be positive unless
                 lambert_fraction is 1.
+            φ (NDArray):
+                Signed relative azimuths in radians, ignored by this law.
+                Must broadcast with μ_in and μ_out.
 
         Returns:
             NDArray:
-                Mixed BRDF values with the broadcast shape of μ_in and
-                μ_out.
+                Mixed BRDF values with the broadcast shape of all
+                three inputs.
         """
 
+        μ_in, μ_out, _ = np.broadcast_arrays(μ_in, μ_out, φ)
         fraction = self.lambert_fraction
         if fraction == 1.0:
             return np.full(
