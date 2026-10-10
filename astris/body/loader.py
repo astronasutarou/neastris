@@ -60,10 +60,6 @@ def _read_damit(
         tuple[NDArray, NDArray]:
             Vertex coordinates with their original scale and shape (V, 3),
             and zero-based vertex indices with shape (N, 3), in file order.
-
-    Raises:
-        ValueError:
-            Invalid counts, rows, coordinates, or facet indices.
     """
 
     if hasattr(source, 'read'):

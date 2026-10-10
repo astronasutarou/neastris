@@ -166,13 +166,6 @@ class BaseScene(ABC):
             BaseScene:
                 A new instance of the same concrete class. Other scene
                 settings and the body's geometry and spin are preserved.
-
-        Raises:
-            TypeError:
-                material is not a BaseMaterial instance.
-            ValueError:
-                An angle or thermal inertia is invalid, or material and
-                thermal_inertia are both specified.
         """
 
         if material is not None and thermal_inertia is not None:

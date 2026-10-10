@@ -48,10 +48,6 @@ def ecliptic_to_scene_angles(
             (longitude, latitude), all in radians. These can be passed
             to Scene.phase_angle and Scene.pole. Pole longitude lies in
             [-pi, pi] and latitude in [-pi / 2, pi / 2].
-
-    Raises:
-        ValueError:
-            Invalid positions or pole, or undefined Sun/observer directions.
     """
 
     observer_location = np.asarray(observer_location, dtype=np.float64)

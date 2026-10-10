@@ -157,10 +157,6 @@ class Body:
             Body:
                 An immutable body with the imported facets, a shared
                 LambertMaterial, and the specified spin period.
-
-        Raises:
-            ValueError:
-                Invalid shape data, transform, material, or spin period.
         """
 
         matrix = np.asarray(transform_matrix, dtype=np.float64)

@@ -202,12 +202,6 @@ def _coupled_equilibrium_temperature(
         NDArray:
             Nonnegative equilibrium temperatures in kelvin with shape
             (N,), in facet order.
-
-    Raises:
-        numpy.linalg.LinAlgError:
-            The radiative balance matrix is singular.
-        ValueError:
-            The balance has nonfinite or negative emitted fluxes.
     """
 
     balance = np.eye(coupling.shape[0]) - emissivity * coupling

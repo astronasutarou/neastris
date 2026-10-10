@@ -286,12 +286,6 @@ class Scene(BaseScene):
                 Read-only, nonnegative baseline temperatures in kelvin
                 with shape (N,), in initial facet order. Unilluminated
                 facets can receive heat from other facets.
-
-        Raises:
-            numpy.linalg.LinAlgError:
-                The radiative balance matrix is singular.
-            ValueError:
-                The balance has nonfinite or negative emitted fluxes.
         """
 
         temperature = self._equilibrium_cache
