@@ -11,6 +11,7 @@ from astris import (
     LSLMaterial, Scene,
 )
 from astris.body import create_single_facet_body
+from astris.emission import Blackbody
 
 
 @pytest.mark.parametrize('facet_count', [1, 2])
@@ -61,6 +62,40 @@ def test_surface_temperature_and_thermal_intensity_match_individual_facets(
     assert intensity.shape == (3, time_count, wavelengths.size)
     assert_allclose(temperature, expected_temperature, rtol=1e-12, atol=1e-10)
     assert_allclose(intensity, expected_intensity, rtol=1e-12, atol=1e-10)
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize(
+    ('coverage', 'effective_emissivity'), [(0.0, 0.8), (1.0, 8.0 / 9.0)],
+)
+def test_thermal_emission_uses_effective_emissivity(
+    axis_facets, scene_type, coverage, effective_emissivity,
+):
+    material = LambertMaterial(
+        100.0, emissivity=0.8, opening_angle=np.pi / 2,
+        covering_factor=coverage,
+    )
+    body = Body(axis_facets, material, rotation_period=100.0)
+    options = {'n_sampling': 32} if scene_type is Scene else {}
+    scene = scene_type(
+        body, 1.0, phase_angle=0.4, expansion_order=4, **options,
+    )
+    times = np.array([0.0, 10.0, 25.0])
+    wavelengths = np.array([5e-6, 10e-6])
+    temperature = scene.surface_temperature(times)[..., np.newaxis]
+    expected_radiance = effective_emissivity * Blackbody(temperature)(
+        wavelengths,
+    )
+
+    radiance = scene.thermal_radiance(times, wavelengths)
+    intensity = scene.thermal_intensity(times, wavelengths)
+
+    assert radiance.shape == intensity.shape == (3, 3, 2)
+    assert_allclose(radiance, expected_radiance)
+    assert_allclose(
+        intensity,
+        scene.projected_area(times)[..., np.newaxis] * expected_radiance,
+    )
 
 
 @pytest.mark.parametrize('albedo', [0.0, 0.3])

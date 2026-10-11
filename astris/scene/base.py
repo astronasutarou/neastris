@@ -833,7 +833,8 @@ class BaseScene(ABC):
     def thermal_radiance(self, t: NDArray, wavelength: NDArray) -> NDArray:
         """Return each facet's thermal spectral radiance.
 
-        This evaluates the Planck radiance at surface_temperature(t).
+        This multiplies the Planck radiance at surface_temperature(t)
+        by the material's effective emissivity.
 
         Arguments:
             t (NDArray):
@@ -856,14 +857,16 @@ class BaseScene(ABC):
         t = np.atleast_1d(t)
         temperature = self.surface_temperature(t)[..., np.newaxis]
         wavelength = np.atleast_1d(wavelength)[np.newaxis, ...]
+        emissivity = self.body.material.effective_emissivity
 
-        return Blackbody(temperature)(wavelength)
+        return emissivity * Blackbody(temperature)(wavelength)
 
     def thermal_intensity(self, t: NDArray, wavelength: NDArray) -> NDArray:
         """Return each facet's thermal spectral radiant intensity.
 
         This multiplies the nonnegative projected area by the Planck
-        radiance evaluated at surface_temperature(t).
+        radiance at surface_temperature(t) and the material's effective
+        emissivity.
 
         Arguments:
             t (NDArray):
@@ -887,5 +890,6 @@ class BaseScene(ABC):
         areas = self.projected_area(t)[..., np.newaxis]
         temperature = self.surface_temperature(t)[..., np.newaxis]
         wavelength = np.atleast_1d(wavelength)[np.newaxis, ...]
+        emissivity = self.body.material.effective_emissivity
 
-        return areas * Blackbody(temperature)(wavelength)
+        return emissivity * areas * Blackbody(temperature)(wavelength)
