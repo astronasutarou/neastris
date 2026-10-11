@@ -23,6 +23,7 @@ classifiers = [
 dynamic = ['version']
 dependencies = [
   'astropy>=8.0',
+  'h5py>=3.11',
   'matplotlib>=3.9',
   'numpy>=2.4',
   'open3d>=0.20',
@@ -44,7 +45,11 @@ test = [
 version = {attr = 'astris.__version__'}
 
 [tool.setuptools.packages.find]
+include = ['astris', 'astris.*']
 exclude = ['tests']
+
+[tool.setuptools.package-data]
+'astris.material' = ['data/*.h5']
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
