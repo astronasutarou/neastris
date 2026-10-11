@@ -2,13 +2,142 @@
 # -*- coding: utf-8 -*-
 """Surface roughness models."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from math import sin
+from importlib.resources import as_file, files
 
+import h5py
 import numpy as np
 from numpy.typing import NDArray
+from scipy.interpolate import RegularGridInterpolator
+
+from .crater import (
+    _hemispherical_degree,
+    _hemispherical_indices,
+    hemispherical_basis,
+)
+
 
 __all__ = ['SmoothSurface', 'CraterSurface']
+
+_PROJECTED_BEAMING_FACTOR_GRID = 'coeff-n6-21x21x31.h5'
+
+
+def _compile_projected_beaming_factor(
+    srcfile: str = _PROJECTED_BEAMING_FACTOR_GRID,
+    *,
+    reference_temperature: float = 300.0,
+) -> Callable[[NDArray, NDArray, NDArray, float, NDArray], NDArray]:
+    """Compile a facet-wise projected beaming factor from bundled data.
+
+    Arguments:
+        srcfile (str):
+            HDF5 filename in astris.material/data. The file must contain
+            the following datasets:
+
+            *solar_mu*:
+                Solar incidence cosines with shape (Ns,). These values
+                define the first axis of database and are dimensionless.
+            *opening_angle*:
+                Crater opening half-angles in radians with shape (Ng,).
+                These values define the second axis of database.
+            *log_lambda_T*:
+                Base-10 logarithms of wavelength-temperature products
+                expressed in m K, with shape (Nw,). These values define
+                the third axis of database. At evaluation, the coordinate
+                is log10(wavelength * reference_temperature), using
+                wavelengths in meters and temperatures in kelvin.
+            *database*:
+                Real cosine hemispherical expansion coefficients of
+                g = mu_obs * beaming_factor, with shape (Ns, Ng, Nw, B).
+                Each database[i, j, k, :] is the coefficient vector at
+                solar_mu[i], opening_angle[j], and log_lambda_T[k].
+                The final axis is sorted by harmonic degree n and then
+                order m, with 0 <= m <= n <= maximum_degree. It contains
+                B = (maximum_degree + 1) * (maximum_degree + 2) / 2 terms.
+                Observer directions are represented by the corresponding
+                basis functions of observer_mu and relative_azimuth.
+
+            Each coordinate dataset must be strictly ascending or
+            descending and match the length of its database axis.
+        reference_temperature (float):
+            Positive reference temperature in kelvin used for the
+            wavelength-temperature product. Defaults to 300.0 K.
+
+    Returns:
+        Callable[[NDArray, NDArray, NDArray, float, NDArray], NDArray]:
+            A function of solar_mu, observer_mu, relative_azimuth,
+            opening_angle, and wavelength, returning shape (N, L).
+    """
+
+    if not reference_temperature > 0.0:
+        raise ValueError('reference_temperature must be positive.')
+
+    resource = files('astris.material').joinpath('data', srcfile)
+    with as_file(resource) as path:
+        with h5py.File(path, 'r') as fp:
+            grid = fp['database'][...]
+            axes = (
+                fp['solar_mu'][...],
+                fp['opening_angle'][...],
+                fp['log_lambda_T'][...],
+            )
+
+    if grid.ndim != 4:
+        raise ValueError('database must have shape (Ns, Ng, Nw, B).')
+    n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
+
+    interp = RegularGridInterpolator(
+        axes, grid, bounds_error=False, fill_value=0.0
+    )
+
+    def _projected_beaming_factor(
+        solar_mu: float | NDArray,
+        observer_mu: float | NDArray,
+        relative_azimuth: float | NDArray,
+        opening_angle: float,
+        wavelength: float | NDArray,
+    ) -> NDArray:
+        """Return mu_obs times the crater's angular beaming factor.
+
+        Arguments:
+            solar_mu (float | NDArray):
+                Finite solar incidence cosines in [-1, 1], shape (N,).
+            observer_mu (float | NDArray):
+                Finite emergence cosines in [-1, 1], shape (N,).
+            relative_azimuth (float | NDArray):
+                Finite relative azimuths in radians, shape (N,). Direction
+                inputs must broadcast; scalars are also accepted.
+            opening_angle (float):
+                Fixed crater opening half-angle in [0, pi/2], in radians.
+            wavelength (float | NDArray):
+                Finite, positive wavelengths in meters, shape (L,).
+                Scalar values are also accepted.
+
+        Returns:
+            NDArray:
+                Shape (N, L), retaining length-one axes for scalar inputs.
+                Zero below the observer horizon or outside the data grid.
+        """
+
+        solar_mu, observer_mu, relative_azimuth = np.broadcast_arrays(
+            np.atleast_1d(solar_mu),
+            np.atleast_1d(observer_mu),
+            np.atleast_1d(relative_azimuth),
+        )
+        wavelength = np.atleast_1d(wavelength)
+
+        basis = hemispherical_basis(n, m, observer_mu, relative_azimuth)
+
+        log_lambda_T = np.log10(wavelength) + np.log10(reference_temperature)
+        coeff = interp((
+            solar_mu[..., np.newaxis],
+            opening_angle,
+            log_lambda_T[np.newaxis, ...],
+        ))
+        return np.einsum('nlb,nb->nl', coeff, basis)
+
+    return _projected_beaming_factor
 
 
 class SmoothSurface:
@@ -96,7 +225,7 @@ class CraterSurface:
         crater's self-absorption ratio. The result lies in [emissivity, 1].
         """
 
-        s = sin(self.opening_angle / 2.0) ** 2
+        s = np.sin(self.opening_angle / 2.0) ** 2
         reflected_fraction = (1.0 - self.emissivity) * s
         # (1 - beta) / (1 - S) = 1 / (1 - reflected_fraction).
         return self.emissivity * (

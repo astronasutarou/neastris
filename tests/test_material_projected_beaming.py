@@ -1,0 +1,107 @@
+"""Checks for paired facet directions and spectral crater beaming."""
+
+import h5py
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+
+from astris.material import surface
+
+
+@pytest.fixture
+def projected_beaming(tmp_path, monkeypatch):
+    """Compile an affine coefficient grid with three analytic basis modes."""
+
+    directory = tmp_path / 'data'
+    directory.mkdir()
+    filename = 'affine.h5'
+    solar = np.array([0.0, 1.0])
+    opening = np.array([0.0, np.pi / 2])
+    spectral = np.array([-4.0, -1.0])
+    s, g, z = np.meshgrid(solar, opening, spectral, indexing='ij')
+    grid = np.stack(
+        (
+            1 + s + g + 0.05 * z,
+            0.2 * s - 0.05 * g + 0.03 * z,
+            0.3 * g + 0.04 * z,
+        ),
+        axis=-1,
+    )
+    with h5py.File(directory / filename, 'w') as fp:
+        fp['solar_mu'] = solar
+        fp['opening_angle'] = opening
+        fp['log_lambda_T'] = spectral
+        fp['database'] = grid
+    monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
+    factor = surface._compile_projected_beaming_factor(
+        filename, reference_temperature=500.0
+    )
+    # Evaluation must use the loaded coefficients after the file is closed.
+    (directory / filename).unlink()
+    return factor
+
+
+@pytest.mark.parametrize(
+    'facets, wavelengths', [(3, 5), (3, 3), (1, 4), (4, 1)]
+)
+def test_projected_beaming_pairs_facets_and_preserves_wavelength_axis(
+    projected_beaming,
+    facets,
+    wavelengths,
+):
+    solar_mu = np.linspace(0.15, 0.9, facets)
+    observer_mu = np.linspace(0.2, 0.8, facets)
+    azimuth = np.linspace(-0.7, 1.2, facets)
+    wavelength = np.geomspace(1e-6, 2e-5, wavelengths)
+    opening_angle = 0.4
+
+    actual = projected_beaming(
+        solar_mu, observer_mu, azimuth, opening_angle, wavelength
+    )
+
+    s = solar_mu[..., np.newaxis]
+    z = np.log10(wavelength * 500.0)[np.newaxis, ...]
+    c0 = 1 + s + opening_angle + 0.05 * z
+    c1 = 0.2 * s - 0.05 * opening_angle + 0.03 * z
+    c2 = 0.3 * opening_angle + 0.04 * z
+    polar = (2 * observer_mu - 1)[..., np.newaxis]
+    expected = (
+        c0 / np.sqrt(2 * np.pi)
+        + c1 * np.sqrt(3 / (2 * np.pi)) * polar
+        - c2
+        * np.sqrt(3 / (2 * np.pi))
+        * np.sqrt(1 - polar**2)
+        * np.cos(azimuth[..., np.newaxis])
+    )
+
+    assert actual.shape == (facets, wavelengths)
+    assert_allclose(actual, expected, atol=1e-14)
+
+
+def test_projected_beaming_broadcasts_scalar_directions(projected_beaming):
+    observer_mu = np.array([0.2, 0.5, 0.8])
+    wavelength = np.array([1e-6, 5e-6])
+    actual = projected_beaming(0.4, observer_mu, 0.3, 0.7, wavelength)
+    expected = projected_beaming(
+        np.full(3, 0.4), observer_mu, np.full(3, 0.3), 0.7, wavelength
+    )
+
+    assert actual.shape == (3, 2)
+    assert_allclose(actual, expected)
+    assert projected_beaming(0.4, 0.5, 0.3, 0.7, 5e-6).shape == (1, 1)
+
+
+def test_projected_beaming_zeroes_hidden_and_out_of_grid_values(
+    projected_beaming,
+):
+    actual = projected_beaming(
+        np.array([-0.2, 0.5, 0.8]),
+        np.array([0.5, -0.3, 0.7]),
+        np.zeros(3),
+        0.4,
+        np.array([1e-9, 5e-6]),
+    )
+
+    assert_array_equal(actual[:2], 0.0)
+    assert_array_equal(actual[:, 0], 0.0)
+    assert actual[2, 1] > 0.0
