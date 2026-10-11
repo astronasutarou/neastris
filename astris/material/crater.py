@@ -11,9 +11,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from importlib.resources import as_file, files
+from typing import Callable
+import h5py
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import sph_harm_y
+from scipy.interpolate import RegularGridInterpolator
 
 
 __all__ = [
@@ -22,6 +26,8 @@ __all__ = [
     'estimate_hemispherical_coefficients',
     'evaluate_hemispherical_expansion',
 ]
+
+_PROJECTED_BEAMING_FACTOR_GRID = 'coeff-n6-21x21x31.h5'
 
 _PLANCK_CONSTANT = np.array(6.62607015e-34)  # in J·s
 _PLANCK_CONSTANT.setflags(write=False)
@@ -241,6 +247,73 @@ def evaluate_hemispherical_expansion(
     basis = hemispherical_basis(n, m, mu, phi)
 
     return np.tensordot(basis, coeff, axes=([-1], [-1]))
+
+
+def compile_projected_beaming_factor(
+    srcfile: str=_PROJECTED_BEAMING_FACTOR_GRID
+) -> Callable[[NDArray, NDArray, NDArray, float, NDArray], NDArray]:
+    """Compile the projected beaming factor from a source HDF5 file.
+
+    Arguments:
+        srcfile (str):
+            Path to the source HDF5 file containing the coefficients.
+            The HDF5 file should contains the following datasets:
+
+            *solar_mu*:
+                Array of solar zenith angle cosines corresponding to the
+                first dimension of the database with shape (N_mu, )
+            *opening_angle*:
+                Array of crater opening half-angles corresponding to the
+                second dimension of the database with shape (N_op, )
+            *log_lambda_T*:
+                Array of logarithmic wavelength-temperature products
+                corresponding to the third dimension of the database with
+                shape (N_lT, )
+            *database*:
+                The grid of coefficients for the projected beaming factor
+                with shape (N_mu, N_op, N_lT, N_cf), where N_cf is the
+                number of Hemispherical expansion coefficients.
+
+    Returns:
+        Callable[[NDArray, NDArray, NDArray, float, NDArray], NDArray]:
+            Projected beaming factor as a callable function of solar_mu,
+            observer_mu, relative_azimuth, opening_angle, and wavelength.
+    """
+
+    resource = files('astris.material').joinpath(
+        'data', srcfile
+    )
+
+    with as_file(resource) as path:
+        with h5py.File(path, 'r') as fp:
+            grid = fp['database'][...]
+            solar_mu = fp['solar_mu'][...]
+            opening_angle = fp['opening_angle'][...]
+            log_lambda_T = fp['log_lambda_T'][...]
+
+            interp = RegularGridInterpolator(
+                (solar_mu, opening_angle, log_lambda_T),
+                grid,
+                bounds_error=False,
+                fill_value=0.0,
+            )
+
+    def _projected_beaming_factor(
+            solar_mu: float | NDArray,
+            observer_mu: float | NDArray,
+            relative_azimuth: float | NDArray,
+            opening_angle: float,
+            wavelength: float | NDArray):
+
+        log_lambda_T_val = np.log10(wavelength * 300)
+
+        return evaluate_hemispherical_expansion(
+            interp((solar_mu, opening_angle, log_lambda_T_val)),
+            observer_mu,
+            relative_azimuth,
+        )
+
+    return _projected_beaming_factor
 
 
 @dataclass
