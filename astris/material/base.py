@@ -90,15 +90,18 @@ class BaseMaterial(ABC):
                 and the direction toward the observer.
             relative_azimuth (NDArray):
                 Signed Sun-to-observer azimuth differences around the
-                facet normal, in radians. Angular inputs must broadcast.
+                facet normal, in radians. Angular inputs may have any
+                broadcast-compatible shapes; scalars are also accepted.
             wavelength (NDArray):
                 Positive wavelengths in meters, as a one-dimensional
                 array. Scalar input represents one wavelength.
 
         Returns:
             NDArray:
-                Projected beaming factors for the supplied directions
-                and wavelengths.
+                Factors with a trailing wavelength axis. Angular inputs
+                of broadcast shape (N, T) give (N, T, L) for L wavelengths.
+                Wavelength-independent models may return (N, T, 1).
+                Scalar directions retain a length-one direction axis.
         """
 
         raise NotImplementedError

@@ -92,10 +92,82 @@ def test_thermal_emission_uses_effective_emissivity(
 
     assert radiance.shape == intensity.shape == (3, 3, 2)
     assert_allclose(radiance, expected_radiance)
+    beaming = np.stack([
+        material.projected_beaming_factor(
+            scene.solar_mu(time).ravel(), scene.observer_mu(time).ravel(),
+            scene.relative_azimuth(time).ravel(), wavelengths,
+        )
+        for time in times
+    ], axis=1)
+    observer_mu = scene.observer_mu(times)
+    visible_fraction = np.divide(
+        scene.observer_visibility(times), observer_mu,
+        out=np.zeros_like(observer_mu), where=observer_mu > 0,
+    )
     assert_allclose(
         intensity,
-        scene.projected_area(times)[..., np.newaxis] * expected_radiance,
+        body.areas[..., np.newaxis, np.newaxis]
+        * visible_fraction[..., np.newaxis] * beaming * expected_radiance,
     )
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize(
+    ('facet_count', 'times', 'wavelengths'),
+    [
+        (1, 0.25, 5e-6),
+        (3, np.array([0.0, 0.25, 0.75, 2.5]), np.array([5e-6, 10e-6])),
+        (3, np.array([0.25]), np.array([3e-6, 5e-6, 10e-6, 20e-6])),
+        (3, np.array([0.0, 0.25, 0.75]), np.array([5e-6, 10e-6, 20e-6])),
+        (1, np.array([]), np.array([5e-6, 10e-6])),
+        (3, np.array([0.25, 0.75]), np.array([])),
+    ],
+    ids=['scalar', 'unequal-axes', 'single-time', 'equal-axes',
+         'empty-times', 'empty-wavelengths'],
+)
+def test_thermal_intensity_pairs_beaming_directions_and_preserves_axes(
+    unequal_area_facets, scene_type, facet_count, times, wavelengths,
+):
+    @dataclass(frozen=True)
+    class AngularBeamingMaterial(LambertMaterial):
+        def projected_beaming_factor(
+            self, solar_mu, observer_mu, relative_azimuth, wavelength,
+        ):
+            assert (
+                solar_mu.ndim == observer_mu.ndim == relative_azimuth.ndim == 2
+            )
+            assert wavelength.ndim == 1
+            pattern = 1 + 0.2 * solar_mu + 0.3 * np.sin(relative_azimuth)
+            return (
+                (np.maximum(observer_mu, 0.0) * pattern)[..., np.newaxis]
+                * (wavelength / 1e-5)
+            )
+
+    material = AngularBeamingMaterial(100.0, emissivity=0.8)
+    body = Body(
+        unequal_area_facets[:facet_count], material, rotation_period=4.0,
+    )
+    options = {'n_sampling': 32} if scene_type is Scene else {}
+    scene = scene_type(
+        body, 1.0, phase_angle=0.8, expansion_order=4, **options,
+    )
+    t = np.atleast_1d(times)
+    wavelength = np.atleast_1d(wavelengths)
+    pattern = (
+        1 + 0.2 * scene.solar_mu(t) + 0.3 * np.sin(scene.relative_azimuth(t))
+    )
+    area = np.where(scene.observer_mu(t) > 0, scene.projected_area(t), 0.0)
+    expected = (
+        area[..., np.newaxis] * pattern[..., np.newaxis]
+        * (wavelength / 1e-5) * scene.thermal_radiance(t, wavelength)
+    )
+
+    with np.errstate(all='raise'):
+        actual = scene.thermal_intensity(times, wavelengths)
+
+    assert actual.shape == (facet_count, t.size, wavelength.size)
+    assert_allclose(actual, expected)
+    assert np.all(np.isfinite(actual))
 
 
 @pytest.mark.parametrize('albedo', [0.0, 0.3])

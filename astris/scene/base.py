@@ -866,7 +866,10 @@ class BaseScene(ABC):
 
         This multiplies the nonnegative projected area by the Planck
         radiance at surface_temperature(t) and the material's effective
-        emissivity.
+        emissivity. The projected beaming factor is divided by the
+        positive observer incidence cosine to replace the angular pattern
+        already included in the projected area. Facets facing away from
+        the observer contribute zero.
 
         Arguments:
             t (NDArray):
@@ -887,9 +890,31 @@ class BaseScene(ABC):
         """
 
         t = np.atleast_1d(t)
+        wavelength = np.atleast_1d(wavelength)
+
+        solar_mu = self.solar_mu(t)
+        observer_mu = self.observer_mu(t)
+        relative_azimuth = self.relative_azimuth(t)
+
         areas = self.projected_area(t)[..., np.newaxis]
         temperature = self.surface_temperature(t)[..., np.newaxis]
-        wavelength = np.atleast_1d(wavelength)[np.newaxis, ...]
         emissivity = self.body.material.effective_emissivity
+        beaming = self.body.material.projected_beaming_factor(
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
+            wavelength,
+        )
 
-        return emissivity * areas * Blackbody(temperature)(wavelength)
+        intensity = (
+            emissivity * areas * beaming * Blackbody(temperature)(wavelength)
+        )
+
+        # Both projected area and projected beaming contain observer_mu.
+        observer_mu = observer_mu[..., np.newaxis]
+        return np.divide(
+            intensity,
+            observer_mu,
+            out=np.zeros_like(intensity),
+            where=observer_mu > 0,
+        )

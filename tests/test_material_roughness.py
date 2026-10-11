@@ -163,7 +163,7 @@ def test_crater_parameters_preserve_positional_lsl_arguments():
     assert_allclose(material.effective_emissivity, 259.0 / 340.0)
 
 
-@pytest.mark.parametrize('coverage', [0.0, 0.4, 1.0])
+@pytest.mark.parametrize('coverage', [0.4, 1.0])
 def test_crater_projected_beaming_weights_smooth_and_crater_areas(
     material_type, monkeypatch, coverage,
 ):
@@ -194,6 +194,52 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(
     evaluate.assert_called_with(solar_mu, observer_mu, azimuth, wavelength)
 
 
+@pytest.mark.parametrize(
+    'angle, coverage', [(0.0, 0.7), (0.6, 0.0), (0.0, 0.0)],
+)
+def test_flat_or_uncovered_surface_skips_crater_calculation(
+    material_type, monkeypatch, angle, coverage,
+):
+    compile_factor = Mock(
+        side_effect=AssertionError('Crater must not be loaded'),
+    )
+    monkeypatch.setattr(
+        surface, '_compile_projected_beaming_factor', compile_factor,
+    )
+    material = material_type(
+        100.0, opening_angle=angle, covering_factor=coverage,
+    )
+    args = (
+        np.array([0.2, 0.5, 0.9]), np.array([-0.2, 0.3, 0.8]),
+        np.array([-0.4, 0.0, 1.2]), np.array([5e-6, 10e-6]),
+    )
+    result = material.projected_beaming_factor(*args)
+
+    assert result.shape == (3, 1)
+    assert_array_equal(result, [[0.0], [0.3], [0.8]])
+    compile_factor.assert_not_called()
+
+
+@pytest.mark.parametrize('attribute', ['opening_angle', 'covering_factor'])
+def test_replacing_roughness_with_zero_returns_smooth(
+    material_type, attribute,
+):
+    material = material_type(
+        100.0, opening_angle=0.4, covering_factor=0.7,
+    )
+    smooth = replace(material, **{attribute: 0.0})
+    rough = replace(smooth, **{attribute: getattr(material, attribute)})
+    args = (
+        np.array([0.5]), np.array([0.7]), np.array([0.3]), np.array([5e-6]),
+    )
+
+    assert_array_equal(smooth.projected_beaming_factor(*args), [[0.7]])
+    assert_allclose(
+        rough.projected_beaming_factor(*args),
+        material.projected_beaming_factor(*args),
+    )
+
+
 def test_replacing_crater_angle_rebuilds_projected_beaming(material_type):
     material = material_type(
         100.0, opening_angle=0.4, covering_factor=1.0,
@@ -206,6 +252,26 @@ def test_replacing_crater_angle_rebuilds_projected_beaming(material_type):
     assert_allclose(updated.projected_beaming_factor(*args), expected)
     assert not np.allclose(material.projected_beaming_factor(*args), expected)
     assert material == replace(material)
+
+
+@pytest.mark.parametrize('coverage', [0.0, 0.4, 1.0])
+def test_crater_surface_broadcasts_direction_axes(material_type, coverage):
+    material = material_type(
+        100.0, opening_angle=0.6, covering_factor=coverage,
+    )
+    solar_mu = np.array([[0.2], [0.8]])
+    observer_mu = np.array([0.1, 0.5, 0.9])
+    wavelength = np.array([5e-6, 10e-6])
+    actual = material.projected_beaming_factor(
+        solar_mu, observer_mu, 0.3, wavelength,
+    )
+    expected = np.stack([
+        material.projected_beaming_factor(solar, observer_mu, 0.3, wavelength)
+        for solar in solar_mu[:, 0]
+    ])
+
+    assert actual.shape == (2, 3, 1 if coverage == 0.0 else 2)
+    assert_allclose(actual, expected)
 
 
 @pytest.mark.parametrize(
@@ -243,3 +309,13 @@ def test_smooth_projected_beaming_broadcasts_over_wavelengths():
         factor * spectral_radiance,
         [[0.5, 1.0, 2.0], [1.5, 3.0, 6.0]],
     )
+
+
+def test_smooth_projected_beaming_broadcasts_direction_axes():
+    actual = SmoothSurface().projected_beaming_factor(
+        np.ones((2, 1)), np.array([0.1, 0.5, 0.9]), 0.3,
+        np.array([5e-6, 10e-6]),
+    )
+
+    assert actual.shape == (2, 3, 1)
+    assert_array_equal(actual[..., 0], [[0.1, 0.5, 0.9], [0.1, 0.5, 0.9]])

@@ -51,16 +51,22 @@ def projected_beaming(coefficient_file, tmp_path):
 
 
 @pytest.mark.parametrize(
-    'facets, wavelengths', [(3, 5), (3, 3), (1, 4), (4, 1)]
+    'direction_shape, wavelengths',
+    [
+        ((3,), 5), ((3,), 3), ((1,), 4), ((4,), 1),
+        ((2, 3), 4), ((3, 3), 3), ((2, 1, 3), 4),
+        ((2, 0), 3), ((0, 3), 2), ((2, 3), 0),
+    ],
 )
-def test_projected_beaming_pairs_facets_and_preserves_wavelength_axis(
+def test_projected_beaming_preserves_direction_and_wavelength_axes(
     projected_beaming,
-    facets,
+    direction_shape,
     wavelengths,
 ):
-    solar_mu = np.linspace(0.15, 0.9, facets)
-    observer_mu = np.linspace(0.2, 0.8, facets)
-    azimuth = np.linspace(-0.7, 1.2, facets)
+    count = np.prod(direction_shape)
+    solar_mu = np.linspace(0.15, 0.9, count).reshape(direction_shape)
+    observer_mu = np.linspace(0.2, 0.8, count).reshape(direction_shape)
+    azimuth = np.linspace(-0.7, 1.2, count).reshape(direction_shape)
     wavelength = np.geomspace(1e-6, 2e-5, wavelengths)
     opening_angle = 0.4
 
@@ -83,7 +89,7 @@ def test_projected_beaming_pairs_facets_and_preserves_wavelength_axis(
         * np.cos(azimuth[..., np.newaxis])
     )
 
-    assert actual.shape == (facets, wavelengths)
+    assert actual.shape == (*direction_shape, wavelengths)
     assert_allclose(actual, expected, atol=1e-14)
 
 
@@ -98,6 +104,21 @@ def test_projected_beaming_broadcasts_scalar_directions(projected_beaming):
     assert actual.shape == (3, 2)
     assert_allclose(actual, expected)
     assert projected_beaming(0.4, 0.5, 0.3, 5e-6).shape == (1, 1)
+
+
+def test_projected_beaming_broadcasts_direction_axes(projected_beaming):
+    solar_mu = np.array([[0.2], [0.8]])
+    observer_mu = np.array([0.1, 0.5, 0.9])
+    azimuth = 0.3
+    wavelength = np.array([5e-6, 10e-6])
+    actual = projected_beaming(solar_mu, observer_mu, azimuth, wavelength)
+    expected = np.stack([
+        projected_beaming(solar, observer_mu, azimuth, wavelength)
+        for solar in solar_mu[:, 0]
+    ])
+
+    assert actual.shape == (2, 3, 2)
+    assert_allclose(actual, expected)
 
 
 def test_projected_beaming_zeroes_hidden_and_out_of_grid_values(
