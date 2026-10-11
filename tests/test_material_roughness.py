@@ -1,6 +1,7 @@
 """Checks for spherical-crater roughness and its material interface."""
 
 from dataclasses import FrozenInstanceError, dataclass, replace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -10,6 +11,7 @@ from astris import LambertMaterial, LommelSeeligerMaterial, LSLMaterial
 from astris.material import (
     BaseMaterial, LambertBRDF, LommelSeeligerBRDF, LSLBRDF, SmoothSurface,
 )
+from astris.material import surface
 
 
 @pytest.fixture(params=[LambertMaterial, LommelSeeligerMaterial, LSLMaterial])
@@ -161,32 +163,83 @@ def test_crater_parameters_preserve_positional_lsl_arguments():
     assert_allclose(material.effective_emissivity, 259.0 / 340.0)
 
 
+@pytest.mark.parametrize('coverage', [0.0, 0.4, 1.0])
+def test_crater_projected_beaming_weights_smooth_and_crater_areas(
+    material_type, monkeypatch, coverage,
+):
+    crater = np.array([[0.0, 0.0], [0.6, 0.9], [0.4, 1.2]])
+    evaluate = Mock(return_value=crater)
+    compile_factor = Mock(return_value=evaluate)
+    monkeypatch.setattr(
+        surface, '_compile_projected_beaming_factor', compile_factor,
+    )
+    material = material_type(
+        100.0, opening_angle=0.6, covering_factor=coverage,
+    )
+    solar_mu = np.array([0.2, 0.5, 0.9])
+    observer_mu = np.array([-0.2, 0.3, 0.8])
+    azimuth = np.array([-0.4, 0.0, 1.2])
+    wavelength = np.array([5e-6, 10e-6])
+    smooth = np.array([[0.0, 0.0], [0.3, 0.3], [0.8, 0.8]])
+
+    for _ in range(2):
+        result = material.projected_beaming_factor(
+            solar_mu, observer_mu, azimuth, wavelength,
+        )
+        assert result.shape == (3, 2)
+        assert_allclose(result, (1 - coverage) * smooth + coverage * crater)
+
+    compile_factor.assert_called_once_with(0.6)
+    assert evaluate.call_count == 2
+    evaluate.assert_called_with(solar_mu, observer_mu, azimuth, wavelength)
+
+
+def test_replacing_crater_angle_rebuilds_projected_beaming(material_type):
+    material = material_type(
+        100.0, opening_angle=0.4, covering_factor=1.0,
+    )
+    updated = replace(material, opening_angle=1.2)
+    wavelength = np.array([5e-6, 10e-6])
+    args = (np.array([0.5]), np.array([0.7]), np.array([0.3]), wavelength)
+
+    expected = surface._compile_projected_beaming_factor(1.2)(*args)
+    assert_allclose(updated.projected_beaming_factor(*args), expected)
+    assert not np.allclose(material.projected_beaming_factor(*args), expected)
+    assert material == replace(material)
+
+
 @pytest.mark.parametrize(
-    'surface_type',
-    [SmoothSurface, LambertMaterial, LommelSeeligerMaterial, LSLMaterial],
-)
-@pytest.mark.parametrize(
-    ('solar_mu', 'observer_mu', 'azimuth', 'shape'),
+    ('observer_mu', 'expected'),
     [
-        (np.array(1.0), np.array(0.5), np.array(0.2), ()),
-        (np.empty((1, 0)), np.ones((2, 1)), np.empty((1, 0)), (2, 0)),
+        (0.5, np.array([[0.5]])),
+        (np.array([]), np.empty((0, 1))),
         (
-            np.array([[-0.2], [0.7]]), np.array([0.1, 0.5, 0.9]),
-            np.zeros(3), (2, 3),
+            np.array([-0.3, 0.0, 0.5, 1.0]),
+            np.array([[0.0], [0.0], [0.5], [1.0]]),
         ),
     ],
-    ids=['scalar', 'empty', 'broadcast'],
+    ids=['scalar', 'empty', 'visible-and-hidden'],
 )
-def test_surface_projected_beaming_is_unity_with_broadcast_shape(
-    surface_type, solar_mu, observer_mu, azimuth, shape,
+def test_smooth_projected_beaming_returns_emergence_cosines(
+    observer_mu, expected,
 ):
-    surface = (
-        SmoothSurface() if surface_type is SmoothSurface else surface_type(
-            100.0, opening_angle=np.pi / 2, covering_factor=0.5,
-        )
+    result = SmoothSurface().projected_beaming_factor(
+        np.zeros_like(observer_mu), observer_mu, np.zeros_like(observer_mu),
+        np.array([5e-6, 10e-6]),
     )
-    result = surface.projected_beaming_factor(solar_mu, observer_mu, azimuth)
 
-    assert isinstance(result, np.ndarray)
-    assert result.shape == shape
-    assert_array_equal(result, np.ones(shape))
+    assert result.shape == expected.shape
+    assert_array_equal(result, expected)
+
+
+def test_smooth_projected_beaming_broadcasts_over_wavelengths():
+    factor = SmoothSurface().projected_beaming_factor(
+        np.ones(2), np.array([0.25, 0.75]), np.zeros(2),
+        np.array([5e-6, 10e-6, 20e-6]),
+    )
+    spectral_radiance = np.array([2.0, 4.0, 8.0])
+
+    assert_array_equal(
+        factor * spectral_radiance,
+        [[0.5, 1.0, 2.0], [1.5, 3.0, 6.0]],
+    )

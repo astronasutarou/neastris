@@ -3,7 +3,7 @@
 """Surface roughness models."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.resources import as_file, files
 
 import h5py
@@ -24,13 +24,16 @@ _PROJECTED_BEAMING_FACTOR_GRID = 'coeff-n6-21x21x31.h5'
 
 
 def _compile_projected_beaming_factor(
+    opening_angle: float,
     srcfile: str = _PROJECTED_BEAMING_FACTOR_GRID,
     *,
     reference_temperature: float = 300.0,
-) -> Callable[[NDArray, NDArray, NDArray, float, NDArray], NDArray]:
+) -> Callable[[NDArray, NDArray, NDArray, NDArray], NDArray]:
     """Compile a facet-wise projected beaming factor from bundled data.
 
     Arguments:
+        opening_angle (float):
+            Fixed crater opening half-angle in radians.
         srcfile (str):
             HDF5 filename in astris.material/data. The file must contain
             the following datasets:
@@ -65,9 +68,10 @@ def _compile_projected_beaming_factor(
             wavelength-temperature product. Defaults to 300.0 K.
 
     Returns:
-        Callable[[NDArray, NDArray, NDArray, float, NDArray], NDArray]:
+        Callable[[NDArray, NDArray, NDArray, NDArray], NDArray]:
             A function of solar_mu, observer_mu, relative_azimuth,
-            opening_angle, and wavelength, returning shape (N, L).
+            and wavelength at the fixed opening_angle, returning shape
+            (N, L).
     """
 
     if not reference_temperature > 0.0:
@@ -88,14 +92,18 @@ def _compile_projected_beaming_factor(
     n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
 
     interp = RegularGridInterpolator(
-        axes, grid, bounds_error=False, fill_value=0.0
+        (axes[1],), np.moveaxis(grid, 1, 0),
+        bounds_error=False, fill_value=0.0,
+    )
+    grid = interp([[opening_angle]])[0]
+    interp = RegularGridInterpolator(
+        (axes[0], axes[2]), grid, bounds_error=False, fill_value=0.0
     )
 
     def _projected_beaming_factor(
         solar_mu: float | NDArray,
         observer_mu: float | NDArray,
         relative_azimuth: float | NDArray,
-        opening_angle: float,
         wavelength: float | NDArray,
     ) -> NDArray:
         """Return mu_obs times the crater's angular beaming factor.
@@ -108,8 +116,6 @@ def _compile_projected_beaming_factor(
             relative_azimuth (float | NDArray):
                 Finite relative azimuths in radians, shape (N,). Direction
                 inputs must broadcast; scalars are also accepted.
-            opening_angle (float):
-                Fixed crater opening half-angle in [0, pi/2], in radians.
             wavelength (float | NDArray):
                 Finite, positive wavelengths in meters, shape (L,).
                 Scalar values are also accepted.
@@ -132,7 +138,6 @@ def _compile_projected_beaming_factor(
         log_lambda_T = np.log10(wavelength) + np.log10(reference_temperature)
         coeff = interp((
             solar_mu[..., np.newaxis],
-            opening_angle,
             log_lambda_T[np.newaxis, ...],
         ))
         return np.einsum('nlb,nb->nl', coeff, basis)
@@ -154,31 +159,36 @@ class SmoothSurface:
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
+        wavelength: NDArray,
     ) -> NDArray:
-        """Return unit projected thermal-beaming factors.
+        """Return nonnegative emergence cosines for a smooth surface.
 
         Arguments:
             solar_mu (NDArray):
                 Signed cosines of the angles between the facet normal
-                and the direction toward the Sun.
+                and the direction toward the Sun. The smooth-surface
+                angular pattern is independent of solar incidence.
             observer_mu (NDArray):
                 Signed cosines of the angles between the facet normal
-                and the direction toward the observer.
+                and the direction toward the observer. Scalar values
+                are also accepted.
             relative_azimuth (NDArray):
                 Signed Sun-to-observer azimuth differences around the
-                facet normal, in radians. All inputs must broadcast.
+                facet normal, in radians. The smooth-surface angular
+                pattern is independent of relative azimuth.
+            wavelength (NDArray):
+                Positive wavelengths in meters, as a one-dimensional
+                array. Scalar values are also accepted. The smooth-surface
+                angular pattern is independent of wavelength.
 
         Returns:
             NDArray:
-                Ones with the broadcast shape of all inputs.
+                Nonnegative observer_mu values with a trailing
+                length-one wavelength axis. Input shape (N,) gives
+                (N, 1); scalar input gives (1, 1).
         """
 
-        shape = np.broadcast_shapes(
-            np.shape(solar_mu),
-            np.shape(observer_mu),
-            np.shape(relative_azimuth),
-        )
-        return np.ones(shape, dtype=np.float64)
+        return np.maximum(np.atleast_1d(observer_mu), 0.0)[..., np.newaxis]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -200,11 +210,15 @@ class CraterSurface:
 
     opening_angle: float = 0.0
     covering_factor: float = 0.0
+    _projected_beaming_factor: Callable[
+        [NDArray, NDArray, NDArray, NDArray], NDArray
+    ] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        """Validate crater opening and coverage parameters."""
+        """Validate crater parameters and prepare the emission model."""
 
         super().__post_init__()
+
         for name in ('opening_angle', 'covering_factor'):
             value = np.asarray(getattr(self, name), dtype=np.float64)
             if value.ndim != 0:
@@ -214,6 +228,11 @@ class CraterSurface:
             raise ValueError('opening_angle must lie in [0, pi/2] radians')
         if not 0.0 <= self.covering_factor <= 1.0:
             raise ValueError('covering_factor must lie in [0, 1]')
+
+        object.__setattr__(
+            self, '_projected_beaming_factor',
+            _compile_projected_beaming_factor(self.opening_angle),
+        )
 
     @property
     def effective_emissivity(self) -> float:
@@ -227,6 +246,7 @@ class CraterSurface:
 
         s = np.sin(self.opening_angle / 2.0) ** 2
         reflected_fraction = (1.0 - self.emissivity) * s
+
         # (1 - beta) / (1 - S) = 1 / (1 - reflected_fraction).
         return self.emissivity * (
             1.0
@@ -240,30 +260,39 @@ class CraterSurface:
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
+        wavelength: NDArray,
     ) -> NDArray:
-        """Return unit projected thermal-beaming factors.
+        """Return area-weighted smooth and crater projected beaming factors.
 
-        A unit factor is used as a temporary approximation for craters.
+        The result is (1 - covering_factor) * max(observer_mu, 0)
+        + covering_factor * crater_projected_beaming_factor.
 
         Arguments:
             solar_mu (NDArray):
                 Signed cosines of the angles between the facet normal
-                and the direction toward the Sun.
+                and the direction toward the Sun, with shape (N,).
             observer_mu (NDArray):
                 Signed cosines of the angles between the facet normal
-                and the direction toward the observer.
+                and the direction toward the observer, with shape (N,).
             relative_azimuth (NDArray):
                 Signed Sun-to-observer azimuth differences around the
-                facet normal, in radians. All inputs must broadcast.
+                facet normal, in radians, with shape (N,). Angular inputs
+                must broadcast; scalar values are also accepted.
+            wavelength (NDArray):
+                Positive wavelengths in meters, with shape (L,).
+                Scalar values are also accepted.
 
         Returns:
             NDArray:
-                Ones with the broadcast shape of all inputs.
+                Dimensionless projected beaming factors with shape
+                (N, L), retaining length-one axes for scalar inputs.
         """
 
-        shape = np.broadcast_shapes(
-            np.shape(solar_mu),
-            np.shape(observer_mu),
-            np.shape(relative_azimuth),
+        crater = self._projected_beaming_factor(
+            solar_mu, observer_mu, relative_azimuth, wavelength,
         )
-        return np.ones(shape, dtype=np.float64)
+        smooth = np.maximum(np.atleast_1d(observer_mu), 0.0)[..., np.newaxis]
+        return (
+            (1.0 - self.covering_factor) * smooth
+            + self.covering_factor * crater
+        )

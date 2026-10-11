@@ -4,13 +4,15 @@ import h5py
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy.interpolate import RegularGridInterpolator
 
 from astris.material import surface
+from astris.material.crater import evaluate_hemispherical_expansion
 
 
 @pytest.fixture
-def projected_beaming(tmp_path, monkeypatch):
-    """Compile an affine coefficient grid with three analytic basis modes."""
+def coefficient_file(tmp_path, monkeypatch):
+    """Create an affine coefficient grid with three analytic basis modes."""
 
     directory = tmp_path / 'data'
     directory.mkdir()
@@ -33,11 +35,18 @@ def projected_beaming(tmp_path, monkeypatch):
         fp['log_lambda_T'] = spectral
         fp['database'] = grid
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
+    return filename
+
+
+@pytest.fixture
+def projected_beaming(coefficient_file, tmp_path):
+    """Compile the factor at a fixed angle and release the source file."""
+
     factor = surface._compile_projected_beaming_factor(
-        filename, reference_temperature=500.0
+        0.4, coefficient_file, reference_temperature=500.0
     )
     # Evaluation must use the loaded coefficients after the file is closed.
-    (directory / filename).unlink()
+    (tmp_path / 'data' / coefficient_file).unlink()
     return factor
 
 
@@ -56,7 +65,7 @@ def test_projected_beaming_pairs_facets_and_preserves_wavelength_axis(
     opening_angle = 0.4
 
     actual = projected_beaming(
-        solar_mu, observer_mu, azimuth, opening_angle, wavelength
+        solar_mu, observer_mu, azimuth, wavelength
     )
 
     s = solar_mu[..., np.newaxis]
@@ -81,14 +90,14 @@ def test_projected_beaming_pairs_facets_and_preserves_wavelength_axis(
 def test_projected_beaming_broadcasts_scalar_directions(projected_beaming):
     observer_mu = np.array([0.2, 0.5, 0.8])
     wavelength = np.array([1e-6, 5e-6])
-    actual = projected_beaming(0.4, observer_mu, 0.3, 0.7, wavelength)
+    actual = projected_beaming(0.4, observer_mu, 0.3, wavelength)
     expected = projected_beaming(
-        np.full(3, 0.4), observer_mu, np.full(3, 0.3), 0.7, wavelength
+        np.full(3, 0.4), observer_mu, np.full(3, 0.3), wavelength
     )
 
     assert actual.shape == (3, 2)
     assert_allclose(actual, expected)
-    assert projected_beaming(0.4, 0.5, 0.3, 0.7, 5e-6).shape == (1, 1)
+    assert projected_beaming(0.4, 0.5, 0.3, 5e-6).shape == (1, 1)
 
 
 def test_projected_beaming_zeroes_hidden_and_out_of_grid_values(
@@ -98,10 +107,46 @@ def test_projected_beaming_zeroes_hidden_and_out_of_grid_values(
         np.array([-0.2, 0.5, 0.8]),
         np.array([0.5, -0.3, 0.7]),
         np.zeros(3),
-        0.4,
         np.array([1e-9, 5e-6]),
     )
 
     assert_array_equal(actual[:2], 0.0)
     assert_array_equal(actual[:, 0], 0.0)
     assert actual[2, 1] > 0.0
+
+
+@pytest.mark.parametrize('opening_angle', [0.0, 0.43, np.pi / 2])
+@pytest.mark.parametrize('descending', [False, True])
+def test_fixed_angle_matches_three_dimensional_interpolation(
+    coefficient_file, tmp_path, opening_angle, descending,
+):
+    with h5py.File(tmp_path / 'data' / coefficient_file, 'r+') as fp:
+        if descending:
+            fp['opening_angle'][...] = fp['opening_angle'][...][::-1]
+            fp['database'][...] = fp['database'][...][:, ::-1]
+        axes = tuple(
+            fp[name][...]
+            for name in ('solar_mu', 'opening_angle', 'log_lambda_T')
+        )
+        grid = fp['database'][...]
+
+    factor = surface._compile_projected_beaming_factor(
+        opening_angle, coefficient_file, reference_temperature=500.0
+    )
+    interp = RegularGridInterpolator(axes, grid)
+    solar_mu = np.array([0.15, 0.5, 0.9])
+    observer_mu = np.array([0.2, 0.6, 0.8])
+    azimuth = np.array([-0.7, 0.1, 1.2])
+    wavelength = np.array([1e-6, 5e-6, 10e-6, 20e-6])
+    spectral = np.log10(wavelength * 500.0)
+    expected = np.array([
+        evaluate_hemispherical_expansion(
+            interp((solar, opening_angle, spectral)), observer, phi,
+        )[0]
+        for solar, observer, phi in zip(solar_mu, observer_mu, azimuth)
+    ])
+
+    assert_allclose(
+        factor(solar_mu, observer_mu, azimuth, wavelength),
+        expected, atol=1e-14,
+    )

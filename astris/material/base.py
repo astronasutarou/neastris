@@ -77,6 +77,7 @@ class BaseMaterial(ABC):
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
+        wavelength: NDArray,
     ) -> NDArray:
         """Return dimensionless projected thermal-beaming factors.
 
@@ -89,12 +90,15 @@ class BaseMaterial(ABC):
                 and the direction toward the observer.
             relative_azimuth (NDArray):
                 Signed Sun-to-observer azimuth differences around the
-                facet normal, in radians. All inputs must broadcast.
+                facet normal, in radians. Angular inputs must broadcast.
+            wavelength (NDArray):
+                Positive wavelengths in meters, as a one-dimensional
+                array. Scalar input represents one wavelength.
 
         Returns:
             NDArray:
-                Projected beaming factors with the broadcast shape of
-                all inputs.
+                Projected beaming factors for the supplied directions
+                and wavelengths.
         """
 
         raise NotImplementedError
