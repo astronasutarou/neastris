@@ -134,14 +134,14 @@ def test_base_material_requires_reflection_and_surface_models(mixin, missing):
         IncompleteMaterial(100.0)
 
 
-def test_base_material_requires_a_beaming_law():
+def test_base_material_requires_a_projected_beaming_law():
     @dataclass(frozen=True)
     class MaterialWithoutBeaming(LambertBRDF, BaseMaterial):
         @property
         def effective_emissivity(self):
             return self.emissivity
 
-    with pytest.raises(TypeError, match='beaming_factor'):
+    with pytest.raises(TypeError, match='projected_beaming_factor'):
         MaterialWithoutBeaming(100.0)
 
 

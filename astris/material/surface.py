@@ -149,13 +149,13 @@ class SmoothSurface:
 
         return self.emissivity
 
-    def beaming_factor(
+    def projected_beaming_factor(
         self,
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
     ) -> NDArray:
-        """Return unit angular thermal-beaming factors.
+        """Return unit projected thermal-beaming factors.
 
         Arguments:
             solar_mu (NDArray):
@@ -235,13 +235,13 @@ class CraterSurface:
             / (1.0 - reflected_fraction)
         )
 
-    def beaming_factor(
+    def projected_beaming_factor(
         self,
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
     ) -> NDArray:
-        """Return unit angular thermal-beaming factors.
+        """Return unit projected thermal-beaming factors.
 
         A unit factor is used as a temporary approximation for craters.
 

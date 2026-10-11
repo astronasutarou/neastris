@@ -72,13 +72,13 @@ class BaseMaterial(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def beaming_factor(
+    def projected_beaming_factor(
         self,
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
     ) -> NDArray:
-        """Return dimensionless angular thermal-beaming factors.
+        """Return dimensionless projected thermal-beaming factors.
 
         Arguments:
             solar_mu (NDArray):
@@ -93,7 +93,8 @@ class BaseMaterial(ABC):
 
         Returns:
             NDArray:
-                Beaming factors with the broadcast shape of all inputs.
+                Projected beaming factors with the broadcast shape of
+                all inputs.
         """
 
         raise NotImplementedError

@@ -177,7 +177,7 @@ def test_crater_parameters_preserve_positional_lsl_arguments():
     ],
     ids=['scalar', 'empty', 'broadcast'],
 )
-def test_surface_beaming_is_unity_with_broadcast_shape(
+def test_surface_projected_beaming_is_unity_with_broadcast_shape(
     surface_type, solar_mu, observer_mu, azimuth, shape,
 ):
     surface = (
@@ -185,7 +185,7 @@ def test_surface_beaming_is_unity_with_broadcast_shape(
             100.0, opening_angle=np.pi / 2, covering_factor=0.5,
         )
     )
-    result = surface.beaming_factor(solar_mu, observer_mu, azimuth)
+    result = surface.projected_beaming_factor(solar_mu, observer_mu, azimuth)
 
     assert isinstance(result, np.ndarray)
     assert result.shape == shape
