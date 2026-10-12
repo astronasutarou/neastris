@@ -78,13 +78,13 @@ class BaseScene(ABC):
         phase_angle (float):
             Finite observation phase angle in [-pi, pi] radians.
             Defaults to +π/2.
-        subsurface_depth (float):
-            Bottom depth of the thermal profile in meters.
-            Defaults to 1.0 m.
         pole (tuple[float, float]):
             Finite spin-axis longitude and latitude in the external frame.
             Latitude must lie in [-pi / 2, pi / 2]. Keyword-only;
             defaults to (0.0, np.pi / 2.0).
+        subsurface_depth (float):
+            Bottom depth of the thermal profile in meters.
+            Keyword-only; defaults to 1.0 m.
         expansion_order (int):
             Nonnegative maximum Fourier harmonic order. Keyword-only;
             defaults to 16.
@@ -93,7 +93,7 @@ class BaseScene(ABC):
     body: Body
     distance: float
     phase_angle: float = np.pi / 2.0
-    subsurface_depth: float = 1.0
+    subsurface_depth: float = field(default=1.0, kw_only=True)
     pole: tuple[float, float] = field(default=(0.0, np.pi / 2.0), kw_only=True)
     expansion_order: int = field(default=16, kw_only=True)
     _rotation_matrix: NDArray = field(init=False, repr=False)
@@ -317,7 +317,8 @@ class BaseScene(ABC):
 
         In normal mode, RGB channels encode external-frame unit normal
         components n as 1 / (1 + exp(-n)). Scalar modes use the specified
-        percentiles across facets at time t as color limits.
+        percentiles across facets at time t as color limits. Temperature
+        modes also accept explicit limits through vmin and vmax.
 
         Arguments:
             t (float):
@@ -359,6 +360,9 @@ class BaseScene(ABC):
                 Lower and upper percentiles for scalar color limits.
                 Defaults to (2.0, 98.0).
             **options:
+                vmin and vmax override the lower and upper color limits
+                for 'temp' and 'temperature', in kelvin. They are ignored
+                for other modes.
                 Additional Poly3DCollection keyword arguments, including
                 Matplotlib property aliases. Edge color defaults to
                 'black' and linewidth to 0.0. Face color defaults to
@@ -371,6 +375,8 @@ class BaseScene(ABC):
                 after model spin and placement according to the Scene pole.
         """
 
+        vmin = options.pop('vmin', None)
+        vmax = options.pop('vmax', None)
         vtx = self.vertices(t)
 
         if mode == 'normal':
@@ -379,6 +385,8 @@ class BaseScene(ABC):
         elif mode in ('temp', 'temperature'):
             ts = self.surface_temperature(t)
             tm, tM = np.percentile(ts, percentile)
+            tm = tm if vmin is None else vmin
+            tM = tM if vmax is None else vmax
             if tM - tm > 0:
                 fc = get_cmap(cmap)((ts - tm) / (tM - tm))
             else:
