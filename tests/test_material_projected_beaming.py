@@ -136,15 +136,85 @@ def test_projected_beaming_zeroes_hidden_and_out_of_grid_values(
     assert actual[2, 1] > 0.0
 
 
+def test_projected_beaming_evaluates_only_active_directions(
+    projected_beaming, monkeypatch,
+):
+    solar = np.array([[0.0, 0.5, 0.7], [0.2, -0.1, 0.9]])
+    observer = np.array([[0.4, 0.0, -0.2], [0.5, 0.7, 0.9]])
+    azimuth = np.arange(6).reshape(2, 3) / 5
+    wavelength = np.array([5e-6, 10e-6])
+    expected = np.zeros((2, 3, 2))
+    for i, j in [(0, 1), (1, 0), (1, 2)]:
+        expected[i, j] = projected_beaming(
+            solar[i, j], observer[i, j], azimuth[i, j], wavelength,
+        )[0]
+    original_basis = surface.hemispherical_basis
+    evaluated = []
+
+    def capture_basis(n, m, mu, phi):
+        evaluated.append((mu.copy(), phi.copy()))
+        return original_basis(n, m, mu, phi)
+
+    monkeypatch.setattr(surface, 'hemispherical_basis', capture_basis)
+    actual = projected_beaming(solar, observer, azimuth, wavelength)
+
+    assert actual.shape == (2, 3, 2)
+    assert_allclose(actual, expected)
+    assert len(evaluated) == 1
+    assert_array_equal(evaluated[0][0], [0.0, 0.5, 0.9])
+    assert_array_equal(evaluated[0][1], [0.2, 0.6, 1.0])
+    assert np.any(actual[0, 1] != 0.0)
+
+
+@pytest.mark.parametrize(
+    ('solar', 'observer', 'wavelength'),
+    [
+        (0.0, 0.5, np.array([5e-6, 10e-6])),
+        (-0.2, 0.5, np.array([5e-6, 10e-6])),
+        (0.5, -0.1, np.array([5e-6, 10e-6])),
+        (0.5, 0.5, np.array([])),
+        (np.array([]), np.array([]), np.array([5e-6, 10e-6])),
+        (np.array([[-0.2], [0.0]]), np.array([0.0, 0.5, -0.1]), 5e-6),
+    ],
+)
+def test_projected_beaming_skips_empty_or_inactive_calculations(
+    projected_beaming, monkeypatch, solar, observer, wavelength,
+):
+    def reject_calculation(*args, **kwargs):
+        pytest.fail('inactive inputs must not calculate basis or interpolate')
+
+    monkeypatch.setattr(surface, 'hemispherical_basis', reject_calculation)
+    monkeypatch.setattr(surface, 'RegularGridInterpolator', reject_calculation)
+    actual = projected_beaming(solar, observer, 0.3, wavelength)
+    direction_shape = np.broadcast_shapes(
+        np.atleast_1d(solar).shape, np.atleast_1d(observer).shape,
+    )
+
+    assert actual.shape == direction_shape + (np.size(wavelength),)
+    assert_array_equal(actual, 0.0)
+
+
 @pytest.mark.parametrize('opening_angle', [0.0, 0.43, np.pi / 2])
-@pytest.mark.parametrize('descending', [False, True])
-def test_fixed_angle_matches_three_dimensional_interpolation(
-    coefficient_file, tmp_path, opening_angle, descending,
+@pytest.mark.parametrize(
+    'reversed_axes', [(), (0,), (1,), (2,), (0, 1, 2)],
+    ids=['ascending', 'solar-descending', 'opening-descending',
+         'spectral-descending', 'all-descending'],
+)
+def test_two_stage_interpolation_matches_original_grid(
+    coefficient_file, tmp_path, opening_angle, reversed_axes,
 ):
     with h5py.File(tmp_path / 'data' / coefficient_file, 'r+') as fp:
-        if descending:
-            fp['opening_angle'][...] = fp['opening_angle'][...][::-1]
-            fp['database'][...] = fp['database'][...][:, ::-1]
+        fp['solar_mu'][...] = [0.1, 0.9]
+        grid = np.random.default_rng(421).uniform(
+            0.1, 1.0, size=fp['database'].shape,
+        )
+        for axis, name in enumerate(
+            ('solar_mu', 'opening_angle', 'log_lambda_T'),
+        ):
+            if axis in reversed_axes:
+                fp[name][...] = fp[name][...][::-1]
+                grid = np.flip(grid, axis=axis)
+        fp['database'][...] = grid
         axes = tuple(
             fp[name][...]
             for name in ('solar_mu', 'opening_angle', 'log_lambda_T')
@@ -154,11 +224,13 @@ def test_fixed_angle_matches_three_dimensional_interpolation(
     factor = surface._compile_projected_beaming_factor(
         opening_angle, coefficient_file, reference_temperature=500.0
     )
-    interp = RegularGridInterpolator(axes, grid)
-    solar_mu = np.array([0.15, 0.5, 0.9])
-    observer_mu = np.array([0.2, 0.6, 0.8])
-    azimuth = np.array([-0.7, 0.1, 1.2])
-    wavelength = np.array([1e-6, 5e-6, 10e-6, 20e-6])
+    interp = RegularGridInterpolator(
+        axes, grid, bounds_error=False, fill_value=0.0,
+    )
+    solar_mu = np.array([0.0, 0.1, 0.4, 0.9, 1.0])
+    observer_mu = np.array([0.2, 0.4, 0.6, 0.8, 1.0])
+    azimuth = np.linspace(-0.7, 1.2, solar_mu.size)
+    wavelength = np.array([1e-9, 1e-4 / 500.0, 5e-6, 0.1 / 500.0, 1e-3])
     spectral = np.log10(wavelength * 500.0)
     expected = np.array([
         evaluate_hemispherical_expansion(

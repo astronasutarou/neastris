@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy.special import gammaln, sph_harm_y
 
 from astris.material.crater import (
     SphericalCrater,
@@ -48,6 +49,42 @@ def test_low_degree_basis_matches_analytic_normalization_and_phase():
     actual = hemispherical_basis([0, 1, 1, 2], [0, 0, 1, 0], mu, phi)
 
     assert_allclose(actual, expected, atol=1e-15)
+
+
+def test_real_basis_preserves_bundled_coefficient_convention():
+    n, m = _hemispherical_indices(6)
+    mu = np.array([-1.0, -0.2, 0.0, 1e-12, 0.2, 0.5, 0.8, 1 - 1e-12, 1.0])
+    phi = np.linspace(-np.pi, np.pi, mu.size)
+    theta = np.arccos(2 * np.maximum(mu, 0.0) - 1)[..., np.newaxis]
+    expected = (
+        np.where(m == 0, np.sqrt(2.0), 2.0)
+        * np.real(sph_harm_y(n, m, theta, 0.0))
+        * np.cos(m * phi[..., np.newaxis])
+    )
+    expected[mu < 0] = 0.0
+
+    actual = hemispherical_basis(n, m, mu, phi)
+
+    assert actual.dtype.kind == 'f'
+    assert_allclose(actual, expected, rtol=1e-14, atol=1e-15)
+
+
+@pytest.mark.parametrize('degree', [6, 100])
+def test_sectoral_basis_stays_finite_and_normalized_at_high_degree(degree):
+    phi = 0.13
+    expected = (
+        (-1.0)**degree * np.sqrt((2 * degree + 1) / np.pi)
+        * np.exp(
+            0.5 * gammaln(2 * degree + 1)
+            - degree * np.log(2.0) - gammaln(degree + 1)
+        )
+        * np.cos(degree * phi)
+    )
+
+    with np.errstate(all='raise'):
+        actual = hemispherical_basis(degree, degree, 0.5, phi)
+
+    assert_allclose(actual, [[expected]], rtol=1e-13, atol=1e-14)
 
 
 def test_basis_is_orthonormal_over_the_hemisphere():

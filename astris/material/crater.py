@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.special import sph_harm_y
+from scipy.special import sph_legendre_p
 
 
 __all__ = [
@@ -165,7 +165,9 @@ def hemispherical_basis(
 
     theta = np.arccos(2.0 * np.maximum(mu, 0.0) - 1.0)
     norm = np.where(m == 0, np.sqrt(2), np.sqrt(4))
-    basis = norm * np.real(sph_harm_y(n, m, theta, 0.0)) * np.cos(m * phi)
+    # Select the zeroth derivative from the leading derivative axis.
+    legendre = sph_legendre_p(n, m, theta)[0]
+    basis = norm * legendre * np.cos(m * phi)
     return np.where(mu < 0.0, 0.0, basis)
 
 

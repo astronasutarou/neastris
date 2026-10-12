@@ -96,8 +96,10 @@ def _compile_projected_beaming_factor(
         bounds_error=False, fill_value=0.0,
     )
     grid = interp([[opening_angle]])[0]
-    interp = RegularGridInterpolator(
-        (axes[0], axes[2]), grid, bounds_error=False, fill_value=0.0
+    solar_grid = axes[0]
+    spectral_interp = RegularGridInterpolator(
+        (axes[2],), np.moveaxis(grid, 1, 0),
+        bounds_error=False, fill_value=0.0,
     )
 
     def _projected_beaming_factor(
@@ -125,7 +127,8 @@ def _compile_projected_beaming_factor(
                 The broadcast direction shape followed by L wavelengths.
                 Input shape (N, T) gives (N, T, L); scalar directions
                 give (1, L).
-                Zero below the observer horizon or outside the data grid.
+                Zero for nonpositive solar_mu, below the observer horizon,
+                or outside the data grid.
         """
 
         solar_mu, observer_mu, relative_azimuth = np.broadcast_arrays(
@@ -134,17 +137,26 @@ def _compile_projected_beaming_factor(
             np.atleast_1d(relative_azimuth),
         )
         wavelength = np.atleast_1d(wavelength)
+        result = np.zeros(solar_mu.shape + (wavelength.size,))
+        active = (observer_mu >= 0.0) & (solar_mu > 0.0)
+        if not np.any(active) or wavelength.size == 0:
+            return result
 
         basis = hemispherical_basis(
-            n, m, observer_mu.ravel(), relative_azimuth.ravel(),
-        ).reshape(*observer_mu.shape, n.size)
+            n, m, observer_mu[active], relative_azimuth[active],
+        )
 
         log_lambda_T = np.log10(wavelength) + np.log10(reference_temperature)
-        coeff = interp((
-            solar_mu[..., np.newaxis],
-            log_lambda_T,
-        ))
-        return np.einsum('...lb,...b->...l', coeff, basis)
+        spectral_coeff = np.moveaxis(
+            spectral_interp(log_lambda_T[..., np.newaxis]), 0, 1,
+        )
+        solar_interp = RegularGridInterpolator(
+            (solar_grid,), spectral_coeff, bounds_error=False, fill_value=0.0,
+        )
+        coeff = solar_interp(solar_mu[active][..., np.newaxis])
+
+        result[active] = np.einsum('plb,pb->pl', coeff, basis)
+        return result
 
     return _projected_beaming_factor
 
