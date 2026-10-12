@@ -26,7 +26,8 @@ def scene(request):
 
     scene_type, builder = request.param
     material = LSLMaterial(
-        200.0, albedo=0.25, emissivity=0.8, lambert_fraction=0.4
+        200.0, albedo=0.25, emissivity=0.8, lambert_fraction=0.4,
+        opening_angle=0.4, covering_factor=0.3,
     )
     body = replace(builder(), material=material)
     kwargs = {'n_sampling': 32} if scene_type is Scene else {}
@@ -42,6 +43,9 @@ def scene(request):
     {'phase_angle': -0.5},
     {'pole': np.array([-0.7, 0.3])},
     {'thermal_inertia': 350.0},
+    {'opening_angle': 1.2},
+    {'covering_factor': 0.8},
+    {'thermal_inertia': 350.0, 'opening_angle': 1.2, 'covering_factor': 0.8},
     {'material': LambertMaterial(150.0, albedo=0.1, emissivity=0.9)},
     {'phase_angle': -0.5, 'pole': (-0.7, 0.3), 'thermal_inertia': 350.0},
     {'phase_angle': -0.5, 'pole': (-0.7, 0.3),
@@ -162,7 +166,8 @@ def test_direction_update_casts_only_required_rays_and_releases_mesh(
 
 
 @pytest.mark.parametrize(
-    'change', ['inertia', 'diffusivity', 'brdf', 'heating']
+    'change', ['inertia', 'diffusivity', 'brdf', 'heating',
+               'opening_angle', 'covering_factor', 'rough_material']
 )
 def test_material_update_reuses_geometry_and_independent_thermal_values(
     scene, change, monkeypatch,
@@ -181,11 +186,17 @@ def test_material_update_reuses_geometry_and_independent_thermal_values(
         assert updated.body.material == replace(
             material, thermal_inertia=350.0
         )
+    elif change in ('opening_angle', 'covering_factor'):
+        value = 1.2 if change == 'opening_angle' else 0.8
+        updated = scene.with_updated_params(**{change: value})
+        assert type(updated.body.material) is type(material)
+        assert updated.body.material == replace(material, **{change: value})
     else:
         attribute, value = {
             'diffusivity': ('density', 2 * material.density),
             'brdf': ('lambert_fraction', 0.8),
             'heating': ('albedo', 0.1),
+            'rough_material': ('opening_angle', 1.2),
         }[change]
         replacement = replace(material, **{attribute: value})
         updated = scene.with_updated_params(material=replacement)
@@ -205,8 +216,12 @@ def test_material_update_reuses_geometry_and_independent_thermal_values(
         assert updated._observer_visibility_coefficients is (
             scene._observer_visibility_coefficients
         )
-    if change != 'heating':
+    if change in ('inertia', 'diffusivity', 'brdf'):
         assert updated.equilibrium_temperature is scene.equilibrium_temperature
+    else:
+        assert updated.equilibrium_temperature is not (
+            scene.equilibrium_temperature
+        )
     if change in ('diffusivity', 'brdf'):
         assert updated._thermal_response_cache is scene._thermal_response_cache
     else:
@@ -219,7 +234,8 @@ def test_material_update_reuses_geometry_and_independent_thermal_values(
     {},
     {'phase_angle': np.float64(0.7), 'pole': [0.4, 0.6]},
     {'phase_angle': None, 'pole': None,
-     'thermal_inertia': None, 'material': None},
+     'thermal_inertia': None, 'opening_angle': None,
+     'covering_factor': None, 'material': None},
 ])
 def test_unchanged_update_returns_new_scene_sharing_cached_values(
     scene, parameters,
@@ -235,6 +251,10 @@ def test_unchanged_update_returns_new_scene_sharing_cached_values(
 @pytest.mark.parametrize('parameters, error, message', [
     ({'material': LambertMaterial(100.0), 'thermal_inertia': 200.0},
      ValueError, 'cannot both'),
+    ({'material': LambertMaterial(100.0), 'opening_angle': 0.4},
+     ValueError, 'cannot both'),
+    ({'material': LambertMaterial(100.0), 'covering_factor': 0.3},
+     ValueError, 'cannot both'),
     ({'material': LambertMaterial}, TypeError, 'BaseMaterial instance'),
     ({'material': 100.0}, TypeError, 'BaseMaterial instance'),
     ({'phase_angle': np.nan}, ValueError, 'phase_angle'),
@@ -246,6 +266,14 @@ def test_unchanged_update_returns_new_scene_sharing_cached_values(
     ({'thermal_inertia': 0.0}, ValueError, 'thermal_inertia'),
     ({'thermal_inertia': np.inf}, ValueError, 'thermal_inertia'),
     ({'thermal_inertia': [100.0]}, ValueError, 'thermal_inertia'),
+    ({'opening_angle': -0.1}, ValueError, 'opening_angle'),
+    ({'opening_angle': np.pi}, ValueError, 'opening_angle'),
+    ({'opening_angle': np.nan}, ValueError, 'opening_angle'),
+    ({'opening_angle': [0.4]}, ValueError, 'opening_angle'),
+    ({'covering_factor': -0.1}, ValueError, 'covering_factor'),
+    ({'covering_factor': 1.1}, ValueError, 'covering_factor'),
+    ({'covering_factor': np.nan}, ValueError, 'covering_factor'),
+    ({'covering_factor': [0.3]}, ValueError, 'covering_factor'),
 ])
 def test_invalid_update_preserves_original(scene, parameters, error, message):
     before = scene.surface_temperature([0.0, 13.0])

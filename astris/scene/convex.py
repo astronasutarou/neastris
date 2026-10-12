@@ -76,7 +76,7 @@ class ConvexScene(BaseScene):
         previous = self.body.material
         equilibrium_changed = pole_changed or (
             material.albedo != previous.albedo
-            or material.emissivity != previous.emissivity
+            or material.effective_emissivity != previous.effective_emissivity
         )
         if equilibrium_changed:
             object.__setattr__(updated, '_equilibrium_cache', None)
@@ -204,7 +204,7 @@ class ConvexScene(BaseScene):
 
         temperature = self._equilibrium_cache
         if temperature is None:
-            emissivity = self.body.material.emissivity
+            emissivity = self.body.material.effective_emissivity
             temperature = (
                 self.thermal_input * self.q0 / (2.0 * emissivity * _SIGMA_SB)
             ) ** 0.25
@@ -240,7 +240,8 @@ class ConvexScene(BaseScene):
                 1, self.expansion_order + 1
             )
             t0 = self.equilibrium_temperature[..., np.newaxis]
-            inertia, emissivity = material.thermal_inertia, material.emissivity
+            inertia = material.thermal_inertia
+            emissivity = material.effective_emissivity
             amplitude = (
                 coefficients
                 * self.thermal_input

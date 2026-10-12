@@ -143,6 +143,8 @@ class BaseScene(ABC):
         phase_angle: float | None = None,
         pole: ArrayLike | None = None,
         thermal_inertia: float | None = None,
+        opening_angle: float | None = None,
+        covering_factor: float | None = None,
         material: BaseMaterial | None = None,
     ) -> Self:
         """Return a new scene with updated observation or material values.
@@ -156,9 +158,16 @@ class BaseScene(ABC):
             thermal_inertia (float or None):
                 Finite, positive thermal inertia in J/(m²·K·s^0.5).
                 Preserves the material type and its other properties.
+            opening_angle (float or None):
+                Crater opening half-angle in [0, pi/2] radians.
+                Preserves the material type and its other properties.
+            covering_factor (float or None):
+                Fraction of projected facet area covered by craters,
+                in [0, 1]. Preserves the material type and other properties.
             material (BaseMaterial or None):
                 Immutable material instance for all facets. Cannot be
-                specified together with thermal_inertia.
+                specified together with thermal_inertia, opening_angle,
+                or covering_factor.
                 All arguments are keyword-only. Omitted arguments and
                 None preserve their current values.
 
@@ -168,9 +177,17 @@ class BaseScene(ABC):
                 settings and the body's geometry and spin are preserved.
         """
 
-        if material is not None and thermal_inertia is not None:
+        material_updates = {
+            name: value for name, value in (
+                ('thermal_inertia', thermal_inertia),
+                ('opening_angle', opening_angle),
+                ('covering_factor', covering_factor),
+            ) if value is not None
+        }
+        if material is not None and material_updates:
             raise ValueError(
-                'material and thermal_inertia cannot both be specified'
+                f'material and {", ".join(material_updates)} '
+                'cannot both be specified'
             )
         if material is not None and not isinstance(material, BaseMaterial):
             raise TypeError('material must be a BaseMaterial instance')
@@ -180,11 +197,13 @@ class BaseScene(ABC):
         pole = _normalize_pole(self.pole if pole is None else pole)
         if material is None:
             material = self.body.material
-        if thermal_inertia is not None:
-            inertia = np.asarray(thermal_inertia, dtype=np.float64)
-            if inertia.ndim != 0:
-                raise ValueError('thermal_inertia must be a finite scalar')
-            material = replace(material, thermal_inertia=float(inertia))
+        for name, value in material_updates.items():
+            scalar = np.asarray(value, dtype=np.float64)
+            if scalar.ndim != 0:
+                raise ValueError(f'{name} must be a finite scalar')
+            material_updates[name] = float(scalar)
+        if material_updates:
+            material = replace(material, **material_updates)
         return self._with_updated_params(
             phase_angle=phase_angle, pole=pole, material=material
         )

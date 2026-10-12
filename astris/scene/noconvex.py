@@ -164,7 +164,7 @@ class Scene(BaseScene):
         previous = self.body.material
         equilibrium_changed = pole_changed or (
             material.albedo != previous.albedo
-            or material.emissivity != previous.emissivity
+            or material.effective_emissivity != previous.effective_emissivity
         )
         if equilibrium_changed:
             object.__setattr__(updated, '_equilibrium_cache', None)
@@ -292,7 +292,7 @@ class Scene(BaseScene):
         if temperature is None:
             absorbed_flux = self.thermal_input * self.q0 / 2.0
             temperature = thermal._coupled_equilibrium_temperature(
-                self.body.material.emissivity,
+                self.body.material.effective_emissivity,
                 self._thermal_coupling,
                 absorbed_flux,
             )
@@ -337,7 +337,7 @@ class Scene(BaseScene):
             ])
             amplitude, delay = thermal._coupled_thermal_response(
                 material.thermal_inertia,
-                material.emissivity,
+                material.effective_emissivity,
                 self.equilibrium_temperature,
                 frequency,
                 self._thermal_coupling,
