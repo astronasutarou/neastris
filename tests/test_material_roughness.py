@@ -180,18 +180,41 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(
     observer_mu = np.array([-0.2, 0.3, 0.8])
     azimuth = np.array([-0.4, 0.0, 1.2])
     wavelength = np.array([5e-6, 10e-6])
+    temperature = np.array([200.0, 300.0, 400.0])
     smooth = np.array([[0.0, 0.0], [0.3, 0.3], [0.8, 0.8]])
 
     for _ in range(2):
         result = material.projected_beaming_factor(
-            solar_mu, observer_mu, azimuth, wavelength,
+            solar_mu, observer_mu, azimuth, wavelength, temperature,
         )
         assert result.shape == (3, 2)
         assert_allclose(result, (1 - coverage) * smooth + coverage * crater)
 
     compile_factor.assert_called_once_with(0.6)
     assert evaluate.call_count == 2
-    evaluate.assert_called_with(solar_mu, observer_mu, azimuth, wavelength)
+    evaluate.assert_called_with(
+        solar_mu, observer_mu, azimuth, wavelength, temperature,
+    )
+
+
+@pytest.mark.parametrize('coverage', [0.4, 1.0])
+def test_night_beaming_is_smooth_independently_of_crater_coverage(
+    material_type, coverage,
+):
+    material = material_type(
+        100.0, opening_angle=0.6, covering_factor=coverage,
+    )
+    observer = np.array([-0.1, 0.0, 0.7])
+    wavelength = np.broadcast_to(np.array([5e-6, 10e-6]), (2, 3, 2))
+    actual = material.projected_beaming_factor(
+        np.array([[-0.2], [-0.8]]), observer, 0.3, wavelength, 300.0,
+    )
+
+    assert actual.shape == (2, 3, 2)
+    assert_allclose(
+        actual,
+        np.broadcast_to(np.array([0.0, 0.0, 0.7])[..., np.newaxis], (2, 3, 2)),
+    )
 
 
 @pytest.mark.parametrize(
@@ -212,6 +235,7 @@ def test_flat_or_uncovered_surface_skips_crater_calculation(
     args = (
         np.array([0.2, 0.5, 0.9]), np.array([-0.2, 0.3, 0.8]),
         np.array([-0.4, 0.0, 1.2]), np.array([5e-6, 10e-6]),
+        np.array([200.0, 300.0, 400.0]),
     )
     result = material.projected_beaming_factor(*args)
 
@@ -231,6 +255,7 @@ def test_replacing_roughness_with_zero_returns_smooth(
     rough = replace(smooth, **{attribute: getattr(material, attribute)})
     args = (
         np.array([0.5]), np.array([0.7]), np.array([0.3]), np.array([5e-6]),
+        300.0,
     )
 
     assert_array_equal(smooth.projected_beaming_factor(*args), [[0.7]])
@@ -246,7 +271,9 @@ def test_replacing_crater_angle_rebuilds_projected_beaming(material_type):
     )
     updated = replace(material, opening_angle=1.2)
     wavelength = np.array([5e-6, 10e-6])
-    args = (np.array([0.5]), np.array([0.7]), np.array([0.3]), wavelength)
+    args = (
+        np.array([0.5]), np.array([0.7]), np.array([0.3]), wavelength, 300.0,
+    )
 
     expected = surface._compile_projected_beaming_factor(1.2)(*args)
     assert_allclose(updated.projected_beaming_factor(*args), expected)
@@ -263,10 +290,12 @@ def test_crater_surface_broadcasts_direction_axes(material_type, coverage):
     observer_mu = np.array([0.1, 0.5, 0.9])
     wavelength = np.array([5e-6, 10e-6])
     actual = material.projected_beaming_factor(
-        solar_mu, observer_mu, 0.3, wavelength,
+        solar_mu, observer_mu, 0.3, wavelength, 300.0,
     )
     expected = np.stack([
-        material.projected_beaming_factor(solar, observer_mu, 0.3, wavelength)
+        material.projected_beaming_factor(
+            solar, observer_mu, 0.3, wavelength, 300.0,
+        )
         for solar in solar_mu[:, 0]
     ])
 
@@ -291,7 +320,7 @@ def test_smooth_projected_beaming_returns_emergence_cosines(
 ):
     result = SmoothSurface().projected_beaming_factor(
         np.zeros_like(observer_mu), observer_mu, np.zeros_like(observer_mu),
-        np.array([5e-6, 10e-6]),
+        np.array([5e-6, 10e-6]), 300.0,
     )
 
     assert result.shape == expected.shape
@@ -301,7 +330,7 @@ def test_smooth_projected_beaming_returns_emergence_cosines(
 def test_smooth_projected_beaming_broadcasts_over_wavelengths():
     factor = SmoothSurface().projected_beaming_factor(
         np.ones(2), np.array([0.25, 0.75]), np.zeros(2),
-        np.array([5e-6, 10e-6, 20e-6]),
+        np.array([5e-6, 10e-6, 20e-6]), 300.0,
     )
     spectral_radiance = np.array([2.0, 4.0, 8.0])
 
@@ -314,8 +343,20 @@ def test_smooth_projected_beaming_broadcasts_over_wavelengths():
 def test_smooth_projected_beaming_broadcasts_direction_axes():
     actual = SmoothSurface().projected_beaming_factor(
         np.ones((2, 1)), np.array([0.1, 0.5, 0.9]), 0.3,
-        np.array([5e-6, 10e-6]),
+        np.array([5e-6, 10e-6]), 300.0,
     )
 
     assert actual.shape == (2, 3, 1)
     assert_array_equal(actual[..., 0], [[0.1, 0.5, 0.9], [0.1, 0.5, 0.9]])
+
+
+def test_smooth_projected_beaming_is_independent_of_temperature():
+    actual = SmoothSurface().projected_beaming_factor(
+        0.4, np.array([-0.2, 0.5, 0.9]), 0.3,
+        np.array([5e-6, 10e-6]), np.array([[0.0], [-10.0], [300.0]]),
+    )
+
+    assert actual.shape == (3, 3, 1)
+    assert_array_equal(
+        actual[..., 0], np.tile(np.array([0.0, 0.5, 0.9]), (3, 1)),
+    )

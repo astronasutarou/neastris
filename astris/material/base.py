@@ -78,6 +78,7 @@ class BaseMaterial(ABC):
         observer_mu: NDArray,
         relative_azimuth: NDArray,
         wavelength: NDArray,
+        surface_temperature: NDArray,
     ) -> NDArray:
         """Return dimensionless projected thermal-beaming factors.
 
@@ -93,13 +94,20 @@ class BaseMaterial(ABC):
                 facet normal, in radians. Angular inputs may have any
                 broadcast-compatible shapes; scalars are also accepted.
             wavelength (NDArray):
-                Positive wavelengths in meters, as a one-dimensional
-                array. Scalar input represents one wavelength.
+                Observation wavelengths in meters, with a final
+                wavelength axis. Leading axes must broadcast to the
+                angular and temperature shape; scalar and shared shape
+                (L,) inputs are accepted.
+            surface_temperature (NDArray):
+                Facet surface temperatures in kelvin. Must broadcast with
+                the angular inputs, without a wavelength axis. Scalar
+                values are also accepted.
 
         Returns:
             NDArray:
                 Factors with a trailing wavelength axis. Angular inputs
-                of broadcast shape (N, T) give (N, T, L) for L wavelengths.
+                and temperatures of broadcast shape (N, T) give (N, T, L)
+                for L wavelengths.
                 Wavelength-independent models may return (N, T, 1).
                 Scalar directions retain a length-one direction axis.
         """

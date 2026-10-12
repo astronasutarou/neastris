@@ -895,8 +895,9 @@ class BaseScene(ABC):
         radiance at surface_temperature(t) and the material's effective
         emissivity. The projected beaming factor is divided by the
         positive observer incidence cosine to replace the angular pattern
-        already included in the projected area. Facets facing away from
-        the observer contribute zero.
+        already included in the projected area. Crater angular patterns
+        use the facet surface temperature as their temperature scale.
+        Facets facing away from the observer contribute zero.
 
         Arguments:
             t (NDArray):
@@ -924,17 +925,19 @@ class BaseScene(ABC):
         relative_azimuth = self.relative_azimuth(t)
 
         areas = self.projected_area(t)[..., np.newaxis]
-        temperature = self.surface_temperature(t)[..., np.newaxis]
+        temperature = self.surface_temperature(t)
         emissivity = self.body.material.effective_emissivity
         beaming = self.body.material.projected_beaming_factor(
             solar_mu,
             observer_mu,
             relative_azimuth,
             wavelength,
+            temperature,
         )
 
         intensity = (
-            emissivity * areas * beaming * Blackbody(temperature)(wavelength)
+            emissivity * areas * beaming
+            * Blackbody(temperature[..., np.newaxis])(wavelength)
         )
 
         # Both projected area and projected beaming contain observer_mu.
