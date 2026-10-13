@@ -16,7 +16,7 @@ from numpy.typing import ArrayLike, NDArray
 from ..body import Body
 from ..emission import Blackbody
 from ..material import BaseMaterial
-from .thermal import _normalized_thermal_profile
+from .thermal import _SIGMA_SB, _normalized_thermal_profile
 from .visualize import make_patches
 
 __all__ = ['BaseScene']
@@ -79,8 +79,8 @@ class BaseScene(ABC):
             Defaults to +π/2.
         pole (tuple[float, float]):
             Finite spin-axis longitude and latitude in the external frame.
-            Latitude must lie in [-pi / 2, pi / 2]. Keyword-only;
-            defaults to (0.0, np.pi / 2.0).
+            Latitude must lie in [-pi / 2, pi / 2].
+            Defaults to (0.0, np.pi / 2.0).
         subsurface_depth (float):
             Bottom depth of the thermal profile in meters.
             Keyword-only; defaults to 1.0 m.
@@ -92,8 +92,8 @@ class BaseScene(ABC):
     body: Body
     distance: float
     phase_angle: float = np.pi / 2.0
+    pole: tuple[float, float] = field(default=(0.0, np.pi / 2.0))
     subsurface_depth: float = field(default=1.0, kw_only=True)
-    pole: tuple[float, float] = field(default=(0.0, np.pi / 2.0), kw_only=True)
     expansion_order: int = field(default=16, kw_only=True)
     _rotation_matrix: NDArray = field(init=False, repr=False)
     _equilibrium_cache: NDArray | None = field(
