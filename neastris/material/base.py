@@ -94,10 +94,9 @@ class BaseMaterial(ABC):
                 facet normal, in radians. Angular inputs may have any
                 broadcast-compatible shapes; scalars are also accepted.
             wavelength (NDArray):
-                Observation wavelengths in meters, with a final
-                wavelength axis. Leading axes must broadcast to the
-                angular shape; scalar and shared shape (L,) inputs are
-                accepted.
+                Observation wavelengths in meters, with shape (L,),
+                shared across all facets and sampling times. Scalar
+                values are also accepted.
             subsolar_temperature (float):
                 Subsolar reference temperature in kelvin, common to all
                 facets and sampling times.

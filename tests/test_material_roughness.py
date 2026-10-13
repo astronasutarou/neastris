@@ -205,7 +205,7 @@ def test_night_beaming_is_smooth_independently_of_crater_coverage(
         100.0, opening_angle=0.6, covering_factor=coverage,
     )
     observer = np.array([-0.1, 0.0, 0.7])
-    wavelength = np.broadcast_to(np.array([5e-6, 10e-6]), (2, 3, 2))
+    wavelength = np.array([5e-6, 10e-6])
     actual = material.projected_beaming_factor(
         np.array([[-0.2], [-0.8]]), observer, 0.3, wavelength, 300.0,
     )

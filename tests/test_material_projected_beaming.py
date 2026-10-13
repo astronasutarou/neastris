@@ -149,26 +149,6 @@ def test_projected_beaming_uses_one_subsolar_temperature_for_all_directions(
     assert_allclose(actual, expected)
 
 
-def test_projected_beaming_broadcasts_wavelength_batch_axes(projected_beaming):
-    solar = np.array([[0.2], [0.8]])
-    observer = np.array([0.1, 0.5, 0.9])
-    wavelength = np.array([5e-6, 10e-6])
-    subsolar_temperature = 300.0
-    wavelength = wavelength * np.array([0.8, 1.0, 1.2])[..., np.newaxis]
-    expected = np.array([
-        [projected_beaming(sun, obs, 0.3, wave, subsolar_temperature)[0]
-         for obs, wave in zip(observer, wavelength)]
-        for sun in solar[:, 0]
-    ])
-
-    actual = projected_beaming(
-        solar, observer, 0.3, wavelength, subsolar_temperature,
-    )
-
-    assert actual.shape == (2, 3, 2)
-    assert_allclose(actual, expected)
-
-
 @pytest.mark.parametrize('subsolar_temperature', [180.0, 300.0, 420.0])
 def test_projected_beaming_depends_on_wavelength_subsolar_temperature_product(
     projected_beaming, subsolar_temperature,
@@ -210,24 +190,18 @@ def test_projected_beaming_skips_only_nonpositive_wavelengths(
 ):
     solar = np.array([0.4, 0.5, 0.6])
     observer = np.array([0.3, 0.5, 0.7])
-    wavelength = np.array([
-        [0.0, 5e-6, 10e-6],
-        [1e-6, -1e-6, 10e-6],
-        [0.0, 0.0, 0.0],
-    ])
-    expected = np.zeros((3, 3))
-    expected[0, 1:] = projected_beaming(
-        0.4, 0.3, 0.2, wavelength[0, 1:], 500.0,
-    )[0]
-    expected[1, [0, 2]] = projected_beaming(
-        0.5, 0.5, 0.2, wavelength[1, [0, 2]], 500.0,
-    )[0]
+    wavelength = np.array([0.0, 5e-6, -1e-6, 10e-6])
+    positive = wavelength > 0.0
+    expected = np.zeros((3, 4))
+    expected[:, positive] = projected_beaming(
+        solar, observer, 0.2, wavelength[positive], 500.0,
+    )
 
     with np.errstate(all='raise'):
         actual = projected_beaming(solar, observer, 0.2, wavelength, 500.0)
 
     assert_allclose(actual, expected)
-    assert_array_equal(actual[wavelength <= 0.0], 0.0)
+    assert_array_equal(actual[:, ~positive], 0.0)
 
 
 def test_projected_beaming_zeroes_hidden_and_out_of_grid_values(
@@ -284,6 +258,7 @@ def test_projected_beaming_evaluates_only_active_directions(
         (-0.2, 0.5, np.array([5e-6, 10e-6]), np.array([[0.5, 0.5]])),
         (0.5, -0.1, np.array([5e-6, 10e-6]), np.zeros((1, 2))),
         (0.5, 0.5, np.array([]), np.empty((1, 0))),
+        (0.5, 0.5, np.array([0.0, -1e-6]), np.zeros((1, 2))),
         (
             np.array([]), np.array([]), np.array([5e-6, 10e-6]),
             np.empty((0, 2)),
@@ -307,23 +282,22 @@ def test_projected_beaming_skips_empty_or_inactive_calculations(
     assert_array_equal(actual, expected)
 
 
-def test_night_beaming_handles_batched_nonpositive_wavelengths(
+def test_night_beaming_handles_nonpositive_wavelengths(
     projected_beaming,
 ):
     observer = np.array([[-0.2, 0.0, 0.3], [0.5, 0.8, 1.0]])
-    wavelength = np.broadcast_to(
-        np.array([1e-9, 5e-6, 1e-3]), (2, 3, 3),
-    ).copy()
-    wavelength[1, 1] = 0.0
-    expected = np.array([[0.0, 0.0, 0.3], [0.5, 0.0, 1.0]])
+    wavelength = np.array([-1e-6, 0.0, 1e-9, 5e-6, 1e-3])
+    expected = np.where(
+        wavelength > 0.0,
+        np.maximum(observer, 0.0)[..., np.newaxis],
+        0.0,
+    )
 
     with np.errstate(all='raise'):
         actual = projected_beaming(-0.2, observer, 0.7, wavelength, 500.0)
 
-    assert actual.shape == (2, 3, 3)
-    assert_array_equal(
-        actual, np.repeat(expected[..., np.newaxis], 3, axis=-1),
-    )
+    assert actual.shape == (2, 3, 5)
+    assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize('opening_angle', [0.0, 0.43, np.pi / 2])

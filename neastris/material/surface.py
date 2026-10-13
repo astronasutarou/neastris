@@ -94,9 +94,9 @@ def _compile_projected_beaming_factor(
         fill_value=0.0,
     )
     grid = interp([[opening_angle]])[0]
-    interp = RegularGridInterpolator(
-        (axes[0], axes[2]),
-        grid,
+    spectral_interp = RegularGridInterpolator(
+        (axes[2],),
+        np.moveaxis(grid, 1, 0),
         bounds_error=False,
         fill_value=0.0,
     )
@@ -119,9 +119,8 @@ def _compile_projected_beaming_factor(
                 Finite relative azimuths in radians. Direction inputs
                 must broadcast; scalars are also accepted.
             wavelength (float | NDArray):
-                Observation wavelengths in meters, with a final axis
-                of length L. Leading axes must broadcast to the direction
-                shape. Scalar and shared shape (L,) inputs are accepted.
+                Shared observation wavelengths in meters, with shape
+                (L,). Scalar input is evaluated as one wavelength.
             subsolar_temperature (float):
                 Subsolar reference temperature in kelvin, common to all
                 directions.
@@ -146,24 +145,19 @@ def _compile_projected_beaming_factor(
         )
         wavelength = np.atleast_1d(wavelength)
 
-        result = np.zeros(solar_mu.shape + (wavelength.shape[-1],))
-        wavelength = np.broadcast_to(wavelength, result.shape)
+        result = np.zeros(solar_mu.shape + (wavelength.size,))
         if not subsolar_temperature > 0.0:
             return result
 
         night = solar_mu < 0.0
         result[night] = np.where(
-            wavelength[night] > 0.0,
+            wavelength > 0.0,
             np.maximum(observer_mu[night], 0.0)[..., np.newaxis],
             0.0,
         )
 
-        active = (
-            (observer_mu >= 0.0)
-            & (solar_mu >= 0.0)
-            & np.any(wavelength > 0.0, axis=-1)
-        )
-        if not np.any(active):
+        active = (observer_mu >= 0.0) & (solar_mu >= 0.0)
+        if not np.any(active) or not np.any(wavelength > 0.0):
             return result
 
         basis = hemispherical_basis(
@@ -173,13 +167,22 @@ def _compile_projected_beaming_factor(
             relative_azimuth[active],
         )
 
-        wavelength = wavelength[active]
         lambda_T = wavelength * subsolar_temperature
         positive = lambda_T > 0.0
         log_lambda_T = np.zeros_like(lambda_T, dtype=np.float64)
         np.log10(lambda_T, out=log_lambda_T, where=positive)
 
-        coeff = interp((solar_mu[active][..., np.newaxis], log_lambda_T))
+        # Shared wavelengths need spectral interpolation only once.
+        spectral_coeff = np.moveaxis(
+            spectral_interp(log_lambda_T[..., np.newaxis]), 0, 1,
+        )
+        solar_interp = RegularGridInterpolator(
+            (axes[0],),
+            spectral_coeff,
+            bounds_error=False,
+            fill_value=0.0,
+        )
+        coeff = solar_interp(solar_mu[active][..., np.newaxis])
         result[active] = np.where(
             positive,
             np.einsum('plb,pb->pl', coeff, basis),
@@ -224,9 +227,8 @@ class SmoothSurface:
                 pattern is independent of relative azimuth. Angular
                 inputs may have any broadcast-compatible shapes.
             wavelength (NDArray):
-                Observation wavelengths in meters, with a final
-                wavelength axis and optional leading direction axes.
-                Scalar and shared shape (L,) inputs are accepted. The
+                Shared observation wavelengths in meters, with shape
+                (L,). Scalar input is evaluated as one wavelength. The
                 smooth-surface angular pattern is independent of wavelength.
             subsolar_temperature (float):
                 Subsolar reference temperature in kelvin, common to all
@@ -341,12 +343,9 @@ class CraterSurface:
                 facet normal, in radians. Angular inputs must broadcast;
                 scalar values are also accepted.
             wavelength (NDArray):
-                Observation wavelengths in meters.
-                Shape (L,) is shared across directions; shape (N, T, L)
-                gives separate wavelengths for angular inputs (N, T).
-                Leading axes must broadcast to the angular shape.
-                Scalar values are also accepted. Nonpositive values
-                suppress the crater contribution.
+                Shared observation wavelengths in meters, with shape
+                (L,). Scalar input is evaluated as one wavelength.
+                Nonpositive values suppress the crater contribution.
             subsolar_temperature (float):
                 Subsolar reference temperature in kelvin, common to all
                 directions. Nonpositive values suppress the crater
