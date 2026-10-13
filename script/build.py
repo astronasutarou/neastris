@@ -6,6 +6,8 @@ The database dataset has shape (Ns, Ng, Nw, B), with axes corresponding
 to solar_mu, opening_angle, log_lambda_T, and the cosine-basis coefficients.
 Coefficients are ordered by degree and then order. Separate datasets store
 the solar_mu, opening_angle, and log_lambda_T grids.
+The thermal_parameter and subsurface_temperature_ratio options specify
+fixed dimensionless model parameters, recorded as HDF5 file attributes.
 """
 
 import h5py
@@ -64,6 +66,19 @@ if __name__ == '__main__':
     )
 
     parser.add_argument(
+        '--thermal_parameter',
+        type=float,
+        default=1.0,
+        help='dimensionless thermal parameter',
+    )
+    parser.add_argument(
+        '--subsurface_temperature_ratio',
+        type=float,
+        default=1.0,
+        help='dimensionless subsurface-to-subsolar temperature ratio',
+    )
+
+    parser.add_argument(
         '--num_solar_mu_grid',
         type=int,
         default=10,
@@ -117,8 +132,8 @@ if __name__ == '__main__':
 
     database = []
     albedo, emissivity = 0.1, 0.9
-    thermal_parameter = 1.0
-    subsurface_temperature_ratio = 1.0
+    thermal_parameter = args.thermal_parameter
+    subsurface_temperature_ratio = args.subsurface_temperature_ratio
 
     for μ0 in tqdm(solar_mu, desc='μ0'):
         db = []
