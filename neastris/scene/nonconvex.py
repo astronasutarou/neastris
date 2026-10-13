@@ -290,9 +290,10 @@ class Scene(BaseScene):
 
         temperature = self._equilibrium_cache
         if temperature is None:
+            emissivity = self.body.material.effective_emissivity
             absorbed_flux = self.thermal_input * self.q0 / 2.0
             temperature = thermal._coupled_equilibrium_temperature(
-                self.body.material.effective_emissivity,
+                emissivity,
                 self._thermal_coupling,
                 absorbed_flux,
             )

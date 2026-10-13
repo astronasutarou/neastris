@@ -12,7 +12,7 @@ from neastris.body import (
     create_concave_body, create_pyramid_body, create_single_facet_body,
 )
 from neastris.geometry import Raycaster
-from neastris.scene import noconvex
+from neastris.scene import nonconvex
 
 
 @pytest.fixture(params=[
@@ -125,7 +125,7 @@ def test_direction_update_casts_only_required_rays_and_releases_mesh(
     def reject_coupling(*args, **kwargs):
         pytest.fail('direction updates must reuse the thermal coupling matrix')
 
-    monkeypatch.setattr(noconvex, 'Raycaster', capture_raycaster)
+    monkeypatch.setattr(nonconvex, 'Raycaster', capture_raycaster)
     monkeypatch.setattr(Raycaster, '_eval', capture_evaluation)
     monkeypatch.setattr(Raycaster, 'facet_visibility', reject_coupling)
     parameters = {'phase_angle': -0.5}
@@ -175,7 +175,7 @@ def test_material_update_reuses_geometry_and_independent_thermal_values(
     def reject_raycasting(*args, **kwargs):
         pytest.fail('material updates must not create a Raycaster')
 
-    monkeypatch.setattr(noconvex, 'Raycaster', reject_raycasting)
+    monkeypatch.setattr(nonconvex, 'Raycaster', reject_raycasting)
     material = scene.body.material
     if change == 'inertia':
         updated = scene.with_updated_params(thermal_inertia=350.0)
