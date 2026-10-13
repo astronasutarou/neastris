@@ -341,8 +341,13 @@ class BaseScene(ABC):
         """
 
         return make_patches(
-            self, t=t, mode=mode, cmap=cmap, wavelength=wavelength,
-            percentile=percentile, **options,
+            self,
+            t=t,
+            mode=mode,
+            cmap=cmap,
+            wavelength=wavelength,
+            percentile=percentile,
+            **options,
         )
 
     def _incidence_coefficients(
