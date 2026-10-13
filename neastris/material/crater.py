@@ -209,14 +209,17 @@ def estimate_hemispherical_coefficients(
         )
 
     target = np.asarray(
-        value, dtype=np.result_type(value.dtype, float),
+        value,
+        dtype=np.result_type(value.dtype, float),
     ).reshape(value.shape[0], -1)
 
     coeff = np.empty((n.size, target.shape[1]), dtype=target.dtype)
     coeff[0] = np.sqrt(np.pi / 2.0)
     if n.size > 1:
         coeff[1:] = np.linalg.lstsq(
-            basis[:, 1:], target - 0.5, rcond=None,
+            basis[:, 1:],
+            target - 0.5,
+            rcond=None,
         )[0]
 
     return coeff.T.reshape(value.shape[1:] + (n.size,))

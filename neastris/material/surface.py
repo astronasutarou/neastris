@@ -20,7 +20,7 @@ from .crater import (
 
 __all__ = ['SmoothSurface', 'CraterSurface']
 
-_PROJECTED_BEAMING_FACTOR_GRID = 'coeff-n6-21x21x31.h5'
+_PROJECTED_BEAMING_FACTOR_GRID = 'coeff-n4-21x21x31.h5'
 
 
 def _compile_projected_beaming_factor(
