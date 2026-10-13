@@ -7,7 +7,8 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from numpy.testing import assert_allclose
 
-from neastris import Body, ConvexScene, LambertMaterial
+from neastris import BaseScene, Body, ConvexScene, LambertMaterial
+from neastris.scene.visualize import make_patches
 
 
 @pytest.fixture
@@ -27,13 +28,17 @@ def patch_axes():
     ],
 )
 @pytest.mark.parametrize('facet_count', [1, 3])
+@pytest.mark.parametrize(
+    'collection_factory', [BaseScene.patches, make_patches],
+    ids=['scene-method', 'function'],
+)
 def test_scene_patches_render_each_mode(
-    axis_facets, patch_axes, mode, facet_count
+    axis_facets, patch_axes, mode, facet_count, collection_factory,
 ):
     scene = ConvexScene(
         Body(axis_facets[:facet_count], LambertMaterial(100.0), 4.0), 1.0
     )
-    patches = scene.patches(0.25, mode=mode)
+    patches = collection_factory(scene, 0.25, mode=mode)
     patch_axes.add_collection3d(patches)
     patch_axes.figure.canvas.draw()
 
