@@ -177,11 +177,13 @@ class BaseScene(ABC):
         """
 
         material_updates = {
-            name: value for name, value in (
+            name: value
+            for name, value in (
                 ('thermal_inertia', thermal_inertia),
                 ('opening_angle', opening_angle),
                 ('covering_factor', covering_factor),
-            ) if value is not None
+            )
+            if value is not None
         }
         if material is not None and material_updates:
             raise ValueError(
@@ -848,7 +850,9 @@ class BaseScene(ABC):
         )
 
         intensity = (
-            emissivity * areas * beaming
+            emissivity
+            * areas
+            * beaming
             * Blackbody(temperature[..., np.newaxis])(wavelength)
         )
 
