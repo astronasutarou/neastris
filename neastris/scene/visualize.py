@@ -91,8 +91,6 @@ def make_patches(
             after model spin and placement according to the Scene pole.
     """
 
-    vmin = options.pop('vmin', None)
-    vmax = options.pop('vmax', None)
     vtx = scene.vertices(t)
 
     if mode == 'normal':
@@ -101,8 +99,8 @@ def make_patches(
     elif mode in ('temp', 'temperature'):
         ts = scene.surface_temperature(t)
         tm, tM = np.percentile(ts, percentile)
-        tm = tm if vmin is None else vmin
-        tM = tM if vmax is None else vmax
+        tm = options.pop('vmin', tm)
+        tM = options.pop('vmax', tM)
         if tM - tm > 0:
             fc = get_cmap(cmap)((ts - tm) / (tM - tm))
         else:
@@ -110,6 +108,8 @@ def make_patches(
     elif mode in ('solar', 'irradiation', 'reflect', 'lambert'):
         lx = scene.thermal_input_factor(t)
         lm, lM = np.percentile(lx, percentile)
+        lm = options.pop('vmin', lm)
+        lM = options.pop('vmax', lM)
         if lM - lm > 0:
             fc = get_cmap(cmap)((lx - lm) / (lM - lm))
         else:
@@ -117,6 +117,8 @@ def make_patches(
     elif mode in ('observer', 'visibility'):
         lx = scene.observer_visibility(t)
         lm, lM = np.percentile(lx, percentile)
+        lm = options.pop('vmin', lm)
+        lM = options.pop('vmax', lM)
         if lM - lm > 0:
             fc = get_cmap(cmap)((lx - lm) / (lM - lm))
         else:
@@ -124,6 +126,8 @@ def make_patches(
     elif mode in ('thermal', 'radiance'):
         lx = scene.thermal_radiance(t, wavelength * 1e-6)[:, 0]
         lm, lM = np.percentile(lx, percentile)
+        lm = options.pop('vmin', lm)
+        lM = options.pop('vmax', lM)
         if lM - lm > 0:
             fc = get_cmap(cmap)((lx - lm) / (lM - lm))
         else:
@@ -131,6 +135,8 @@ def make_patches(
     elif mode == 'intensity':
         lx = scene.thermal_intensity(t, wavelength * 1e-6)[:, 0]
         lm, lM = np.percentile(lx, percentile)
+        lm = options.pop('vmin', lm)
+        lM = options.pop('vmax', lM)
         if lM - lm > 0:
             fc = get_cmap(cmap)((lx - lm) / (lM - lm))
         else:
@@ -138,6 +144,8 @@ def make_patches(
     elif mode == 'visible':
         lx = scene.reflected_intensity(t)
         lm, lM = np.percentile(lx, percentile)
+        lm = options.pop('vmin', lm)
+        lM = options.pop('vmax', lM)
         if lM - lm > 0:
             fc = get_cmap(cmap)((lx - lm) / (lM - lm))
         else:
