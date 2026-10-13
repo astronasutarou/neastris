@@ -99,7 +99,7 @@ if __name__ == '__main__':
         '--range_wavelength_grid',
         type=float,
         nargs=2,
-        default=(-5.0, -1.5),
+        default=(-4.0, -1.0),
         help='range of log10 λT term grid (min max)',
     )
 
