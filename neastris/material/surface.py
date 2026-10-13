@@ -26,7 +26,7 @@ _PROJECTED_BEAMING_FACTOR_GRID = 'coeff-n4-21x21x31.h5'
 def _compile_projected_beaming_factor(
     opening_angle: float,
     srcfile: str = _PROJECTED_BEAMING_FACTOR_GRID,
-) -> Callable[[NDArray, NDArray, NDArray, NDArray, NDArray], NDArray]:
+) -> Callable[[NDArray, NDArray, NDArray, NDArray, float], NDArray]:
     """Compile a facet-wise projected beaming factor from bundled data.
 
     Arguments:
@@ -46,7 +46,7 @@ def _compile_projected_beaming_factor(
                 Base-10 logarithms of wavelength-temperature products
                 expressed in m K, with shape (Nw,). These values define
                 the third axis of database. At evaluation, the coordinate
-                is log10(wavelength * surface_temperature), using
+                is log10(wavelength * subsolar_temperature), using
                 wavelengths in meters and temperatures in kelvin.
             *database*:
                 Real cosine hemispherical expansion coefficients of
@@ -63,11 +63,11 @@ def _compile_projected_beaming_factor(
             descending and match the length of its database axis.
 
     Returns:
-        Callable[[NDArray, NDArray, NDArray, NDArray, NDArray], NDArray]:
+        Callable[[NDArray, NDArray, NDArray, NDArray, float], NDArray]:
             A function of solar_mu, observer_mu, relative_azimuth,
-            wavelength, and surface_temperature at the fixed opening_angle.
+            wavelength, and subsolar_temperature at the fixed opening_angle.
             The output appends a wavelength axis to the broadcast shape
-            of the directions and temperatures.
+            of the directions.
     """
 
     resource = files('neastris.material').joinpath('data', srcfile)
@@ -106,7 +106,7 @@ def _compile_projected_beaming_factor(
         observer_mu: float | NDArray,
         relative_azimuth: float | NDArray,
         wavelength: float | NDArray,
-        surface_temperature: float | NDArray,
+        subsolar_temperature: float,
     ) -> NDArray:
         """Return mu_obs times the crater's angular beaming factor.
 
@@ -121,16 +121,14 @@ def _compile_projected_beaming_factor(
             wavelength (float | NDArray):
                 Observation wavelengths in meters, with a final axis
                 of length L. Leading axes must broadcast to the direction
-                and temperature shape. Scalar and shared shape (L,)
-                inputs are accepted.
-            surface_temperature (float | NDArray):
-                Facet surface temperatures in kelvin. Must broadcast with
-                the direction inputs, without a wavelength axis.
+                shape. Scalar and shared shape (L,) inputs are accepted.
+            subsolar_temperature (float):
+                Subsolar reference temperature in kelvin, common to all
+                directions.
 
         Returns:
             NDArray:
-                The broadcast direction and temperature shape followed
-                by L wavelengths.
+                The broadcast direction shape followed by L wavelengths.
                 Input shape (N, T) gives (N, T, L); scalar directions
                 give (1, L).
                 For solar_mu < 0, returns max(observer_mu, 0) at positive
@@ -139,23 +137,23 @@ def _compile_projected_beaming_factor(
                 wavelengths or temperatures.
         """
 
-        solar_mu, observer_mu, relative_azimuth, surface_temperature = (
+        solar_mu, observer_mu, relative_azimuth = (
             np.broadcast_arrays(
                 np.atleast_1d(solar_mu),
                 np.atleast_1d(observer_mu),
                 np.atleast_1d(relative_azimuth),
-                np.atleast_1d(surface_temperature),
             )
         )
         wavelength = np.atleast_1d(wavelength)
 
         result = np.zeros(solar_mu.shape + (wavelength.shape[-1],))
         wavelength = np.broadcast_to(wavelength, result.shape)
+        if not subsolar_temperature > 0.0:
+            return result
 
         night = solar_mu < 0.0
         result[night] = np.where(
-            (wavelength[night] > 0.0)
-            & (surface_temperature[night] > 0.0)[..., np.newaxis],
+            wavelength[night] > 0.0,
             np.maximum(observer_mu[night], 0.0)[..., np.newaxis],
             0.0,
         )
@@ -163,7 +161,6 @@ def _compile_projected_beaming_factor(
         active = (
             (observer_mu >= 0.0)
             & (solar_mu >= 0.0)
-            & (surface_temperature > 0.0)
             & np.any(wavelength > 0.0, axis=-1)
         )
         if not np.any(active):
@@ -177,7 +174,7 @@ def _compile_projected_beaming_factor(
         )
 
         wavelength = wavelength[active]
-        lambda_T = wavelength * surface_temperature[active][..., np.newaxis]
+        lambda_T = wavelength * subsolar_temperature
         positive = lambda_T > 0.0
         log_lambda_T = np.zeros_like(lambda_T, dtype=np.float64)
         np.log10(lambda_T, out=log_lambda_T, where=positive)
@@ -208,7 +205,7 @@ class SmoothSurface:
         observer_mu: NDArray,
         relative_azimuth: NDArray,
         wavelength: NDArray,
-        surface_temperature: NDArray,
+        subsolar_temperature: float,
     ) -> NDArray:
         """Return nonnegative emergence cosines for a smooth surface.
 
@@ -231,11 +228,10 @@ class SmoothSurface:
                 wavelength axis and optional leading direction axes.
                 Scalar and shared shape (L,) inputs are accepted. The
                 smooth-surface angular pattern is independent of wavelength.
-            surface_temperature (NDArray):
-                Facet surface temperatures in kelvin. Must broadcast with
-                the angular inputs, without a wavelength axis. Scalar
-                values are also accepted. The smooth-surface angular
-                pattern is independent of temperature.
+            subsolar_temperature (float):
+                Subsolar reference temperature in kelvin, common to all
+                directions. The smooth-surface angular pattern is
+                independent of temperature.
 
         Returns:
             NDArray:
@@ -244,11 +240,10 @@ class SmoothSurface:
                 (N, T, 1); scalar inputs give (1, 1).
         """
 
-        _, observer_mu, _, _ = np.broadcast_arrays(
+        _, observer_mu, _ = np.broadcast_arrays(
             np.atleast_1d(solar_mu),
             np.atleast_1d(observer_mu),
             np.atleast_1d(relative_azimuth),
-            np.atleast_1d(surface_temperature),
         )
         return np.maximum(observer_mu, 0.0)[..., np.newaxis]
 
@@ -273,7 +268,7 @@ class CraterSurface:
     opening_angle: float = 0.0
     covering_factor: float = 0.0
     _projected_beaming_factor: (
-        Callable[[NDArray, NDArray, NDArray, NDArray, NDArray], NDArray] | None
+        Callable[[NDArray, NDArray, NDArray, NDArray, float], NDArray] | None
     ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -325,7 +320,7 @@ class CraterSurface:
         observer_mu: NDArray,
         relative_azimuth: NDArray,
         wavelength: NDArray,
-        surface_temperature: NDArray,
+        subsolar_temperature: float,
     ) -> NDArray:
         """Return area-weighted smooth and crater projected beaming factors.
 
@@ -352,11 +347,10 @@ class CraterSurface:
                 Leading axes must broadcast to the angular shape.
                 Scalar values are also accepted. Nonpositive values
                 suppress the crater contribution.
-            surface_temperature (NDArray):
-                Facet surface temperatures in kelvin. Must broadcast with
-                the angular inputs, without a wavelength axis. Scalar
-                values are also accepted. Nonpositive temperatures
-                suppress the crater contribution.
+            subsolar_temperature (float):
+                Subsolar reference temperature in kelvin, common to all
+                directions. Nonpositive values suppress the crater
+                contribution.
 
         Returns:
             NDArray:
@@ -365,12 +359,11 @@ class CraterSurface:
                 (1, L). Smooth surfaces have a length-one wavelength axis.
         """
 
-        solar_mu, observer_mu, relative_azimuth, surface_temperature = (
+        solar_mu, observer_mu, relative_azimuth = (
             np.broadcast_arrays(
                 np.atleast_1d(solar_mu),
                 np.atleast_1d(observer_mu),
                 np.atleast_1d(relative_azimuth),
-                np.atleast_1d(surface_temperature),
             )
         )
         smooth = np.maximum(observer_mu, 0.0)[..., np.newaxis]
@@ -382,7 +375,7 @@ class CraterSurface:
             observer_mu,
             relative_azimuth,
             wavelength,
-            surface_temperature,
+            subsolar_temperature,
         )
 
         return (

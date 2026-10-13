@@ -577,16 +577,17 @@ class BaseScene(ABC):
 
     @property
     def subsolar_temperature(self) -> float:
-        """Return the temperature at the sub-solar point.
+        """Return the flat-wall subsolar reference temperature.
 
         Returns:
             float:
-                Temperature at the sub-solar point in Kelvin. Calculated as
-                (thermal_input / (emissivity * SIGMA_SB))**0.25, assuming
-                the flat surface with the original emissivity.
+                Reference temperature in kelvin, common to all facets,
+                with T_SS**4 = thermal_input / (emissivity * SIGMA_SB).
+                Uses the material's intrinsic emissivity.
         """
+
         emissivity = self.body.material.emissivity
-        return (self.thermal_input / (emissivity * _SIGMA_SB)) ** 0.25
+        return float((self.thermal_input / (emissivity * _SIGMA_SB)) ** 0.25)
 
     @property
     @abstractmethod
@@ -823,7 +824,7 @@ class BaseScene(ABC):
         emissivity. The projected beaming factor is divided by the
         positive observer incidence cosine to replace the angular pattern
         already included in the projected area. Crater angular patterns
-        use the facet surface temperature as their temperature scale.
+        use the common subsolar temperature as their temperature scale.
         Facets facing away from the observer contribute zero.
 
         Arguments:
@@ -853,13 +854,14 @@ class BaseScene(ABC):
 
         areas = self.projected_area(t)[..., np.newaxis]
         temperature = self.surface_temperature(t)
+        temperature_ss = self.subsolar_temperature
         emissivity = self.body.material.effective_emissivity
         beaming = self.body.material.projected_beaming_factor(
             solar_mu,
             observer_mu,
             relative_azimuth,
             wavelength,
-            temperature,
+            temperature_ss,
         )
 
         intensity = (
