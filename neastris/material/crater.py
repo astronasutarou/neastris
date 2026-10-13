@@ -1,15 +1,15 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Analytic illumination and thermal fields for a spherical crater.
+"""Spherical-crater illumination, temperature perturbations, and emission.
 
-Instantaneous radiative equilibrium, no heat conduction, an opaque diffuse
-gray wall, and no coupling to other macroscopic facets. The thermal field
-follows Lagerros (1998), A&A 332, 1123--1132, Eq. (18).
+The temperature perturbation model expands about a prescribed subsurface
+temperature. The u4 method provides the separate instantaneous radiative
+equilibrium model of Lagerros (1998).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
@@ -18,6 +18,7 @@ from scipy.special import sph_legendre_p
 from ..constants import (
     BOLTZMANN_CONSTANT,
     PLANCK_CONSTANT,
+    SIGMA_SB,
     SPEED_OF_LIGHT,
 )
 
@@ -36,22 +37,23 @@ def _check_limits(
     lower_inclusive: bool = True,
     upper_inclusive: bool = True,
 ) -> bool:
-    """Check the limits of the argument.
+    """Validate finite values within the given limits.
 
     Arguments:
         value (float | NDArray):
-            Value to check.
+            Scalar or array whose elements must satisfy the bounds.
         lower (float):
-            Lower limit.
+            Lower bound, inclusive when lower_inclusive is True.
         upper (float):
-            Upper limit.
+            Upper bound, inclusive when upper_inclusive is True.
         lower_inclusive (bool):
-            Whether the lower limit is inclusive.
+            Whether equality with the lower bound is accepted.
         upper_inclusive (bool):
-            Whether the upper limit is inclusive.
+            Whether equality with the upper bound is accepted.
 
     Returns:
-        bool: True if all values are finite and within the limits.
+        bool:
+            True when all elements are finite and satisfy the bounds.
     """
 
     lower_ok = (
@@ -96,14 +98,16 @@ def _hemispherical_indices(max_degree: int) -> tuple[NDArray, NDArray]:
 
 
 def _hemispherical_degree(num_terms: int) -> int:
-    """Return the maximum degree of the hemispherical harmonics.
+    """Return the degree of a complete real cosine hemisphere basis.
 
     Arguments:
         num_terms (int):
-            Number of hemispherical harmonics terms.
+            Positive number B of coefficients, satisfying
+            B = (L + 1) * (L + 2) / 2 for a nonnegative degree L.
 
     Returns:
-        int: Maximum degree of the hemispherical harmonics.
+        int:
+            Maximum degree L.
     """
 
     if not isinstance(num_terms, (int, np.integer)) or num_terms < 1:
@@ -122,8 +126,9 @@ def hemispherical_basis(
 ) -> NDArray:
     """Evaluate the orthonormal real cosine hemisphere basis.
 
-    The basis uses P_n^m(2 * mu - 1) * cos(m * phi) and is orthonormal
-    under dOmega = dmu * dphi. Cosine modes represent functions even in phi.
+    Each mode is proportional to P_n^m(2 * mu - 1) * cos(m * phi).
+    The modes are orthonormal on mu in [0, 1] and phi in [-pi, pi]
+    under dOmega = dmu * dphi, and are even in phi.
 
     Arguments:
         n (int | NDArray):
@@ -172,10 +177,11 @@ def hemispherical_basis(
 def estimate_hemispherical_coefficients(
     max_degree: int, value: NDArray, mu: NDArray, phi: NDArray
 ) -> NDArray:
-    """Fit a normalized hemisphere expansion by least squares.
+    """Fit a normalized, azimuth-even hemisphere expansion.
 
     The zeroth coefficient is fixed at sqrt(pi/2), giving a hemisphere
-    integral of pi. The real cosine basis is even in phi.
+    integral of pi. Higher coefficients are fitted by least squares in
+    the real cosine basis. The fitted expansion can take negative values.
 
     Arguments:
         max_degree (int):
@@ -259,40 +265,66 @@ def evaluate_hemispherical_expansion(
 class SphericalCrater:
     """Mutable spherical-crater illumination and thermal fields.
 
+    Temperature corrections are expanded about subsurface_temperature
+    and are intended to be small relative to that reference temperature.
+    The thermal-coupling coefficient uses the gray-wall approximation
+    albedo = 1 - emissivity.
+
     Arguments:
         solar_mu (float):
-            Cosine of the solar zenith angle relative to the aperture normal.
-            Must be finite and in [-1, 1].
+            Finite cosine of the solar zenith angle relative to the
+            aperture normal, in [-1, 1].
         opening_angle (float):
-            Crater opening half-angle in radians, in [0, pi].
-            Zero gives a flat surface and pi/2 gives a hemisphere.
+            Crater opening half-angle in radians, in [0, pi]. Zero is
+            flat and pi/2 is hemispherical; pi has zero aperture area.
         albedo (float):
             Intrinsic solar reflectance of the wall, in [0, 1).
         emissivity (float):
             Intrinsic thermal emissivity/absorptivity of the wall,
             in (0, 1].
+        thermal_inertia (float):
+            Positive wall thermal inertia in J/(m²·K·s^0.5).
+        rotation_period (float):
+            Positive rotation period in seconds, setting the angular
+            forcing frequency to 2 * pi / rotation_period.
+        subsolar_temperature (float):
+            Positive subsolar reference temperature T_SS in kelvin,
+            used to normalize heating and temperature corrections.
+        subsurface_temperature (float):
+            Positive subsurface temperature in kelvin, about which the
+            surface-temperature expansion is evaluated.
+        scale_parameter (float):
+            Positive dimensionless multiplier of emissivity in the
+            conduction parameter. Keyword-only; defaults to 1.0.
 
     Notes:
         All arguments become mutable attributes. Wall coordinates theta
-        and phi are in radians. theta is measured at the sphere center
-        from the crater bottom; phi is measured from +x toward +y.
-        The Sun's horizontal component points along +x (solar azimuth zero).
+        and phi are in radians, with theta in [0, opening_angle] measured
+        at the sphere center from the crater bottom. phi is measured
+        from +x toward +y and lies in [-pi, pi]. The Sun's horizontal
+        component points along +x.
 
         The wall normal is
             n = (-sin(theta)*cos(phi), -sin(theta)*sin(phi), cos(theta)).
-        For 0 < opening_angle < pi, projected coordinates in units of the
-        aperture radius a are
+        For 0 < opening_angle < pi, projected coordinates in units of
+        the aperture radius a are
             x/a = sin(theta)*cos(phi)/sin(opening_angle),
             y/a = sin(theta)*sin(phi)/sin(opening_angle).
 
     References:
-        Lagerros, J. S. V. (1998), A&A 332, 1123--1132, Eq. (18).
+        Lagerros, J. S. V. (1998), A&A 332, 1123--1132, for spherical
+        crater geometry and the instantaneous u4 model, Eq. (18).
     """
 
     solar_mu: float
     opening_angle: float
     albedo: float
     emissivity: float
+    thermal_inertia: float
+    rotation_period: float
+    subsolar_temperature: float
+    subsurface_temperature: float
+    scale_parameter: float = field(default=1.0, kw_only=True)
 
     def __post_init__(self) -> None:
         """Validate the crater's illumination and material parameters."""
@@ -300,10 +332,170 @@ class SphericalCrater:
         self._validate_parameters()
 
     @property
+    def u_ss(self) -> float:
+        """Return the normalized subsurface temperature.
+
+        Returns:
+            float:
+                subsurface_temperature / subsolar_temperature.
+        """
+
+        return self.subsurface_temperature / self.subsolar_temperature
+
+    @property
     def shape_parameter(self) -> float:
-        """Return the dimensionless shape parameter sin(opening_angle/2)**2."""
+        """Return the spherical-section view-factor parameter.
+
+        Returns:
+            float:
+                S = sin(opening_angle / 2)**2, equal to the wall area
+                divided by the area of the complete sphere.
+        """
 
         return np.sin(self.opening_angle / 2.0) ** 2
+
+    @property
+    def crater_reflection_coupling(self):
+        """Return the uniform reflected-solar heating term.
+
+        Returns:
+            float:
+                Dimensionless a * S * (1 - S) * solar_mu / (1 - a * S),
+                where a is albedo and S is shape_parameter. The term adds
+                to the local direct-heating coefficient m0.
+        """
+
+        μ = self.solar_mu
+        S = self.shape_parameter
+        a = self.albedo
+        return a * (1 - S) * S * μ / (1 - a * S)
+
+    @property
+    def crater_thermal_coupling(self):
+        """Return the wall-averaged radiative coupling coefficient.
+
+        The formula corresponds to albedo = 1 - emissivity for a gray wall.
+
+        Returns:
+            float:
+                Dimensionless beta = emissivity * S / (1 - albedo * S),
+                multiplying the wall-area mean of the normalized T**4.
+        """
+
+        S = self.shape_parameter
+        ε = self.emissivity
+        a = self.albedo
+        return ε * S / (1 - a * S)
+
+    @property
+    def conduction_parameter(self):
+        """Return the dimensionless linear heat-exchange parameter.
+
+        The parameter is thermal_inertia * sqrt(omega / 2) divided by
+        scale_parameter * emissivity * SIGMA_SB * subsolar_temperature**3,
+        where omega = 2 * pi / rotation_period.
+
+        Returns:
+            float:
+                Dimensionless coefficient of the normalized temperature
+                difference from the subsurface reference.
+        """
+
+        Γ = self.thermal_inertia
+        ω = 2 * np.pi / self.rotation_period
+        ε = self.emissivity * self.scale_parameter
+        σ = SIGMA_SB
+        T0 = self.subsolar_temperature
+        return Γ * np.sqrt(ω / 2.0) / (ε * σ * T0**3)
+
+    def d1(self, theta: NDArray, phi: NDArray) -> NDArray:
+        """Return the first-order normalized temperature correction.
+
+        Arguments:
+            theta (NDArray):
+                Wall polar angles in [0, opening_angle], in radians.
+                Scalar values are also accepted.
+            phi (NDArray):
+                Wall azimuths in [-pi, pi], in radians. Must broadcast
+                with theta; scalar values are also accepted.
+
+        Returns:
+            NDArray:
+                Dimensionless first-order correction DeltaT_1 / T_SS,
+                with the broadcast shape of theta and phi.
+        """
+
+        S = self.shape_parameter
+        β = self.crater_thermal_coupling
+        ζ = self.conduction_parameter
+        H0 = 4 * self.u_ss**3 + ζ
+        H1 = 4 * (1 - β) * self.u_ss**3 + ζ
+
+        m0bar = (1 - S) * np.maximum(self.solar_mu, 0.0)
+        q0bar = m0bar + self.crater_reflection_coupling
+        d1bar = (q0bar - (1 - β) * self.u_ss**3) / H1
+
+        return d1bar + (self.m0(theta, phi) - m0bar) / H0
+
+    def d2(self, theta: NDArray, phi: NDArray) -> NDArray:
+        """Return the approximate second-order temperature correction.
+
+        The uniform coupling correction neglects the wall-area variance of
+        direct solar heating.
+
+        Arguments:
+            theta (NDArray):
+                Wall polar angles in [0, opening_angle], in radians.
+                Scalar values are also accepted.
+            phi (NDArray):
+                Wall azimuths in [-pi, pi], in radians. Must broadcast
+                with theta; scalar values are also accepted.
+
+        Returns:
+            NDArray:
+                Dimensionless second-order correction DeltaT_2 / T_SS,
+                with the broadcast shape of theta and phi.
+        """
+
+        S = self.shape_parameter
+        β = self.crater_thermal_coupling
+        ζ = self.conduction_parameter
+        H0 = 4 * self.u_ss**3 + ζ
+        H1 = 4 * (1 - β) * self.u_ss**3 + ζ
+
+        m0bar = (1 - S) * np.maximum(self.solar_mu, 0.0)
+        q0bar = m0bar + self.crater_reflection_coupling
+        d1bar = (q0bar - (1 - β) * self.u_ss**3) / H1
+
+        ## Last term lacks the contribution from <m0^2> - <m0>^2.
+        return -6.0 * self.u_ss**2 / H0 * (
+            self.d1(theta, phi)**2 - β * ζ / H1 * d1bar**2
+        )
+
+    def t1(self, theta: NDArray, phi: NDArray) -> NDArray:
+        """Return the wall temperature through second-order perturbations.
+
+        Arguments:
+            theta (NDArray):
+                Wall polar angles in [0, opening_angle], in radians.
+                Scalar values are also accepted.
+            phi (NDArray):
+                Wall azimuths in [-pi, pi], in radians. Must broadcast
+                with theta; scalar values are also accepted.
+
+        Returns:
+            NDArray:
+                subsurface_temperature + (d1 + d2) * subsolar_temperature
+                in kelvin, with the broadcast shape of theta and phi.
+                The perturbative approximation can produce nonpositive
+                temperatures when corrections are too large.
+        """
+
+        return (
+            self.subsurface_temperature
+            + (self.d1(theta, phi) + self.d2(theta, phi))
+            * self.subsolar_temperature
+        )
 
     def _validate_parameters(self) -> None:
         """Validate the current values of the mutable crater parameters."""
@@ -313,14 +505,31 @@ class SphericalCrater:
             ('opening_angle', (0.0, np.pi, True, True)),
             ('albedo', (0.0, 1.0, True, False)),
             ('emissivity', (0.0, 1.0, False, True)),
+            ('thermal_inertia', (0.0, np.inf, False, True)),
+            ('rotation_period', (0.0, np.inf, False, True)),
+            ('subsolar_temperature', (0.0, np.inf, False, True)),
+            ('subsurface_temperature', (0.0, np.inf, False, True)),
+            ('scale_parameter', (0.0, np.inf, False, True)),
         ):
             value = np.asarray(getattr(self, name))
             if value.ndim != 0:
                 raise ValueError(f'{name} must be a scalar.')
             _check_limits(value, *params)
 
-    def _sample(self, size: int, seed: int = 42) -> NDArray:
-        """Return random samples of polar angles from the crater bottom."""
+    def _sample(self, size: int, seed: int = 42) -> tuple[NDArray, NDArray]:
+        """Sample wall positions uniformly in spherical wall area.
+
+        Arguments:
+            size (int):
+                Positive number of wall positions to sample.
+            seed (int):
+                Random seed for reproducible positions. Defaults to 42.
+
+        Returns:
+            tuple[NDArray, NDArray]:
+                Polar angles theta and azimuths phi, each with shape (size,).
+                theta lies in [0, opening_angle] and phi in [-pi, pi].
+        """
 
         rng = np.random.default_rng(seed)
         phi = np.pi * rng.uniform(-1, 1, size=size)
@@ -332,24 +541,25 @@ class SphericalCrater:
     def visibility(
         self, theta: NDArray, phi: NDArray, mu0: NDArray, phi0: NDArray
     ) -> NDArray:
-        """Return the emergence cosine where a wall position is visible.
+        """Return the emergence cosine for visible wall positions.
 
         Arguments:
             theta (NDArray):
-                Finite, nonnegative polar angles from the crater bottom,
+                Finite polar angles from the crater bottom in [0, pi],
                 in radians. Scalar values are also accepted.
             phi (NDArray):
-                Finite wall azimuths in radians. Must broadcast with theta.
+                Finite wall azimuths in [-pi, pi], in radians.
             mu0 (NDArray):
-                Cosine of the observer's zenith angle relative to the
-                aperture normal, in [-1, 1].
+                Finite cosine of the observer's zenith angle relative to
+                the aperture normal, in [-1, 1].
             phi0 (NDArray):
-                Finite observer azimuth in radians, from +x toward +y.
+                Finite observer azimuths in [-pi, pi], in radians, from
+                +x toward +y. All four inputs must broadcast.
 
         Returns:
             NDArray:
                 Nonnegative emergence cosines with the broadcast shape of
-                theta and phi. Zero for positions blocked by the rim,
+                all four inputs. Zero for positions blocked by the rim,
                 facing away from the observer, or outside the crater.
         """
 
@@ -379,42 +589,48 @@ class SphericalCrater:
         return np.where(mask, m_tilde_obs, 0.0)
 
     def m0(self, theta: NDArray, phi: NDArray) -> NDArray:
-        """Return direct solar incidence cosines on the crater wall.
+        """Return the direct solar-heating coefficient on the crater wall.
 
         Arguments:
             theta (NDArray):
-                Finite, nonnegative polar angles from the crater bottom,
+                Finite polar angles from the crater bottom in [0, pi],
                 in radians. Scalar values are also accepted.
             phi (NDArray):
-                Finite wall azimuths in radians. Must broadcast with theta.
+                Finite wall azimuths in [-pi, pi], in radians. Must
+                broadcast with theta; scalar values are also accepted.
 
         Returns:
             NDArray:
-                Direct solar incidence cosines with the broadcast shape of
-                theta and phi. Zero for blocked or unilluminated positions,
-                and for positions outside the crater.
+                Nonnegative solar-incidence cosines with the broadcast
+                shape of theta and phi. Zero for blocked or unilluminated
+                positions, and for positions outside the crater.
         """
 
         return self.visibility(theta, phi, self.solar_mu, 0.0)
 
     def u4(self, theta: NDArray, phi: NDArray) -> NDArray:
-        """Return (T / T_SS)**4 including scattered light and self-heating.
+        """Return the instantaneous radiative-equilibrium field (T / T_SS)**4.
 
-        T_SS**4 = (1 - albedo) * F_sun / (emissivity * sigma).
-        No observer visibility mask is applied. For μ_sun <= 0 the field
-        vanishes, as this instantaneous model has no stored heat.
+        This separate equilibrium model neglects conduction and stored heat.
+        T_SS**4 = (1 - albedo) * F_sun / (emissivity * SIGMA_SB).
+        The field includes scattered sunlight and wall self-heating, and
+        vanishes for solar_mu <= 0.
 
         Arguments:
             theta (NDArray):
-                Finite, nonnegative polar angles from the crater bottom,
+                Finite polar angles from the crater bottom in [0, pi],
                 in radians. Scalar values are also accepted.
             phi (NDArray):
-                Finite wall azimuths in radians. Must broadcast with theta.
+                Finite wall azimuths in [-pi, pi], in radians. Must
+                broadcast with theta; scalar values are also accepted.
 
         Returns:
             NDArray:
-                Dimensionless thermal fields with the broadcast shape of
-                theta and phi, including the uniform heating background.
+                Dimensionless equilibrium fields with the broadcast shape
+                of theta and phi. Zero outside the crater.
+
+        References:
+            Lagerros, J. S. V. (1998), A&A 332, 1123--1132, Eq. (18).
         """
 
         direct = self.m0(theta, phi)
@@ -434,41 +650,40 @@ class SphericalCrater:
         theta: NDArray,
         phi: NDArray,
         wavelength: float | NDArray,
-        temperature: float = 300.0,
     ) -> NDArray:
-        """Return the dimensionless blackbody radiance factor.
+        """Return the dimensionless Planck factor at the wall temperature.
 
-        The factor is exp(-X / u) / (1 - exp(-X / u)), where
-        X = h * c / (wavelength * k_B * temperature) and
-        u = u4(theta, phi)**0.25. The local temperature is temperature * u.
-        Zero local temperatures produce zero radiance.
+        The factor is 1 / (exp(h * c / (wavelength * k_B * T_wall)) - 1),
+        where T_wall = t1(theta, phi) is the perturbative temperature
+        in kelvin.
+        The spectral radiance per meter of wavelength is this factor times
+        2 * h * c**2 / wavelength**5.
 
         Arguments:
             theta (NDArray):
-                Finite, nonnegative polar angles from the crater bottom,
-                in radians. Scalar values are also accepted.
+                Wall polar angles in [0, opening_angle], in radians.
+                Scalar values are also accepted.
             phi (NDArray):
-                Finite wall azimuths in radians. Must broadcast with theta.
-            wavelength (float or NDArray):
-                Finite, positive wavelengths in meters. Must broadcast with
-                the wall coordinates and temperature.
-            temperature (float):
-                Finite, positive reference temperatures in kelvin.
-                Defaults to 300.0 K.
+                Wall azimuths in [-pi, pi], in radians. Must broadcast
+                with theta; scalar values are also accepted.
+            wavelength (float | NDArray):
+                Finite, positive wavelengths in meters. Must broadcast
+                with the wall coordinates.
 
         Returns:
             NDArray:
-                Dimensionless radiance factors with the broadcast shape
-                of all inputs.
+                Dimensionless Planck factors with the broadcast shape of
+                theta, phi, and wavelength. Zero at nonpositive wall
+                temperatures.
         """
 
         wavelength = np.asarray(wavelength, dtype=np.float64)
-        temperature = np.asarray(temperature, dtype=np.float64)
+        temperature = np.asarray(self.subsolar_temperature, dtype=np.float64)
         _check_limits(wavelength, lower=0, lower_inclusive=False)
         _check_limits(temperature, lower=0, lower_inclusive=False)
 
         u, wavelength, temperature = np.broadcast_arrays(
-            self.u4(theta, phi) ** 0.25,
+            self.t1(theta, phi),
             wavelength,
             temperature,
         )
@@ -481,7 +696,6 @@ class SphericalCrater:
                 * SPEED_OF_LIGHT
                 / BOLTZMANN_CONSTANT
                 / wavelength[active]
-                / temperature[active]
                 / u[active]
             )
             # expm1 avoids cancellation for small X/u.
@@ -493,53 +707,49 @@ class SphericalCrater:
         observer_mu: float | NDArray,
         relative_azimuth: float | NDArray,
         wavelength: float | NDArray,
-        temperature: float = 300.0,
         n_sample: int = 1000,
         seed: int = 42,
     ) -> NDArray:
         """Return the wall-area mean of the scaled thermal intensity.
 
-        The result averages bb * visibility over the crater wall.
-        visibility includes the emergence cosine and rim occultation.
+        The result averages bb * visibility over spherical wall area, using
+        local temperatures from t1. The Planck spectral prefactor, emissivity,
+        and physical wall area are external multiplicative factors.
 
         Arguments:
-            observer_mu (float or NDArray):
-                Finite cosines of the observer's zenith angle relative
-                to the aperture normal, in [-1, 1].
-            relative_azimuth (float or NDArray):
+            observer_mu (float | NDArray):
+                Finite cosines of the observer's zenith angle relative to
+                the aperture normal, in [-1, 1].
+            relative_azimuth (float | NDArray):
                 Finite observer azimuths relative to the solar direction,
-                from +x toward +y, in [-pi, pi] radians. Paired with
-                observer_mu; both must have the same number of values
-                unless one contains a single value.
-            wavelength (float or NDArray):
-                Finite, positive wavelengths in meters.
-            temperature (float):
-                Finite, positive reference temperatures in kelvin.
-                The local wall temperature is temperature * u4**0.25.
-                Defaults to 300.0 K.
+                from +x toward +y, in [-pi, pi] radians. Direction arrays
+                are flattened and paired with observer_mu; their lengths
+                must match unless one contains a single value.
+            wavelength (float | NDArray):
+                Finite, positive wavelengths in meters. Scalar input
+                represents one wavelength.
             n_sample (int):
-                Number of wall samples used for the area average.
+                Positive number of wall samples used for the area average.
                 Defaults to 1000.
             seed (int):
                 Random seed for reproducible wall sampling. Defaults to 42.
 
         Returns:
             NDArray:
-                Dimensionless values with shape (M, L), for M paired
-                observer directions and L wavelengths at the reference
-                temperature. Scalar inputs retain length-one axes.
+                Dimensionless wall-area averages with shape (M, L), for M
+                paired observer directions and L wavelengths. Scalar
+                inputs retain length-one axes.
         """
 
         observer_mu = np.asarray(observer_mu).reshape([-1, 1, 1])
         relative_azimuth = np.asarray(relative_azimuth).reshape([-1, 1, 1])
         wavelength = np.asarray(wavelength).reshape([1, 1, -1])
-        temperature = np.asarray(temperature).reshape([1, 1, 1])
 
         theta, phi = self._sample(n_sample, seed=seed)
         theta = theta.reshape([1, -1, 1])
         phi = phi.reshape([1, -1, 1])
 
-        bb = self.bb(theta, phi, wavelength, temperature)
+        bb = self.bb(theta, phi, wavelength)
         vis = self.visibility(theta, phi, observer_mu, relative_azimuth)
 
         return np.mean(bb * vis, axis=1)
