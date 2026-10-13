@@ -4,6 +4,6 @@
 
 from .base import BaseScene
 from .convex import ConvexScene
-from .noconvex import Scene
+from .nonconvex import Scene
 
 __all__ = ['BaseScene', 'ConvexScene', 'Scene']
