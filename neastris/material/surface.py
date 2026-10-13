@@ -88,12 +88,17 @@ def _compile_projected_beaming_factor(
     grid[axes[0] == 0.0, ..., 0] = np.sqrt(np.pi / 2.0)
 
     interp = RegularGridInterpolator(
-        (axes[1],), np.moveaxis(grid, 1, 0),
-        bounds_error=False, fill_value=0.0,
+        (axes[1],),
+        np.moveaxis(grid, 1, 0),
+        bounds_error=False,
+        fill_value=0.0,
     )
     grid = interp([[opening_angle]])[0]
     interp = RegularGridInterpolator(
-        (axes[0], axes[2]), grid, bounds_error=False, fill_value=0.0,
+        (axes[0], axes[2]),
+        grid,
+        bounds_error=False,
+        fill_value=0.0,
     )
 
     def _projected_beaming_factor(
@@ -151,11 +156,13 @@ def _compile_projected_beaming_factor(
         result[night] = np.where(
             (wavelength[night] > 0.0)
             & (surface_temperature[night] > 0.0)[..., np.newaxis],
-            np.maximum(observer_mu[night], 0.0)[..., np.newaxis], 0.0,
+            np.maximum(observer_mu[night], 0.0)[..., np.newaxis],
+            0.0,
         )
 
         active = (
-            (observer_mu >= 0.0) & (solar_mu >= 0.0)
+            (observer_mu >= 0.0)
+            & (solar_mu >= 0.0)
             & (surface_temperature > 0.0)
             & np.any(wavelength > 0.0, axis=-1)
         )
@@ -163,7 +170,10 @@ def _compile_projected_beaming_factor(
             return result
 
         basis = hemispherical_basis(
-            n, m, observer_mu[active], relative_azimuth[active],
+            n,
+            m,
+            observer_mu[active],
+            relative_azimuth[active],
         )
 
         wavelength = wavelength[active]
@@ -174,7 +184,9 @@ def _compile_projected_beaming_factor(
 
         coeff = interp((solar_mu[active][..., np.newaxis], log_lambda_T))
         result[active] = np.where(
-            positive, np.einsum('plb,pb->pl', coeff, basis), 0.0,
+            positive,
+            np.einsum('plb,pb->pl', coeff, basis),
+            0.0,
         )
         return result
 
@@ -233,7 +245,8 @@ class SmoothSurface:
         """
 
         _, observer_mu, _, _ = np.broadcast_arrays(
-            np.atleast_1d(solar_mu), np.atleast_1d(observer_mu),
+            np.atleast_1d(solar_mu),
+            np.atleast_1d(observer_mu),
             np.atleast_1d(relative_azimuth),
             np.atleast_1d(surface_temperature),
         )
@@ -259,9 +272,9 @@ class CraterSurface:
 
     opening_angle: float = 0.0
     covering_factor: float = 0.0
-    _projected_beaming_factor: Callable[
-        [NDArray, NDArray, NDArray, NDArray, NDArray], NDArray
-    ] | None = field(default=None, init=False, repr=False, compare=False)
+    _projected_beaming_factor: (
+        Callable[[NDArray, NDArray, NDArray, NDArray, NDArray], NDArray] | None
+    ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Validate crater parameters and prepare the emission model."""
@@ -280,7 +293,8 @@ class CraterSurface:
 
         if self.opening_angle > 0.0 and self.covering_factor > 0.0:
             object.__setattr__(
-                self, '_projected_beaming_factor',
+                self,
+                '_projected_beaming_factor',
                 _compile_projected_beaming_factor(self.opening_angle),
             )
 
@@ -353,7 +367,8 @@ class CraterSurface:
 
         solar_mu, observer_mu, relative_azimuth, surface_temperature = (
             np.broadcast_arrays(
-                np.atleast_1d(solar_mu), np.atleast_1d(observer_mu),
+                np.atleast_1d(solar_mu),
+                np.atleast_1d(observer_mu),
                 np.atleast_1d(relative_azimuth),
                 np.atleast_1d(surface_temperature),
             )
@@ -363,11 +378,13 @@ class CraterSurface:
             return smooth
 
         crater = self._projected_beaming_factor(
-            solar_mu, observer_mu, relative_azimuth, wavelength,
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
+            wavelength,
             surface_temperature,
         )
 
         return (
-            (1.0 - self.covering_factor) * smooth
-            + self.covering_factor * crater
-        )
+            1.0 - self.covering_factor
+        ) * smooth + self.covering_factor * crater
