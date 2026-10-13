@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Scene
-from astris.body import create_concave_body, create_single_facet_body
-from astris.geometry import Raycaster
-from astris.scene import noconvex
+from neastris import Scene
+from neastris.body import create_concave_body, create_single_facet_body
+from neastris.geometry import Raycaster
+from neastris.scene import noconvex
 
 
 def test_general_scene_cached_spectra_are_read_only(smooth_scene):

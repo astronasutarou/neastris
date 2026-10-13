@@ -5,7 +5,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy.special import gammaln, sph_harm_y
 
-from astris.material.crater import (
+from neastris.material.crater import (
     SphericalCrater,
     _hemispherical_indices,
     _hemispherical_degree,

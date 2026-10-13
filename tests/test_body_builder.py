@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris.body import (
+from neastris.body import (
     create_binary_body,
     create_concave_body,
     create_double_facet_body,

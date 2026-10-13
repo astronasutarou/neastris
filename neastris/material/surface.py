@@ -33,7 +33,7 @@ def _compile_projected_beaming_factor(
         opening_angle (float):
             Fixed crater opening half-angle in radians.
         srcfile (str):
-            HDF5 filename in astris.material/data. The file must contain
+            HDF5 filename in neastris.material/data. The file must contain
             the following datasets:
 
             *solar_mu*:
@@ -70,7 +70,7 @@ def _compile_projected_beaming_factor(
             of the directions and temperatures.
     """
 
-    resource = files('astris.material').joinpath('data', srcfile)
+    resource = files('neastris.material').joinpath('data', srcfile)
     with as_file(resource) as path:
         with h5py.File(path, 'r') as fp:
             grid = fp['database'][...]

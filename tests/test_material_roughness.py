@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import LambertMaterial, LommelSeeligerMaterial, LSLMaterial
-from astris.material import (
+from neastris import LambertMaterial, LommelSeeligerMaterial, LSLMaterial
+from neastris.material import (
     BaseMaterial, LambertBRDF, LommelSeeligerBRDF, LSLBRDF, SmoothSurface,
 )
-from astris.material import surface
+from neastris.material import surface
 
 
 @pytest.fixture(params=[LambertMaterial, LommelSeeligerMaterial, LSLMaterial])

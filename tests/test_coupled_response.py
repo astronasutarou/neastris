@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, LambertMaterial, Scene
+from neastris import Body, LambertMaterial, Scene
 
 
 @dataclass(frozen=True, eq=False)

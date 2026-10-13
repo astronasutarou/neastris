@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris.material.crater import SphericalCrater
+from neastris.material.crater import SphericalCrater
 
 
 def test_hemispherical_crater_matches_reference_thermal_field():

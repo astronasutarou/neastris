@@ -7,14 +7,14 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris.body import (
+from neastris.body import (
     create_binary_body,
     create_concave_body,
     create_pyramid_body,
     create_random_convex_body,
     create_spherical_body,
 )
-from astris.geometry import random_convex_shape
+from neastris.geometry import random_convex_shape
 
 
 def _assert_closed_surface(triangles, expected_edge_count=None):

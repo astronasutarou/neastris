@@ -7,7 +7,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, LambertMaterial
+from neastris import Body, ConvexScene, LambertMaterial
 
 
 @pytest.fixture

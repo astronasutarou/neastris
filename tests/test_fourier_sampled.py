@@ -4,11 +4,11 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import ConvexScene
-from astris.body import create_concave_body, create_pyramid_body
-from astris.coordinate import sun_direction
-from astris.geometry import Raycaster
-from astris.scene.fourier import (
+from neastris import ConvexScene
+from neastris.body import create_concave_body, create_pyramid_body
+from neastris.coordinate import sun_direction
+from neastris.geometry import Raycaster
+from neastris.scene.fourier import (
     _evaluate_fourier_series,
     _visibility_fourier_parameters,
 )

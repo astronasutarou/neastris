@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, LambertMaterial, Scene
-from astris.body import create_concave_body, create_pyramid_body
-from astris.scene import thermal
+from neastris import Body, LambertMaterial, Scene
+from neastris.body import create_concave_body, create_pyramid_body
+from neastris.scene import thermal
 
 
 @dataclass(frozen=True, eq=False)

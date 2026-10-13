@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import ConvexScene
-from astris.body import create_pyramid_body
-from astris.geometry import Raycaster
-from astris.geometry.raycaster import _equal_area_subtriangles
+from neastris import ConvexScene
+from neastris.body import create_pyramid_body
+from neastris.geometry import Raycaster
+from neastris.geometry.raycaster import _equal_area_subtriangles
 
 
 @pytest.mark.parametrize('facet_count', [1, 2])

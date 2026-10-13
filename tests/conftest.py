@@ -5,11 +5,11 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from astris import (
+from neastris import (
     BaseMaterial, Body, ConvexScene, Facet, LambertMaterial, Scene,
 )
-from astris.geometry import Raycaster
-from astris.material import SmoothSurface
+from neastris.geometry import Raycaster
+from neastris.material import SmoothSurface
 
 
 @pytest.fixture

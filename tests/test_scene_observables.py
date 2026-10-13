@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import (
+from neastris import (
     Body, ConvexScene, Facet, LambertMaterial, LommelSeeligerMaterial,
     LSLMaterial, Scene,
 )
-from astris.body import create_single_facet_body
-from astris.emission import Blackbody
+from neastris.body import create_single_facet_body
+from neastris.emission import Blackbody
 
 
 @pytest.mark.parametrize('facet_count', [1, 2])

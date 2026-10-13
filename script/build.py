@@ -12,8 +12,8 @@ import h5py
 import numpy as np
 from tqdm import tqdm
 
-from astris import __version__
-from astris.material.crater import (
+from neastris import __version__
+from neastris.material.crater import (
     SphericalCrater,
     estimate_hemispherical_coefficients,
 )
@@ -183,7 +183,7 @@ if __name__ == '__main__':
         ).attrs['units'] = 'Log10 m K'
 
         output.attrs['format_version'] = 1
-        output.attrs['astris_version'] = __version__
+        output.attrs['neastris_version'] = __version__
         output.attrs['maximum_degree'] = args.maximum_degree
         output.attrs['num_integration_sample'] = args.num_integration_sample
         output.attrs['num_estimate_sample'] = args.num_estimate_sample

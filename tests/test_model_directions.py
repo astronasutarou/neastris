@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, LambertMaterial
-from astris.coordinate import (
+from neastris import Body, ConvexScene, LambertMaterial
+from neastris.coordinate import (
     observer_direction,
     sun_direction,
 )

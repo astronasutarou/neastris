@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import (
+from neastris import (
     BaseMaterial, LambertMaterial, LommelSeeligerMaterial, LSLMaterial,
 )
-from astris.material import LambertBRDF, SmoothSurface
+from neastris.material import LambertBRDF, SmoothSurface
 
 
 LS_MEAN_REFLECTANCE = 2.0 * (1.0 - np.log(2.0)) / 3.0

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, LambertMaterial
+from neastris import Body, ConvexScene, LambertMaterial
 
 
 @pytest.mark.parametrize(

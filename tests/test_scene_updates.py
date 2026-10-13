@@ -7,12 +7,12 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import ConvexScene, LambertMaterial, LSLMaterial, Scene
-from astris.body import (
+from neastris import ConvexScene, LambertMaterial, LSLMaterial, Scene
+from neastris.body import (
     create_concave_body, create_pyramid_body, create_single_facet_body,
 )
-from astris.geometry import Raycaster
-from astris.scene import noconvex
+from neastris.geometry import Raycaster
+from neastris.scene import noconvex
 
 
 @pytest.fixture(params=[

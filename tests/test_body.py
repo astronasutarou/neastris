@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, Facet, LambertMaterial
+from neastris import Body, Facet, LambertMaterial
 
 
 def test_body_preserves_geometry_and_immutable_material():

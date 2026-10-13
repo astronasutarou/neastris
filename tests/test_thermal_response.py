@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, LambertMaterial, Scene
-from astris.scene import convex
-from astris.scene.thermal import _normalized_thermal_profile
+from neastris import Body, ConvexScene, LambertMaterial, Scene
+from neastris.scene import convex
+from neastris.scene.thermal import _normalized_thermal_profile
 
 
 def _thermal_call_counts(amplitude, delay, solve):

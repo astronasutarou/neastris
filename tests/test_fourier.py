@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris.scene.fourier import (
+from neastris.scene.fourier import (
     _mu_fourier_coefficients,
     _visibility_fourier_parameters,
 )

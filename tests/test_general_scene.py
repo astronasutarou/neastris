@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Body, ConvexScene, LambertMaterial, Scene
-from astris.body import create_concave_body, create_single_facet_body
-from astris.coordinate import observer_direction, sun_direction
-from astris.geometry import Raycaster
+from neastris import Body, ConvexScene, LambertMaterial, Scene
+from neastris.body import create_concave_body, create_single_facet_body
+from neastris.coordinate import observer_direction, sun_direction
+from neastris.geometry import Raycaster
 
 
 def _visibility_waveform(azimuth):

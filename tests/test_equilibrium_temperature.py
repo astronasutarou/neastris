@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, LambertMaterial, Scene
-from astris.body import create_concave_body
-from astris.scene import thermal
+from neastris import Body, ConvexScene, LambertMaterial, Scene
+from neastris.body import create_concave_body
+from neastris.scene import thermal
 
 
 @dataclass(frozen=True, eq=False)

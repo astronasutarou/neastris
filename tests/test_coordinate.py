@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, LambertMaterial, coordinate
+from neastris import Body, ConvexScene, LambertMaterial, coordinate
 
 
 def _pole_vector(pole):

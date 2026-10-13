@@ -6,8 +6,12 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris import Facet
-from astris.geometry import fibonacci_sphere, random_convex_shape, tessellation
+from neastris import Facet
+from neastris.geometry import (
+    fibonacci_sphere,
+    random_convex_shape,
+    tessellation,
+)
 
 
 @pytest.mark.parametrize('n_side', [0, 1, np.int64(2), 100])
@@ -124,7 +128,7 @@ def test_random_convex_shape_samples_uniform_directions_and_normal_radii(
         assert_allclose((directions**2).mean(axis=0), 1.0 / 3.0, atol=0.006)
         return tessellation(points[:64])
 
-    monkeypatch.setattr('astris.geometry.shape.tessellation', check_samples)
+    monkeypatch.setattr('neastris.geometry.shape.tessellation', check_samples)
 
     triangles = random_convex_shape(
         n_samples=50000, random_seed=0, sigma=sigma,

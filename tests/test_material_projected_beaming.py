@@ -6,8 +6,8 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy.interpolate import RegularGridInterpolator
 
-from astris.material import surface
-from astris.material.crater import evaluate_hemispherical_expansion
+from neastris.material import surface
+from neastris.material.crater import evaluate_hemispherical_expansion
 
 
 @pytest.fixture

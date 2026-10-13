@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris.scene.thermal import _normalized_thermal_profile
+from neastris.scene.thermal import _normalized_thermal_profile
 
 
 def test_normalized_thermal_profile_matches_hyperbolic_formula():
