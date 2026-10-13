@@ -180,12 +180,12 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(
     observer_mu = np.array([-0.2, 0.3, 0.8])
     azimuth = np.array([-0.4, 0.0, 1.2])
     wavelength = np.array([5e-6, 10e-6])
-    temperature = np.array([200.0, 300.0, 400.0])
+    subsolar_temperature = 300.0
     smooth = np.array([[0.0, 0.0], [0.3, 0.3], [0.8, 0.8]])
 
     for _ in range(2):
         result = material.projected_beaming_factor(
-            solar_mu, observer_mu, azimuth, wavelength, temperature,
+            solar_mu, observer_mu, azimuth, wavelength, subsolar_temperature,
         )
         assert result.shape == (3, 2)
         assert_allclose(result, (1 - coverage) * smooth + coverage * crater)
@@ -193,7 +193,7 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(
     compile_factor.assert_called_once_with(0.6)
     assert evaluate.call_count == 2
     evaluate.assert_called_with(
-        solar_mu, observer_mu, azimuth, wavelength, temperature,
+        solar_mu, observer_mu, azimuth, wavelength, subsolar_temperature,
     )
 
 
@@ -235,7 +235,7 @@ def test_flat_or_uncovered_surface_skips_crater_calculation(
     args = (
         np.array([0.2, 0.5, 0.9]), np.array([-0.2, 0.3, 0.8]),
         np.array([-0.4, 0.0, 1.2]), np.array([5e-6, 10e-6]),
-        np.array([200.0, 300.0, 400.0]),
+        300.0,
     )
     result = material.projected_beaming_factor(*args)
 
@@ -350,13 +350,14 @@ def test_smooth_projected_beaming_broadcasts_direction_axes():
     assert_array_equal(actual[..., 0], [[0.1, 0.5, 0.9], [0.1, 0.5, 0.9]])
 
 
-def test_smooth_projected_beaming_is_independent_of_temperature():
+@pytest.mark.parametrize('subsolar_temperature', [0.0, -10.0, 300.0])
+def test_smooth_projected_beaming_is_independent_of_subsolar_temperature(
+    subsolar_temperature,
+):
     actual = SmoothSurface().projected_beaming_factor(
         0.4, np.array([-0.2, 0.5, 0.9]), 0.3,
-        np.array([5e-6, 10e-6]), np.array([[0.0], [-10.0], [300.0]]),
+        np.array([5e-6, 10e-6]), subsolar_temperature,
     )
 
-    assert actual.shape == (3, 3, 1)
-    assert_array_equal(
-        actual[..., 0], np.tile(np.array([0.0, 0.5, 0.9]), (3, 1)),
-    )
+    assert actual.shape == (3, 1)
+    assert_array_equal(actual[..., 0], [0.0, 0.5, 0.9])

@@ -92,11 +92,14 @@ def test_thermal_emission_uses_effective_emissivity(
 
     assert radiance.shape == intensity.shape == (3, 3, 2)
     assert_allclose(radiance, expected_radiance)
+    assert isinstance(scene.subsolar_temperature, float)
+    smooth = scene.with_updated_params(opening_angle=0.0, covering_factor=0.0)
+    assert_allclose(scene.subsolar_temperature, smooth.subsolar_temperature)
     beaming = np.stack([
         material.projected_beaming_factor(
             scene.solar_mu(time).ravel(), scene.observer_mu(time).ravel(),
             scene.relative_azimuth(time).ravel(),
-            wavelengths, scene.surface_temperature(time).ravel(),
+            wavelengths, scene.subsolar_temperature,
         )
         for time in times
     ], axis=1)
@@ -133,18 +136,18 @@ def test_thermal_intensity_pairs_beaming_directions_and_preserves_axes(
     class AngularBeamingMaterial(LambertMaterial):
         def projected_beaming_factor(
             self, solar_mu, observer_mu, relative_azimuth, wavelength,
-            surface_temperature,
+            subsolar_temperature,
         ):
             assert (
                 solar_mu.ndim == observer_mu.ndim == relative_azimuth.ndim == 2
             )
             assert wavelength.ndim == 1
-            assert surface_temperature.shape == solar_mu.shape
+            assert isinstance(subsolar_temperature, float)
             pattern = 1 + 0.2 * solar_mu + 0.3 * np.sin(relative_azimuth)
             return (
                 (np.maximum(observer_mu, 0.0) * pattern)[..., np.newaxis]
                 * (wavelength / 1e-5)
-                * (surface_temperature[..., np.newaxis] / 300.0)
+                * (subsolar_temperature / 300.0)
             )
 
     material = AngularBeamingMaterial(100.0, emissivity=0.8)
@@ -164,7 +167,7 @@ def test_thermal_intensity_pairs_beaming_directions_and_preserves_axes(
     expected = (
         area[..., np.newaxis] * pattern[..., np.newaxis]
         * (wavelength / 1e-5)
-        * (scene.surface_temperature(t)[..., np.newaxis] / 300.0)
+        * (scene.subsolar_temperature / 300.0)
         * scene.thermal_radiance(t, wavelength)
     )
 
@@ -201,7 +204,7 @@ def test_observable_zero_temperature_facets_emit_no_radiation(
 
 
 @pytest.mark.parametrize('temperature', [0.0, -10.0])
-def test_crater_intensity_handles_nonpositive_temperature_without_logarithms(
+def test_crater_intensity_is_zero_for_nonpositive_surface_temperature(
     axis_facets, monkeypatch, temperature,
 ):
     material = LambertMaterial(

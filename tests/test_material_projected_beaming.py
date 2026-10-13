@@ -125,25 +125,24 @@ def test_projected_beaming_broadcasts_direction_axes(projected_beaming):
     ('direction_shape', 'wavelength_count'),
     [((2, 3), 4), ((2, 3), 1), ((2, 1, 3), 4)],
 )
-def test_projected_beaming_accepts_per_direction_temperatures(
-    projected_beaming, direction_shape, wavelength_count,
+@pytest.mark.parametrize('subsolar_temperature', [180.0, 300.0, 420.0])
+def test_projected_beaming_uses_one_subsolar_temperature_for_all_directions(
+    projected_beaming, direction_shape, wavelength_count, subsolar_temperature,
 ):
     count = np.prod(direction_shape)
     solar = np.linspace(0.2, 0.8, count).reshape(direction_shape)
     observer = np.linspace(0.1, 0.9, count).reshape(direction_shape)
     azimuth = np.linspace(-0.7, 1.2, count).reshape(direction_shape)
-    temperature = np.linspace(180.0, 420.0, count).reshape(direction_shape)
     wavelength = np.geomspace(1e-6, 2e-5, wavelength_count)
     expected = np.array([
-        projected_beaming(sun, obs, phi, wavelength, temp)[0]
-        for sun, obs, phi, temp in zip(
+        projected_beaming(sun, obs, phi, wavelength, subsolar_temperature)[0]
+        for sun, obs, phi in zip(
             solar.ravel(), observer.ravel(), azimuth.ravel(),
-            temperature.ravel(),
         )
     ]).reshape(*direction_shape, wavelength_count)
 
     actual = projected_beaming(
-        solar, observer, azimuth, wavelength, temperature,
+        solar, observer, azimuth, wavelength, subsolar_temperature,
     )
 
     assert actual.shape == direction_shape + (wavelength_count,)
@@ -154,71 +153,56 @@ def test_projected_beaming_broadcasts_wavelength_batch_axes(projected_beaming):
     solar = np.array([[0.2], [0.8]])
     observer = np.array([0.1, 0.5, 0.9])
     wavelength = np.array([5e-6, 10e-6])
-    temperature = np.array([200.0, 300.0, 400.0])
+    subsolar_temperature = 300.0
     wavelength = wavelength * np.array([0.8, 1.0, 1.2])[..., np.newaxis]
     expected = np.array([
-        [projected_beaming(sun, obs, 0.3, wave, temp)[0]
-         for obs, wave, temp in zip(observer, wavelength, temperature)]
+        [projected_beaming(sun, obs, 0.3, wave, subsolar_temperature)[0]
+         for obs, wave in zip(observer, wavelength)]
         for sun in solar[:, 0]
     ])
 
-    actual = projected_beaming(solar, observer, 0.3, wavelength, temperature)
+    actual = projected_beaming(
+        solar, observer, 0.3, wavelength, subsolar_temperature,
+    )
 
     assert actual.shape == (2, 3, 2)
     assert_allclose(actual, expected)
 
 
-def test_projected_beaming_depends_on_wavelength_temperature_product(
-    projected_beaming,
+@pytest.mark.parametrize('subsolar_temperature', [180.0, 300.0, 420.0])
+def test_projected_beaming_depends_on_wavelength_subsolar_temperature_product(
+    projected_beaming, subsolar_temperature,
 ):
     observer = np.array([0.2, 0.5, 0.8])
-    temperature = np.array([180.0, 300.0, 420.0])
     wavelength = np.array([5e-6, 10e-6])
     expected = projected_beaming(
         0.4, observer, 0.3,
-        wavelength * temperature[..., np.newaxis] / 500.0, 500.0,
+        wavelength * subsolar_temperature / 500.0, 500.0,
     )
 
-    actual = projected_beaming(0.4, observer, 0.3, wavelength, temperature)
+    actual = projected_beaming(
+        0.4, observer, 0.3, wavelength, subsolar_temperature,
+    )
 
-    assert_allclose(actual, expected)
-
-
-def test_projected_beaming_broadcasts_temperature_with_direction_axes(
-    projected_beaming,
-):
-    observer = np.array([0.2, 0.5, 0.8])
-    temperature = np.array([[200.0], [400.0]])
-    wavelength = np.array([5e-6, 10e-6])
-    expected = np.stack([
-        projected_beaming(0.4, observer, 0.3, wavelength, value)
-        for value in temperature[:, 0]
-    ])
-
-    actual = projected_beaming(0.4, observer, 0.3, wavelength, temperature)
-
-    assert actual.shape == (2, 3, 2)
+    assert actual.shape == (3, 2)
     assert_allclose(actual, expected)
 
 
 @pytest.mark.parametrize('solar_mu', [-0.2, 0.0, 0.4])
-def test_projected_beaming_zeroes_nonpositive_temperatures(
-    projected_beaming, solar_mu,
+@pytest.mark.parametrize('subsolar_temperature', [0.0, -10.0])
+def test_projected_beaming_zeroes_nonpositive_subsolar_temperatures(
+    projected_beaming, solar_mu, subsolar_temperature,
 ):
     observer = np.array([0.2, 0.5, 0.8])
-    temperature = np.array([300.0, 0.0, -10.0])
     wavelength = np.array([5e-6, 10e-6])
-    expected = np.zeros((3, 2))
-    expected[0] = projected_beaming(
-        solar_mu, observer[0], 0.3, wavelength, temperature[0],
-    )[0]
 
     with np.errstate(all='raise'):
         actual = projected_beaming(
-            solar_mu, observer, 0.3, wavelength, temperature,
+            solar_mu, observer, 0.3, wavelength, subsolar_temperature,
         )
 
-    assert_allclose(actual, expected)
+    assert actual.shape == (3, 2)
+    assert_array_equal(actual, np.zeros((3, 2)))
 
 
 def test_projected_beaming_skips_only_nonpositive_wavelengths(
