@@ -117,7 +117,8 @@ if __name__ == '__main__':
 
     database = []
     albedo, emissivity = 0.1, 0.9
-    reference_temperature = 1.0
+    thermal_parameter = 1.0
+    subsurface_temperature_ratio = 1.0
 
     for μ0 in tqdm(solar_mu, desc='μ0'):
         db = []
@@ -126,12 +127,18 @@ if __name__ == '__main__':
             φ = np.pi * rng.uniform(-1, 1, size=args.num_estimate_sample)
             μ = rng.uniform(0, 1, size=args.num_estimate_sample)
 
-            crater = SphericalCrater(μ0, γ, albedo, emissivity)
+            crater = SphericalCrater(
+                μ0,
+                γ,
+                albedo,
+                emissivity,
+                thermal_parameter,
+                subsurface_temperature_ratio,
+            )
             intensity = crater.intensity(
                 μ,
                 φ,
                 lambda_T,
-                temperature=reference_temperature,
                 n_sample=args.num_integration_sample,
                 seed=args.seed,
             )
@@ -190,6 +197,9 @@ if __name__ == '__main__':
         output.attrs['seed'] = args.seed
         output.attrs['albedo'] = albedo
         output.attrs['emissivity'] = emissivity
-        output.attrs['reference_temperature'] = reference_temperature
+        output.attrs['thermal_parameter'] = thermal_parameter
+        output.attrs['subsurface_temperature_ratio'] = (
+            subsurface_temperature_ratio
+        )
 
     print(f'Saved {args.output}: database shape {database.shape}')

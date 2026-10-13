@@ -13,6 +13,8 @@ def test_hemispherical_crater_matches_reference_thermal_field():
         np.pi / 2,
         albedo=0.1,
         emissivity=0.9,
+        thermal_parameter=0.5,
+        subsurface_temperature_ratio=0.8,
     )
 
     assert_allclose(crater.m0(np.pi / 6, np.pi), 1.0)
@@ -34,6 +36,8 @@ def test_flat_crater_fields_have_the_broadcast_shape(theta, phi):
         0.0,
         albedo=0.2,
         emissivity=0.85,
+        thermal_parameter=0.5,
+        subsurface_temperature_ratio=0.8,
     )
     shape = np.broadcast_shapes(theta.shape, phi.shape)
 
@@ -53,6 +57,8 @@ def test_visibility_includes_rim_shadowing_and_observer_azimuth():
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
+        thermal_parameter=0.5,
+        subsurface_temperature_ratio=0.8,
     )
     theta = np.array([0.0, np.pi / 3, np.pi / 3, 2 * np.pi / 3])
     phi = np.array([0.0, 0.0, np.pi, np.pi])
@@ -74,6 +80,8 @@ def test_unilluminated_crater_has_no_instantaneous_thermal_field(mu_sun):
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
+        thermal_parameter=0.5,
+        subsurface_temperature_ratio=0.8,
     )
     theta = np.array([0.0, np.pi / 6, np.pi / 3])
     phi = np.array([0.0, np.pi, np.pi / 2])
@@ -90,6 +98,8 @@ def test_unilluminated_crater_has_no_instantaneous_thermal_field(mu_sun):
         ('opening_angle', np.pi / 3),
         ('albedo', 0.25),
         ('emissivity', 0.65),
+        ('thermal_parameter', 2.0),
+        ('subsurface_temperature_ratio', 0.95),
     ],
 )
 def test_changing_crater_attributes_updates_the_fields(name, value):
@@ -98,16 +108,19 @@ def test_changing_crater_attributes_updates_the_fields(name, value):
         'opening_angle': np.pi / 2,
         'albedo': 0.1,
         'emissivity': 0.9,
+        'thermal_parameter': 0.5,
+        'subsurface_temperature_ratio': 0.8,
     }
     crater = SphericalCrater(**parameters)
     theta = np.array([0.0, np.pi / 6, np.pi / 3])
     phi = np.array([0.0, np.pi, np.pi / 2])
-    previous = crater.u4(theta, phi)
+    previous = crater.t1(theta, phi)
 
     setattr(crater, name, value)
     reference = SphericalCrater(**{**parameters, name: value})
 
-    assert not np.allclose(crater.u4(theta, phi), previous)
+    assert not np.allclose(crater.t1(theta, phi), previous)
+    assert_allclose(crater.t1(theta, phi), reference.t1(theta, phi))
     assert_allclose(crater.u4(theta, phi), reference.u4(theta, phi))
     assert_allclose(crater.m0(theta, phi), reference.m0(theta, phi))
     assert_allclose(
@@ -131,6 +144,16 @@ def test_changing_crater_attributes_updates_the_fields(name, value):
         ('emissivity', 0.0),
         ('emissivity', 1.1),
         ('emissivity', np.inf),
+        ('thermal_parameter', 0.0),
+        ('thermal_parameter', -0.1),
+        ('thermal_parameter', np.nan),
+        ('thermal_parameter', np.inf),
+        ('thermal_parameter', np.array([0.5])),
+        ('subsurface_temperature_ratio', 0.0),
+        ('subsurface_temperature_ratio', -0.1),
+        ('subsurface_temperature_ratio', np.nan),
+        ('subsurface_temperature_ratio', np.inf),
+        ('subsurface_temperature_ratio', np.array([0.8])),
     ],
 )
 def test_crater_rejects_invalid_parameters_at_construction_and_evaluation(
@@ -142,6 +165,8 @@ def test_crater_rejects_invalid_parameters_at_construction_and_evaluation(
         'opening_angle': np.pi / 2,
         'albedo': 0.2,
         'emissivity': 0.85,
+        'thermal_parameter': 0.5,
+        'subsurface_temperature_ratio': 0.8,
     }
     with pytest.raises(ValueError):
         SphericalCrater(**{**parameters, name: value})
@@ -172,6 +197,8 @@ def test_visibility_rejects_invalid_wall_coordinates_and_directions(
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
+        thermal_parameter=0.5,
+        subsurface_temperature_ratio=0.8,
     )
     parameters = {'theta': 0.0, 'phi': 0.0, 'mu0': 0.8, 'phi0': 0.0}
 

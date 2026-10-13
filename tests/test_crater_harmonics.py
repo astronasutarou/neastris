@@ -200,19 +200,25 @@ def test_reconstruction_contracts_only_the_coefficient_axis(batch_shape):
 
 
 def test_flat_crater_intensity_has_the_expected_hemisphere_expansion():
-    crater = SphericalCrater(1.0, 0.0, albedo=0.2, emissivity=0.85)
+    crater = SphericalCrater(
+        1.0,
+        0.0,
+        albedo=0.2,
+        emissivity=0.85,
+        thermal_parameter=0.5,
+        subsurface_temperature_ratio=1.0,
+    )
     mu, phi = _uniform_grid()
     wavelength = np.array([5e-6, 10e-6])
-    temperature = 320.0
+    wavelength_temperature = wavelength * 320.0
     values = crater.intensity(
         mu,
         phi,
-        wavelength,
-        temperature,
+        wavelength_temperature,
         n_sample=4,
         seed=18,
     )
-    factor = crater.bb(0.0, 0.0, wavelength, temperature)
+    factor = crater.bb(0.0, 0.0, wavelength_temperature)
     expected = np.zeros((2, 3))
     expected[:, 0] = np.sqrt(np.pi / 2)
     expected[:, 1] = np.sqrt(np.pi / 6)
