@@ -576,6 +576,19 @@ class BaseScene(ABC):
         return self.solar_flux * (1.0 - self.body.material.albedo)
 
     @property
+    def subsolar_temperature(self) -> float:
+        """Return the temperature at the sub-solar point.
+
+        Returns:
+            float:
+                Temperature at the sub-solar point in Kelvin. Calculated as
+                (thermal_input / (emissivity * SIGMA_SB))**0.25, assuming
+                the flat surface with the original emissivity.
+        """
+        emissivity = self.body.material.emissivity
+        return (self.thermal_input / (emissivity * _SIGMA_SB)) ** 0.25
+
+    @property
     @abstractmethod
     def equilibrium_temperature(self) -> NDArray:
         """Return baseline facet temperatures from the scene's thermal model.
