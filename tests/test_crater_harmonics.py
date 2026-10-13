@@ -126,44 +126,45 @@ def test_basis_broadcasts_scalar_indices_and_azimuths():
 
 
 @pytest.mark.parametrize('batch_shape', [(), (2,), (2, 3)])
-def test_projection_preserves_batches_and_recovers_linear_field(batch_shape):
+def test_least_squares_preserves_batches_and_recovers_normalized_linear_field(
+    batch_shape,
+):
     mu, phi = _uniform_grid()
-    offsets = (
+    slopes = (
         np.arange(np.prod(batch_shape, dtype=int)).reshape(
             batch_shape,
         )
-        + 2.0
-    )
-    slopes = offsets / 4
+        + 1.0
+    ) / 25.0
     z = (2 * mu - 1).reshape((mu.size,) + (1,) * len(batch_shape))
-    values = offsets + slopes * z
+    values = 0.5 + slopes * z
     expected = np.zeros(batch_shape + (6,))
-    expected[..., 0] = offsets * np.sqrt(2 * np.pi)
+    expected[..., 0] = np.sqrt(np.pi / 2)
     expected[..., 1] = slopes * np.sqrt(2 * np.pi / 3)
 
     coeff = estimate_hemispherical_coefficients(2, values, mu, phi)
 
     assert coeff.shape == batch_shape + (6,)
-    assert_allclose(coeff, expected, atol=8e-5)
+    assert_allclose(coeff, expected, atol=1e-14)
     assert_allclose(
-        evaluate_hemispherical_expansion(coeff, mu, phi), values, atol=2e-4
+        evaluate_hemispherical_expansion(coeff, mu, phi), values, atol=1e-14
     )
 
 
-def test_monte_carlo_projection_recovers_known_cosine_modes():
+def test_least_squares_recovers_known_cosine_modes():
     rng = np.random.default_rng(731)
-    mu = rng.uniform(0.0, 1.0, 100_000)
+    mu = rng.uniform(0.0, 1.0, 1024)
     phi = rng.uniform(-np.pi, np.pi, mu.size)
     z = 2 * mu - 1
     values = (
-        2 / np.sqrt(2 * np.pi)
+        0.5
         + 0.3 * np.sqrt(3 / (2 * np.pi)) * z
         - 0.4 * np.sqrt(3 / (2 * np.pi)) * np.sqrt(1 - z**2) * np.cos(phi)
     )
 
     coeff = estimate_hemispherical_coefficients(1, values, mu, phi)
 
-    assert_allclose(coeff, [2.0, 0.3, 0.4], atol=0.02)
+    assert_allclose(coeff, [np.sqrt(np.pi / 2), 0.3, 0.4], atol=1e-14)
 
 
 @pytest.mark.parametrize('batch_shape', [(), (2,), (2, 3)])
@@ -213,13 +214,64 @@ def test_flat_crater_intensity_has_the_expected_hemisphere_expansion():
     )
     factor = crater.bb(0.0, 0.0, wavelength, temperature)
     expected = np.zeros((2, 3))
-    expected[:, 0] = factor * np.sqrt(2 * np.pi) / 2
-    expected[:, 1] = factor * np.sqrt(2 * np.pi / 3) / 2
+    expected[:, 0] = np.sqrt(np.pi / 2)
+    expected[:, 1] = np.sqrt(np.pi / 6)
 
-    coeff = estimate_hemispherical_coefficients(1, values, mu, phi)
+    coeff = estimate_hemispherical_coefficients(
+        1, values / factor, mu, phi,
+    )
 
     assert_allclose(values, mu[..., np.newaxis] * factor)
-    assert_allclose(coeff, expected, rtol=5e-6, atol=1e-16)
+    assert_allclose(coeff, expected, atol=1e-14)
+
+
+@pytest.mark.parametrize('degree', [0, 2, 7, 12])
+def test_normalized_constant_field_has_no_spurious_high_order_modes(degree):
+    rng = np.random.default_rng(42)
+    mu = rng.uniform(0.0, 1.0, 256)
+    phi = rng.uniform(-np.pi, np.pi, mu.size)
+    expected = np.zeros((degree + 1) * (degree + 2) // 2)
+    expected[0] = np.sqrt(np.pi / 2)
+
+    coeff = estimate_hemispherical_coefficients(
+        degree, np.full(mu.size, 0.5), mu, phi,
+    )
+
+    assert_array_equal(coeff, expected)
+    assert_allclose(
+        evaluate_hemispherical_expansion(coeff, mu, -phi), 0.5,
+        atol=1e-15,
+    )
+
+
+def test_least_squares_residual_does_not_increase_with_degree():
+    rng = np.random.default_rng(42)
+    mu = rng.uniform(0.0, 1.0, 256)
+    phi = rng.uniform(-np.pi, np.pi, mu.size)
+    values = np.exp(2 * mu - 1) / (2 * np.sinh(1.0))
+    errors = []
+
+    for degree in range(8):
+        coeff = estimate_hemispherical_coefficients(
+            degree, values, mu, phi,
+        )
+        residual = evaluate_hemispherical_expansion(coeff, mu, phi) - values
+        errors.append(np.mean(residual**2))
+        assert coeff[0] == np.sqrt(np.pi / 2)
+
+    assert np.all(np.diff(errors) <= 1e-14)
+    assert errors[-1] < errors[0] * 1e-8
+
+
+@pytest.mark.parametrize('batch_shape', [(0,), (2, 0)])
+def test_least_squares_preserves_empty_value_batches(batch_shape):
+    mu = np.array([0.1, 0.3, 0.6, 0.9])
+    phi = np.array([-2.0, -0.5, 0.4, 1.8])
+    coeff = estimate_hemispherical_coefficients(
+        2, np.empty((mu.size,) + batch_shape), mu, phi,
+    )
+
+    assert coeff.shape == batch_shape + (6,)
 
 
 @pytest.mark.parametrize('max_degree', [-1, 1.5])

@@ -139,7 +139,7 @@ if __name__ == '__main__':
             intensity = np.divide(
                 intensity,
                 norm,
-                out=np.zeros_like(intensity),
+                out=np.full_like(intensity, 0.5),
                 where=norm > 0.0,
             )
 
@@ -164,7 +164,7 @@ if __name__ == '__main__':
         data.attrs['basis'] = 'real_cosine_hemispherical'
         data.attrs['coefficient_order'] = 'degree_then_order'
         data.attrs['normalization'] = (
-            'integral(g dOmega) = pi; zero for zero mean intensity'
+            'integral(g dOmega) = pi; isotropic for zero mean intensity'
         )
         output.create_dataset(
             'solar_mu', data=solar_mu, compression='gzip', shuffle=True

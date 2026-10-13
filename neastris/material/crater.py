@@ -174,22 +174,25 @@ def hemispherical_basis(
 def estimate_hemispherical_coefficients(
     max_degree: int, value: NDArray, mu: NDArray, phi: NDArray
 ) -> NDArray:
-    """Estimate hemisphere expansion coefficients from uniform samples.
+    """Fit a normalized hemisphere expansion by least squares.
+
+    The zeroth coefficient is fixed at sqrt(pi/2), giving a hemisphere
+    integral of pi. The real cosine basis is even in phi.
 
     Arguments:
         max_degree (int):
             Nonnegative maximum degree of the real cosine basis.
         value (NDArray):
-            Sampled function values with shape (N, ...).
+            Sampled function values with shape (N, ...), normalized to
+            a hemisphere integral of pi.
         mu (NDArray):
-            Polar-angle cosines of N directions sampled uniformly over
-            the hemisphere, in [0, 1].
+            Polar-angle cosines of N sampled directions in [0, 1].
         phi (NDArray):
             Azimuths of the same N directions in radians.
 
     Returns:
         NDArray:
-            Monte Carlo coefficient estimates with shape (..., B), where
+            Least-squares coefficients with shape (..., B), where
             B = (max_degree + 1) * (max_degree + 2) / 2. The last axis is
             sorted by degree and then order, with 0 <= m <= n.
     """
@@ -205,12 +208,18 @@ def estimate_hemispherical_coefficients(
             'Values and directions must have equal sample counts.'
         )
 
-    basis = basis.reshape(
-        (basis.shape[0],) + (1,) * (value.ndim - 1) + (basis.shape[1],)
-    )
-    value = value[..., np.newaxis]
+    target = np.asarray(
+        value, dtype=np.result_type(value.dtype, float),
+    ).reshape(value.shape[0], -1)
 
-    return np.mean(value * basis, axis=0) * 2 * np.pi
+    coeff = np.empty((n.size, target.shape[1]), dtype=target.dtype)
+    coeff[0] = np.sqrt(np.pi / 2.0)
+    if n.size > 1:
+        coeff[1:] = np.linalg.lstsq(
+            basis[:, 1:], target - 0.5, rcond=None,
+        )[0]
+
+    return coeff.T.reshape(value.shape[1:] + (n.size,))
 
 
 def evaluate_hemispherical_expansion(
