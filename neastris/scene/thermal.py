@@ -8,10 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..body import Body
-
-
-_SIGMA_SB = np.asarray(5.670374419e-8)  # Stefan-Boltzmann constant in W/m²K⁴
-_SIGMA_SB.setflags(write=False)
+from ..constants import SIGMA_SB
 
 
 def _normalized_thermal_profile(z: NDArray, ds: float, L: float) -> NDArray:
@@ -71,7 +68,7 @@ def _thermal_parameter(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
     """
 
     # Use a safe denominator for inactive, nonpositive T0 entries.
-    hr = np.where(T0 > 0, 4 * ε * _SIGMA_SB * T0**3, 1.0)
+    hr = np.where(T0 > 0, 4 * ε * SIGMA_SB * T0**3, 1.0)
 
     return np.where(
         T0 > 0,
@@ -99,7 +96,7 @@ def _thermal_amplitude(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
             T0 and ω. Zero for nonpositive T0.
     """
 
-    hr = np.where(T0 > 0, 4 * ε * _SIGMA_SB * T0**3, 1.0)
+    hr = np.where(T0 > 0, 4 * ε * SIGMA_SB * T0**3, 1.0)
     Θ = _thermal_parameter(Γ, ε, T0, ω)
     return np.where(
         T0 > 0,
@@ -210,7 +207,7 @@ def _coupled_equilibrium_temperature(
         raise ValueError(
             'thermal coupling yields nonfinite or negative emitted fluxes'
         )
-    return (emitted_flux / (emissivity * _SIGMA_SB)) ** 0.25
+    return (emitted_flux / (emissivity * SIGMA_SB)) ** 0.25
 
 
 def _coupled_thermal_response(
@@ -261,7 +258,7 @@ def _coupled_thermal_response(
     N = t0.size
     t0 = t0[..., np.newaxis]
     frequency = frequency[..., np.newaxis, np.newaxis]
-    hr = 4 * emissivity * _SIGMA_SB * t0**3
+    hr = 4 * emissivity * SIGMA_SB * t0**3
     λ = (np.eye(N) - emissivity * coupling) * hr.T
     Φ = inertia * np.sqrt(frequency / 2) * np.eye(N)
     Σ = Φ + λ

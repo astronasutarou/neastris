@@ -15,6 +15,11 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.special import sph_legendre_p
 
+from ..constants import (
+    BOLTZMANN_CONSTANT,
+    PLANCK_CONSTANT,
+    SPEED_OF_LIGHT,
+)
 
 __all__ = [
     'SphericalCrater',
@@ -22,13 +27,6 @@ __all__ = [
     'estimate_hemispherical_coefficients',
     'evaluate_hemispherical_expansion',
 ]
-
-_PLANCK_CONSTANT = np.array(6.62607015e-34)  # in J·s
-_PLANCK_CONSTANT.setflags(write=False)
-_BOLTZMANN_CONSTANT = np.array(1.380649e-23)  # in J/K
-_BOLTZMANN_CONSTANT.setflags(write=False)
-_SPEED_OF_LIGHT = np.array(2.99792458e8)  # in m/s
-_SPEED_OF_LIGHT.setflags(write=False)
 
 
 def _check_limits(
@@ -479,9 +477,9 @@ class SphericalCrater:
 
         with np.errstate(over='ignore', under='ignore'):
             exponent = (
-                _PLANCK_CONSTANT
-                * _SPEED_OF_LIGHT
-                / _BOLTZMANN_CONSTANT
+                PLANCK_CONSTANT
+                * SPEED_OF_LIGHT
+                / BOLTZMANN_CONSTANT
                 / wavelength[active]
                 / temperature[active]
                 / u[active]

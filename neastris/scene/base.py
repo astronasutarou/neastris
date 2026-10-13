@@ -14,16 +14,13 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ..body import Body
+from ..constants import SIGMA_SB, SOLAR_CONSTANT
 from ..emission import Blackbody
 from ..material import BaseMaterial
-from .thermal import _SIGMA_SB, _normalized_thermal_profile
+from .thermal import _normalized_thermal_profile
 from .visualize import make_patches
 
 __all__ = ['BaseScene']
-
-
-_SOLAR_CONSTANT = np.array(1361.1664)  # Solar constant in W/m²
-_SOLAR_CONSTANT.setflags(write=False)
 
 
 def _normalize_phase_angle(phase_angle: float) -> float:
@@ -567,7 +564,7 @@ class BaseScene(ABC):
     def solar_flux(self) -> float:
         """Return the solar flux at the scene's distance in W/m²."""
 
-        return _SOLAR_CONSTANT / self.distance**2
+        return SOLAR_CONSTANT / self.distance**2
 
     @property
     def thermal_input(self) -> float:
@@ -587,7 +584,7 @@ class BaseScene(ABC):
         """
 
         emissivity = self.body.material.emissivity
-        return float((self.thermal_input / (emissivity * _SIGMA_SB)) ** 0.25)
+        return float((self.thermal_input / (emissivity * SIGMA_SB)) ** 0.25)
 
     @property
     @abstractmethod

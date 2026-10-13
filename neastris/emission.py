@@ -9,16 +9,15 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from .constants import (
+    BOLTZMANN_CONSTANT,
+    PLANCK_CONSTANT,
+    SPEED_OF_LIGHT,
+)
+
 __all__ = [
     'Blackbody',
 ]
-
-_PLANCK_CONSTANT = np.array(6.62607015e-34)  # in J·s
-_PLANCK_CONSTANT.setflags(write=False)
-_SPEED_OF_LIGHT = np.array(2.99792458e8)  # in m/s
-_SPEED_OF_LIGHT.setflags(write=False)
-_BOLTZMANN_CONSTANT = np.array(1.380649e-23)  # in J/K
-_BOLTZMANN_CONSTANT.setflags(write=False)
 
 
 @dataclass
@@ -65,16 +64,16 @@ class Blackbody:
         wavelength = wavelength[active]
         with np.errstate(over='ignore', under='ignore'):
             exponent = (
-                _PLANCK_CONSTANT
-                * _SPEED_OF_LIGHT
-                / _BOLTZMANN_CONSTANT
+                PLANCK_CONSTANT
+                * SPEED_OF_LIGHT
+                / BOLTZMANN_CONSTANT
                 / wavelength
                 / temperature
             )
             # 1 / (exp(x) - 1), stable for both small and large x.
             planck_factor = np.exp(-exponent) / (-np.expm1(-exponent))
             radiance[active] = (
-                (2 * _PLANCK_CONSTANT * _SPEED_OF_LIGHT**2)
+                (2 * PLANCK_CONSTANT * SPEED_OF_LIGHT**2)
                 / wavelength**5
                 * planck_factor
                 * 1e-6

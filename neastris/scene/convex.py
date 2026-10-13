@@ -11,10 +11,11 @@ from typing import Self
 import numpy as np
 from numpy.typing import NDArray
 
+from ..constants import SIGMA_SB
 from ..material import BaseMaterial
 from .base import BaseScene
 from .fourier import _mu_fourier_coefficients
-from .thermal import _SIGMA_SB, _thermal_amplitude, _thermal_delay
+from .thermal import _thermal_amplitude, _thermal_delay
 
 __all__ = ['ConvexScene']
 
@@ -206,7 +207,7 @@ class ConvexScene(BaseScene):
         if temperature is None:
             emissivity = self.body.material.effective_emissivity
             temperature = (
-                self.thermal_input * self.q0 / (2.0 * emissivity * _SIGMA_SB)
+                self.thermal_input * self.q0 / (2.0 * emissivity * SIGMA_SB)
             ) ** 0.25
             temperature.setflags(write=False)
             object.__setattr__(self, '_equilibrium_cache', temperature)
