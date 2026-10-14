@@ -20,8 +20,8 @@ from .crater import (
 
 __all__ = ['SmoothSurface', 'CraterSurface']
 
-_SHADOWING_FACTOR_GRID = 'shadow-coeff-n4-5x5x5.h5'
 _PROJECTED_BEAMING_FACTOR_GRID = 'thermal-coeff-n6-11x11x11x21.h5'
+_SHADOWING_FACTOR_GRID = 'shadow-coeff-n4-5x5x5.h5'
 
 
 def _broadcast_beaming_inputs(
@@ -354,7 +354,8 @@ def _compile_shadowing_factor(
         """
 
         solar_mu, observer_mu, relative_azimuth = np.broadcast_arrays(
-            np.atleast_1d(solar_mu), np.atleast_1d(observer_mu),
+            np.atleast_1d(solar_mu),
+            np.atleast_1d(observer_mu),
             np.atleast_1d(relative_azimuth),
         )
         result = np.zeros(solar_mu.shape)
