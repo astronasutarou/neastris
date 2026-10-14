@@ -127,10 +127,11 @@ def random_convex_shape(
         np.sin(latitude),
     ))
     triangles = np.asarray(tessellation(points))
+
     return triangles - triangles.mean(axis=1).mean(axis=0)
 
 
-def tessellation(points: NDArray) -> list[NDArray]:
+def tessellation(points: NDArray) -> NDArray:
     """Triangulate the convex hull of a three-dimensional point cloud.
 
     Each triangle's vertex order follows the right-hand rule with an
@@ -143,8 +144,8 @@ def tessellation(points: NDArray) -> list[NDArray]:
             units are preserved; only convex-hull vertices are used.
 
     Returns:
-        list[NDArray]:
-            Triangle vertex arrays, each with shape (3, 3), suitable for
+        NDArray:
+            Triangle vertex arrays, each with shape (N, 3, 3), suitable for
             ``[Facet(vertices) for vertices in tessellation(points)]``.
     """
 
@@ -168,4 +169,5 @@ def tessellation(points: NDArray) -> list[NDArray]:
     )
     inward = np.sum(normals * hull.equations[:, :3], axis=1) < 0.0
     triangles[inward] = triangles[inward, ::-1]
-    return list(triangles)
+
+    return np.array(triangles)

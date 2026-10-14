@@ -51,8 +51,8 @@ def test_tessellation_closes_sphere_with_outward_facets(n_side):
     original = points.copy()
     triangles = tessellation(points)
 
-    assert isinstance(triangles, list)
-    assert len(triangles) == 2 * points.shape[0] - 4
+    assert isinstance(triangles, np.ndarray)
+    assert triangles.shape == (2 * points.shape[0] - 4, 3, 3)
     point_indices = {tuple(point): i for i, point in enumerate(points)}
     edges = Counter()
     used_vertices = set()

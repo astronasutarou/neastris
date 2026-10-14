@@ -322,6 +322,7 @@ def _shadowing_pattern(
         0.0,
     ) / (2.0 * np.pi)
     overlap = np.where(overlap <= 8.0 * np.finfo(float).eps, 0.0, overlap)
+
     if opening_angle == np.pi / 2.0:
         return overlap
     return np.hypot(
