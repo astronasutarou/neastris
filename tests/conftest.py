@@ -7,7 +7,12 @@ import numpy as np
 import pytest
 
 from neastris import (
-    BaseMaterial, Body, ConvexScene, Facet, LambertMaterial, Scene,
+    BaseMaterial,
+    Body,
+    ConvexScene,
+    Facet,
+    LambertMaterial,
+    Scene,
 )
 from neastris.geometry import Raycaster
 from neastris.material import SmoothSurface
@@ -25,13 +30,20 @@ def crater_coefficients(tmp_path, monkeypatch):
     solar = np.array([0.0, 0.5, 1.0])
     spectral = np.array([-5.0, -3.0, -1.0])
     angle, mu, theta, log_lambda = np.meshgrid(
-        opening, solar, thermal, spectral, indexing='ij',
+        opening,
+        solar,
+        thermal,
+        spectral,
+        indexing='ij',
     )
-    grid = np.stack((
-        np.full_like(angle, np.sqrt(np.pi / 2.0)),
-        0.03 * angle * mu * (1.0 + 0.02 * theta),
-        0.02 * angle * mu * (1.0 + 0.01 * log_lambda),
-    ), axis=-1)
+    grid = np.stack(
+        (
+            np.full_like(angle, np.sqrt(np.pi / 2.0)),
+            0.03 * angle * mu * (1.0 + 0.02 * theta),
+            0.02 * angle * mu * (1.0 + 0.01 * log_lambda),
+        ),
+        axis=-1,
+    )
     filename = surface._PROJECTED_BEAMING_FACTOR_GRID
     with h5py.File(directory / filename, 'w') as fp:
         fp['opening_angle'] = opening
@@ -141,6 +153,9 @@ def smooth_scene(axis_facets, monkeypatch):
     monkeypatch.setattr(Raycaster, '_eval', evaluate)
     scene = Scene(
         Body(axis_facets[:2], LambertMaterial(100.0), 4.0),
-        distance=1.0, phase_angle=0.7, expansion_order=3, n_sampling=64,
+        distance=1.0,
+        phase_angle=0.7,
+        expansion_order=3,
+        n_sampling=64,
     )
     return scene, directions
