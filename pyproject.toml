@@ -22,12 +22,12 @@ classifiers = [
 ]
 dynamic = ['version']
 dependencies = [
-  'astropy>=8.0',
   'h5py>=3.11',
   'matplotlib>=3.9',
   'numpy>=2.4',
   'open3d>=0.20',
   'scipy>=1.17',
+  'tqdm>=4.67',
 ]
 
 [project.urls]
@@ -37,6 +37,7 @@ documentation = 'https://neastris.readthedocs.io/en/latest/'
 
 [project.optional-dependencies]
 test = [
+  'astropy>=8.0',
   'pytest>=8.3',
   'ruff>=0.16'
 ]
