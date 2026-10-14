@@ -217,7 +217,7 @@ if __name__ == '__main__':
     parser.add_argument(
         '--num_solar_mu_grid',
         type=int,
-        default=21,
+        default=11,
         help='number of grid points for solar incidence cosine',
     )
     parser.add_argument(
@@ -230,7 +230,7 @@ if __name__ == '__main__':
     parser.add_argument(
         '--num_opening_angle_grid',
         type=int,
-        default=21,
+        default=11,
         help='number of grid points for crater opening angle',
     )
     parser.add_argument(
@@ -243,7 +243,7 @@ if __name__ == '__main__':
     parser.add_argument(
         '--num_wavelength_grid',
         type=int,
-        default=31,
+        default=21,
         help='number of grid points for log10 λT term',
     )
     parser.add_argument(
@@ -256,7 +256,7 @@ if __name__ == '__main__':
     parser.add_argument(
         '--num_log_thermal_parameter_grid',
         type=int,
-        default=21,
+        default=11,
         help='number of grid points for log10 thermal parameter',
     )
     parser.add_argument(
