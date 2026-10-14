@@ -57,7 +57,9 @@ def _run_build(output, workers, *extra_options):
     )
     return subprocess.run(
         [
-            sys.executable, str(_ROOT / 'script' / 'build.py'), str(output),
+            sys.executable,
+            str(_ROOT / 'script' / 'build_thermal_coeffieicnets.py'),
+            str(output),
             '--workers', str(workers), *_BUILD_OPTIONS, *extra_options,
         ],
         cwd=_ROOT,

@@ -306,7 +306,8 @@ if __name__ == '__main__':
     }
     database = _build_database(
         (opening_angle, solar_mu, normalized_thermal_parameter),
-        config, args.workers,
+        config,
+        args.workers,
     )
 
     with h5py.File(args.output, 'w' if args.overwrite else 'x') as output:
@@ -317,8 +318,11 @@ if __name__ == '__main__':
             shuffle=True,
         )
         data.attrs['axes'] = (
-            'opening_angle', 'solar_mu', 'log_thermal_parameter',
-            'log_lambda_T', 'coefficients',
+            'opening_angle',
+            'solar_mu',
+            'log_thermal_parameter',
+            'log_lambda_T',
+            'coefficients',
         )
         data.attrs['basis'] = 'real_cosine_hemispherical'
         data.attrs['coefficient_order'] = 'degree_then_order'
