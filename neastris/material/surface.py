@@ -26,8 +26,8 @@ _PROJECTED_BEAMING_FACTOR_GRID = 'coeff-n4-21x21x31.h5'
 def _compile_projected_beaming_factor(
     opening_angle: float,
     srcfile: str = _PROJECTED_BEAMING_FACTOR_GRID,
-) -> Callable[[NDArray, NDArray, NDArray, NDArray, float], NDArray]:
-    """Compile a facet-wise projected beaming factor from bundled data.
+) -> Callable[[NDArray, NDArray, NDArray, NDArray, float, NDArray], NDArray]:
+    """Compile projected beaming factors at a fixed crater opening angle.
 
     Arguments:
         opening_angle (float):
@@ -36,67 +36,72 @@ def _compile_projected_beaming_factor(
             HDF5 filename in neastris.material/data. The file must contain
             the following datasets:
 
-            *solar_mu*:
-                Solar incidence cosines with shape (Ns,). These values
-                define the first axis of database and are dimensionless.
             *opening_angle*:
-                Crater opening half-angles in radians with shape (Ng,).
-                These values define the second axis of database.
+                Crater opening half-angles in radians with shape (Ng,),
+                defining the first database axis.
+            *log_thermal_parameter*:
+                Base-10 logarithms of dimensionless thermal parameters
+                with shape (Nt,), defining the second database axis.
+            *solar_mu*:
+                Dimensionless solar incidence cosines with shape (Ns,),
+                defining the third database axis.
             *log_lambda_T*:
                 Base-10 logarithms of wavelength-temperature products
-                expressed in m K, with shape (Nw,). These values define
-                the third axis of database. At evaluation, the coordinate
-                is log10(wavelength * subsolar_temperature), using
-                wavelengths in meters and temperatures in kelvin.
+                in m K with shape (Nw,), defining the fourth database
+                axis. Evaluation uses log10(wavelength *
+                subsolar_temperature), with wavelengths in meters and
+                temperatures in kelvin.
             *database*:
                 Real cosine hemispherical expansion coefficients of
-                g = mu_obs * beaming_factor, with shape (Ns, Ng, Nw, B).
-                Each database[i, j, k, :] is the coefficient vector at
-                solar_mu[i], opening_angle[j], and log_lambda_T[k].
-                The final axis is sorted by harmonic degree n and then
-                order m, with 0 <= m <= n <= maximum_degree. It contains
-                B = (maximum_degree + 1) * (maximum_degree + 2) / 2 terms.
-                Observer directions are represented by the corresponding
-                basis functions of observer_mu and relative_azimuth.
+                g = mu_obs * beaming_factor with shape (Ng, Nt, Ns, Nw, B).
+                Each database[i, j, k, l, :] corresponds to opening_angle[i],
+                log_thermal_parameter[j], solar_mu[k], and log_lambda_T[l].
+                The final axis is ordered by degree n and then order m,
+                with 0 <= m <= n <= maximum_degree and
+                B = (maximum_degree + 1) * (maximum_degree + 2) / 2.
+                Observer directions enter through the basis functions of
+                observer_mu and relative_azimuth.
 
-            Each coordinate dataset must be strictly ascending or
-            descending and match the length of its database axis.
+            Coordinate grids must be strictly ascending or descending
+            and match the lengths of their database axes. File attributes
+            specify the fixed albedo, emissivity, and
+            subsurface_temperature_ratio used to generate the coefficients.
 
     Returns:
-        Callable[[NDArray, NDArray, NDArray, NDArray, float], NDArray]:
+        Callable:
             A function of solar_mu, observer_mu, relative_azimuth,
-            wavelength, and subsolar_temperature at the fixed opening_angle.
-            The output appends a wavelength axis to the broadcast shape
-            of the directions.
+            wavelength, subsolar_temperature, and thermal_parameter.
+            Its first axis represents facets and its final axis represents
+            wavelengths.
     """
 
     resource = files('neastris.material').joinpath('data', srcfile)
     with as_file(resource) as path:
         with h5py.File(path, 'r') as fp:
             grid = fp['database'][...]
-            axes = (
-                fp['solar_mu'][...],
-                fp['opening_angle'][...],
-                fp['log_lambda_T'][...],
+            if grid.ndim != 5:
+                raise ValueError(
+                    'database must have shape (Ng, Nt, Ns, Nw, B).',
+                )
+            axes = tuple(
+                fp[name][...] for name in (
+                    'opening_angle', 'log_thermal_parameter',
+                    'solar_mu', 'log_lambda_T',
+                )
             )
 
-    if grid.ndim != 4:
-        raise ValueError('database must have shape (Ns, Ng, Nw, B).')
     n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
 
     # Preserve the normalized hemispherical integral at zero solar incidence.
-    grid[axes[0] == 0.0, ..., 0] = np.sqrt(np.pi / 2.0)
+    grid[:, :, axes[2] == 0.0, :, 0] = np.sqrt(np.pi / 2.0)
 
-    interp = RegularGridInterpolator(
-        (axes[1],),
-        np.moveaxis(grid, 1, 0),
-        bounds_error=False,
-        fill_value=0.0,
+    angle_interp = RegularGridInterpolator(
+        (axes[0],), grid, bounds_error=False, fill_value=0.0,
     )
-    grid = interp([[opening_angle]])[0]
+    grid = angle_interp([[opening_angle]])[0]
     spectral_interp = RegularGridInterpolator(
-        (axes[2],),
-        np.moveaxis(grid, 1, 0),
+        (axes[3],),
+        np.moveaxis(grid, 2, 0),
         bounds_error=False,
         fill_value=0.0,
     )
@@ -107,41 +112,52 @@ def _compile_projected_beaming_factor(
         relative_azimuth: float | NDArray,
         wavelength: float | NDArray,
         subsolar_temperature: float,
+        thermal_parameter: NDArray,
     ) -> NDArray:
         """Return mu_obs times the crater's angular beaming factor.
 
         Arguments:
             solar_mu (float | NDArray):
-                Finite solar incidence cosines in [-1, 1], with any shape.
+                Solar incidence cosines in [-1, 1], with shape (N, ...).
+                The first axis corresponds to the facets.
             observer_mu (float | NDArray):
-                Finite emergence cosines in [-1, 1].
+                Emergence cosines in [-1, 1].
             relative_azimuth (float | NDArray):
-                Finite relative azimuths in radians. Direction inputs
-                must broadcast; scalars are also accepted.
+                Relative azimuths in radians. Angular inputs must broadcast;
+                scalars and length-one facet axes are also accepted.
             wavelength (float | NDArray):
-                Shared observation wavelengths in meters, with shape
-                (L,). Scalar input is evaluated as one wavelength.
+                Shared observation wavelengths in meters with shape (L,).
+                Scalar input is evaluated as one wavelength.
             subsolar_temperature (float):
                 Subsolar reference temperature in kelvin, common to all
                 directions.
+            thermal_parameter (NDArray):
+                Dimensionless thermal parameters with shape (N,), one
+                per facet. A length-one array specifies a common value
+                across facets. Positive values are interpolated in log10
+                space. Nonpositive values suppress the crater contribution.
 
         Returns:
             NDArray:
                 The broadcast direction shape followed by L wavelengths.
-                Input shape (N, T) gives (N, T, L); scalar directions
-                give (1, L).
+                Input shape (N, T) gives (N, T, L). Scalar directions give
+                (N, L), using the supplied thermal parameters.
                 For solar_mu < 0, returns max(observer_mu, 0) at positive
                 wavelengths and temperatures. Otherwise zero below the
                 observer horizon, outside the data grid, or at nonpositive
-                wavelengths or temperatures.
+                wavelengths, temperatures, or thermal parameters.
         """
 
-        solar_mu, observer_mu, relative_azimuth = (
-            np.broadcast_arrays(
-                np.atleast_1d(solar_mu),
-                np.atleast_1d(observer_mu),
-                np.atleast_1d(relative_azimuth),
-            )
+        directions = np.broadcast_arrays(
+            np.atleast_1d(solar_mu),
+            np.atleast_1d(observer_mu),
+            np.atleast_1d(relative_azimuth),
+        )
+        thermal_parameter = np.atleast_1d(thermal_parameter).reshape(
+            (-1,) + (1,) * (directions[0].ndim - 1),
+        )
+        solar_mu, observer_mu, relative_azimuth, thermal_parameter = (
+            np.broadcast_arrays(*directions, thermal_parameter)
         )
         wavelength = np.atleast_1d(wavelength)
 
@@ -156,15 +172,15 @@ def _compile_projected_beaming_factor(
             0.0,
         )
 
-        active = (observer_mu >= 0.0) & (solar_mu >= 0.0)
+        active = (
+            (observer_mu >= 0.0) & (solar_mu >= 0.0)
+            & (thermal_parameter > 0.0)
+        )
         if not np.any(active) or not np.any(wavelength > 0.0):
             return result
 
         basis = hemispherical_basis(
-            n,
-            m,
-            observer_mu[active],
-            relative_azimuth[active],
+            n, m, observer_mu[active], relative_azimuth[active],
         )
 
         lambda_T = wavelength * subsolar_temperature
@@ -172,17 +188,20 @@ def _compile_projected_beaming_factor(
         log_lambda_T = np.zeros_like(lambda_T, dtype=np.float64)
         np.log10(lambda_T, out=log_lambda_T, where=positive)
 
-        # Shared wavelengths need spectral interpolation only once.
+        # Shared wavelengths are interpolated once for all facets and times.
         spectral_coeff = np.moveaxis(
-            spectral_interp(log_lambda_T[..., np.newaxis]), 0, 1,
+            spectral_interp(log_lambda_T[..., np.newaxis]), 0, 2,
         )
-        solar_interp = RegularGridInterpolator(
-            (axes[0],),
+        parameter_interp = RegularGridInterpolator(
+            (axes[1], axes[2]),
             spectral_coeff,
             bounds_error=False,
             fill_value=0.0,
         )
-        coeff = solar_interp(solar_mu[active][..., np.newaxis])
+        points = np.stack(
+            (np.log10(thermal_parameter[active]), solar_mu[active]), axis=-1,
+        )
+        coeff = parameter_interp(points)
         result[active] = np.where(
             positive,
             np.einsum('plb,pb->pl', coeff, basis),
@@ -270,7 +289,9 @@ class CraterSurface:
     opening_angle: float = 0.0
     covering_factor: float = 0.0
     _projected_beaming_factor: (
-        Callable[[NDArray, NDArray, NDArray, NDArray, float], NDArray] | None
+        Callable[
+            [NDArray, NDArray, NDArray, NDArray, float, NDArray], NDArray
+        ] | None
     ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:

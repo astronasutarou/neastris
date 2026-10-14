@@ -1,5 +1,7 @@
 """Checks for paired facet directions and spectral crater beaming."""
 
+from functools import partial
+
 import h5py
 import numpy as np
 import pytest
@@ -20,7 +22,10 @@ def coefficient_file(tmp_path, monkeypatch):
     solar = np.array([0.1, 1.0])
     opening = np.array([0.0, np.pi / 2])
     spectral = np.array([-4.0, -1.0])
-    s, g, z = np.meshgrid(solar, opening, spectral, indexing='ij')
+    thermal = np.array([-1.0, 1.0])
+    g, _, s, z = np.meshgrid(
+        opening, thermal, solar, spectral, indexing='ij',
+    )
     grid = np.stack(
         (
             1 + s + g + 0.05 * z,
@@ -32,6 +37,7 @@ def coefficient_file(tmp_path, monkeypatch):
     with h5py.File(directory / filename, 'w') as fp:
         fp['solar_mu'] = solar
         fp['opening_angle'] = opening
+        fp['log_thermal_parameter'] = thermal
         fp['log_lambda_T'] = spectral
         fp['database'] = grid
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
@@ -45,7 +51,7 @@ def projected_beaming(coefficient_file, tmp_path):
     factor = surface._compile_projected_beaming_factor(0.4, coefficient_file)
     # Evaluation must use the loaded coefficients after the file is closed.
     (tmp_path / 'data' / coefficient_file).unlink()
-    return factor
+    return partial(factor, thermal_parameter=np.array([1.0]))
 
 
 @pytest.mark.parametrize(
@@ -306,12 +312,12 @@ def test_projected_beaming_preserves_normalization_near_zero_solar_incidence(
     coefficient_file, tmp_path, opening_angle, descending_solar,
 ):
     solar_grid = np.array([0.0, 0.05, 1.0])
-    grid = np.zeros((3, 2, 2, 3))
-    grid[1:, ..., 0] = np.sqrt(np.pi / 2.0)
-    grid[1:, ..., 1] = 0.1
+    grid = np.zeros((2, 2, 3, 2, 3))
+    grid[:, :, 1:, :, 0] = np.sqrt(np.pi / 2.0)
+    grid[:, :, 1:, :, 1] = 0.1
     if descending_solar:
         solar_grid = solar_grid[::-1]
-        grid = grid[::-1]
+        grid = np.flip(grid, axis=2)
     with h5py.File(tmp_path / 'data' / coefficient_file, 'r+') as fp:
         del fp['solar_mu'], fp['database']
         fp['solar_mu'] = solar_grid
@@ -322,7 +328,10 @@ def test_projected_beaming_preserves_normalization_near_zero_solar_incidence(
     )
     solar = np.array([0.0, 0.025, 0.05])[..., np.newaxis]
     observer = (1.0 + np.array([-1.0, 1.0]) / np.sqrt(3.0)) / 2.0
-    actual = factor(solar, observer, 0.3, np.array([2e-6, 1e-5]), 500.0)
+    actual = factor(
+        solar, observer, 0.3, np.array([2e-6, 1e-5]), 500.0,
+        np.array([1.0]),
+    )
     expected = (
         0.5 + 0.1 * solar / 0.05
         * np.sqrt(3.0 / (2.0 * np.pi)) * (2.0 * observer - 1.0)
@@ -332,12 +341,12 @@ def test_projected_beaming_preserves_normalization_near_zero_solar_incidence(
     # Two-point Gauss quadrature integrates these degree-one patterns exactly.
     assert_allclose(np.pi * actual.sum(axis=1), np.pi)
     with h5py.File(tmp_path / 'data' / coefficient_file, 'r') as fp:
-        assert_array_equal(fp['database'][...][solar_grid == 0.0], 0.0)
+        assert_array_equal(fp['database'][...][:, :, solar_grid == 0.0], 0.0)
 
 
 @pytest.mark.parametrize('opening_angle', [0.0, 0.43, np.pi / 2])
 @pytest.mark.parametrize(
-    'reversed_axes', [(), (0,), (1,), (2,), (0, 1, 2)],
+    'reversed_axes', [(), (2,), (0,), (3,), (0, 1, 2, 3)],
     ids=['ascending', 'solar-descending', 'opening-descending',
          'spectral-descending', 'all-descending'],
 )
@@ -350,7 +359,10 @@ def test_fixed_angle_interpolation_matches_original_grid(
             0.1, 1.0, size=fp['database'].shape,
         )
         for axis, name in enumerate(
-            ('solar_mu', 'opening_angle', 'log_lambda_T'),
+            (
+                'opening_angle', 'log_thermal_parameter',
+                'solar_mu', 'log_lambda_T',
+            ),
         ):
             if axis in reversed_axes:
                 fp[name][...] = fp[name][...][::-1]
@@ -358,7 +370,10 @@ def test_fixed_angle_interpolation_matches_original_grid(
         fp['database'][...] = grid
         axes = tuple(
             fp[name][...]
-            for name in ('solar_mu', 'opening_angle', 'log_lambda_T')
+            for name in (
+                'opening_angle', 'log_thermal_parameter',
+                'solar_mu', 'log_lambda_T',
+            )
         )
         grid = fp['database'][...]
 
@@ -375,12 +390,14 @@ def test_fixed_angle_interpolation_matches_original_grid(
     spectral = np.log10(wavelength * 500.0)
     expected = np.array([
         evaluate_hemispherical_expansion(
-            interp((solar, opening_angle, spectral)), observer, phi,
+            interp((opening_angle, 0.0, solar, spectral)), observer, phi,
         )[0]
         for solar, observer, phi in zip(solar_mu, observer_mu, azimuth)
     ])
 
     assert_allclose(
-        factor(solar_mu, observer_mu, azimuth, wavelength, 500.0),
+        factor(
+            solar_mu, observer_mu, azimuth, wavelength, 500.0, np.array([1.0]),
+        ),
         expected, atol=1e-14,
     )

@@ -2,12 +2,12 @@
 # -*- coding: utf-8 -*-
 """Generate normalized crater intensity coefficients in HDF5 format.
 
-The database dataset has shape (Ns, Ng, Nw, B), with axes corresponding
-to solar_mu, opening_angle, log_lambda_T, and the cosine-basis coefficients.
-Coefficients are ordered by degree and then order. Separate datasets store
-the solar_mu, opening_angle, and log_lambda_T grids.
-The thermal_parameter and subsurface_temperature_ratio options specify
-fixed dimensionless model parameters, recorded as HDF5 file attributes.
+The database dataset has shape (Ng, Nt, Ns, Nw, B), with axes corresponding
+to opening_angle, log_thermal_parameter, solar_mu, log_lambda_T, and the
+cosine-basis coefficients. Coefficients are ordered by degree and then
+order. Separate datasets store all four coordinate grids.
+The subsurface_temperature_ratio option specifies a fixed dimensionless
+model parameter, recorded as an HDF5 file attribute.
 """
 
 import h5py
@@ -47,14 +47,14 @@ if __name__ == '__main__':
         '-M',
         '--num_estimate_sample',
         type=int,
-        default=5000,
+        default=2000,
         help='number of samples for Hemispherical coefficient estimate',
     )
     parser.add_argument(
         '-n',
         '--maximum_degree',
         type=int,
-        default=5,
+        default=4,
         help='maximum degree for Hemispherical expansion',
     )
     parser.add_argument(
@@ -66,12 +66,6 @@ if __name__ == '__main__':
     )
 
     parser.add_argument(
-        '--thermal_parameter',
-        type=float,
-        default=1.0,
-        help='dimensionless thermal parameter',
-    )
-    parser.add_argument(
         '--subsurface_temperature_ratio',
         type=float,
         default=1.0,
@@ -81,20 +75,20 @@ if __name__ == '__main__':
     parser.add_argument(
         '--num_solar_mu_grid',
         type=int,
-        default=10,
-        help='number of grid points for solar zenith angle',
+        default=21,
+        help='number of grid points for solar incidence cosine',
     )
     parser.add_argument(
         '--range_solar_mu_grid',
         type=float,
         nargs=2,
         default=(0.0, 1.0),
-        help='range of solar zenith angle grid (min max)',
+        help='range of solar incidence cosine grid (min max)',
     )
     parser.add_argument(
         '--num_opening_angle_grid',
         type=int,
-        default=15,
+        default=21,
         help='number of grid points for crater opening angle',
     )
     parser.add_argument(
@@ -107,7 +101,7 @@ if __name__ == '__main__':
     parser.add_argument(
         '--num_wavelength_grid',
         type=int,
-        default=20,
+        default=31,
         help='number of grid points for log10 λT term',
     )
     parser.add_argument(
@@ -116,6 +110,19 @@ if __name__ == '__main__':
         nargs=2,
         default=(-4.0, -1.0),
         help='range of log10 λT term grid (min max)',
+    )
+    parser.add_argument(
+        '--num_log_thermal_parameter_grid',
+        type=int,
+        default=21,
+        help='number of grid points for log10 thermal parameter',
+    )
+    parser.add_argument(
+        '--range_log_thermal_parameter_grid',
+        type=float,
+        nargs=2,
+        default=(-2.0, 2.0),
+        help='range of log10 thermal parameter grid (min max)',
     )
 
     args = parser.parse_args()
@@ -129,48 +136,54 @@ if __name__ == '__main__':
     lambda_T = np.logspace(
         *args.range_wavelength_grid, num=args.num_wavelength_grid
     )
+    thermal_parameter = np.logspace(
+        *args.range_log_thermal_parameter_grid,
+        num=args.num_log_thermal_parameter_grid,
+    )
 
     database = []
     albedo, emissivity = 0.1, 0.9
-    thermal_parameter = args.thermal_parameter
     subsurface_temperature_ratio = args.subsurface_temperature_ratio
+    rng = np.random.default_rng(args.seed)
 
-    for μ0 in tqdm(solar_mu, desc='μ0'):
+    for γ in tqdm(opening_angle, desc='γ', leave=False):
         db = []
-        for γ in tqdm(opening_angle, desc='γ', leave=False):
-            rng = np.random.default_rng(args.seed)
-            φ = np.pi * rng.uniform(-1, 1, size=args.num_estimate_sample)
-            μ = rng.uniform(0, 1, size=args.num_estimate_sample)
+        for Θ in tqdm(thermal_parameter, desc='Θ', leave=False):
+            solar_db = []
+            for μ0 in tqdm(solar_mu, desc='μ0'):
+                φ = np.pi * rng.uniform(-1, 1, size=args.num_estimate_sample)
+                μ = rng.uniform(0, 1, size=args.num_estimate_sample)
 
-            crater = SphericalCrater(
-                μ0,
-                γ,
-                albedo,
-                emissivity,
-                thermal_parameter,
-                subsurface_temperature_ratio,
-            )
-            intensity = crater.intensity(
-                μ,
-                φ,
-                lambda_T,
-                n_sample=args.num_integration_sample,
-                seed=args.seed,
-            )
-            norm = 2.0 * np.mean(intensity, axis=0, keepdims=True)
-            intensity = np.divide(
-                intensity,
-                norm,
-                out=np.full_like(intensity, 0.5),
-                where=norm > 0.0,
-            )
-
-            db.append(
-                estimate_hemispherical_coefficients(
-                    args.maximum_degree, intensity, μ, φ
+                crater = SphericalCrater(
+                    μ0,
+                    γ,
+                    albedo,
+                    emissivity,
+                    Θ,
+                    subsurface_temperature_ratio,
                 )
-            )
+                intensity = crater.intensity(
+                    μ,
+                    φ,
+                    lambda_T,
+                    n_sample=args.num_integration_sample,
+                    seed=args.seed,
+                )
+                norm = 2.0 * np.mean(intensity, axis=0, keepdims=True)
+                intensity = np.divide(
+                    intensity,
+                    norm,
+                    out=np.full_like(intensity, 0.5),
+                    where=norm > 0.0,
+                )
 
+                solar_db.append(
+                    estimate_hemispherical_coefficients(
+                        args.maximum_degree, intensity, μ, φ
+                    )
+                )
+
+            db.append(solar_db)
         database.append(db)
 
     database = np.array(database)
@@ -182,7 +195,10 @@ if __name__ == '__main__':
             compression='gzip',
             shuffle=True,
         )
-        data.attrs['axes'] = 'coefficients'
+        data.attrs['axes'] = (
+            'opening_angle', 'log_thermal_parameter', 'solar_mu',
+            'log_lambda_T', 'coefficients',
+        )
         data.attrs['basis'] = 'real_cosine_hemispherical'
         data.attrs['coefficient_order'] = 'degree_then_order'
         data.attrs['normalization'] = (
@@ -198,13 +214,19 @@ if __name__ == '__main__':
             shuffle=True,
         ).attrs['units'] = 'rad'
         output.create_dataset(
+            'log_thermal_parameter',
+            data=np.log10(thermal_parameter),
+            compression='gzip',
+            shuffle=True,
+        ).attrs['units'] = 'Log10 dimensionless'
+        output.create_dataset(
             'log_lambda_T',
             data=np.log10(lambda_T),
             compression='gzip',
             shuffle=True,
         ).attrs['units'] = 'Log10 m K'
 
-        output.attrs['format_version'] = 1
+        output.attrs['format_version'] = 2
         output.attrs['neastris_version'] = __version__
         output.attrs['maximum_degree'] = args.maximum_degree
         output.attrs['num_integration_sample'] = args.num_integration_sample
@@ -212,7 +234,6 @@ if __name__ == '__main__':
         output.attrs['seed'] = args.seed
         output.attrs['albedo'] = albedo
         output.attrs['emissivity'] = emissivity
-        output.attrs['thermal_parameter'] = thermal_parameter
         output.attrs['subsurface_temperature_ratio'] = (
             subsurface_temperature_ratio
         )
