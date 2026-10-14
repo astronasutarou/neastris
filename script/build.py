@@ -2,13 +2,19 @@
 # -*- coding: utf-8 -*-
 """Generate normalized crater intensity coefficients in HDF5 format.
 
-The database dataset has shape (Ng, Nt, Ns, Nw, B), with axes corresponding
-to opening_angle, log_thermal_parameter, solar_mu, log_lambda_T, and the
+The database dataset has shape (Ng, Ns, Nt, Nw, B), with axes corresponding
+to opening_angle, solar_mu, log_thermal_parameter, log_lambda_T, and the
 cosine-basis coefficients. Coefficients are ordered by degree and then
 order. Separate datasets store all four coordinate grids.
 The subsurface_temperature_ratio option specifies a fixed dimensionless
 model parameter, recorded as an HDF5 file attribute.
 """
+
+from argparse import ArgumentTypeError
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from multiprocessing import get_context
+from os import cpu_count
+from pathlib import Path
 
 import h5py
 import numpy as np
@@ -19,6 +25,138 @@ from neastris.material.crater import (
     SphericalCrater,
     estimate_hemispherical_coefficients,
 )
+
+
+def _positive_int(value: str) -> int:
+    """Parse a positive integer for the worker count."""
+
+    value = int(value)
+    if value < 1:
+        raise ArgumentTypeError('workers must be a positive integer.')
+    return value
+
+
+def _estimate_grid_point(task: tuple, config: dict) -> tuple:
+    """Compute the coefficients at one crater parameter grid point.
+
+    Arguments:
+        task (tuple):
+            Grid indices, (opening_angle, solar_mu, thermal_parameter),
+            and sampled observer cosines and azimuths.
+        config (dict):
+            Wavelength-temperature products, fixed material parameters,
+            sampling settings, and the maximum expansion degree.
+
+    Returns:
+        tuple:
+            Grid indices and coefficients with shape (Nw, B).
+    """
+
+    index, (opening_angle, solar_mu, thermal_parameter), mu, phi = task
+    crater = SphericalCrater(
+        solar_mu,
+        opening_angle,
+        config['albedo'],
+        config['emissivity'],
+        thermal_parameter,
+        config['subsurface_temperature_ratio'],
+    )
+    intensity = crater.intensity(
+        mu,
+        phi,
+        config['lambda_T'],
+        n_sample=config['num_integration_sample'],
+        seed=config['seed'],
+    )
+    norm = 2.0 * np.mean(intensity, axis=0, keepdims=True)
+    intensity = np.divide(
+        intensity,
+        norm,
+        out=np.full_like(intensity, 0.5),
+        where=norm > 0.0,
+    )
+    coefficients = estimate_hemispherical_coefficients(
+        config['maximum_degree'], intensity, mu, phi
+    )
+    return index, coefficients
+
+
+def _build_database(grids: tuple, config: dict, workers: int) -> np.ndarray:
+    """Evaluate and merge the crater coefficients over three grids.
+
+    Arguments:
+        grids (tuple):
+            Opening-angle, solar-incidence-cosine, and thermal-parameter
+            grids, in that order.
+        config (dict):
+            Fixed model, wavelength, sampling, and expansion settings.
+        workers (int):
+            Positive worker count. One evaluates grid points serially.
+
+    Returns:
+        np.ndarray:
+            Coefficients with shape (Ng, Ns, Nt, Nw, B).
+    """
+
+    shape = tuple(grid.size for grid in grids)
+    degree = config['maximum_degree']
+    n_basis = (degree + 1) * (degree + 2) // 2
+    database = np.empty(shape + (config['lambda_T'].size, n_basis))
+    rng = np.random.default_rng(config['seed'])
+
+    def tasks():
+        """Yield grid points with sampled observer directions."""
+
+        for index in np.ndindex(shape):
+            params = tuple(grid[i] for grid, i in zip(grids, index))
+            # Preserve serial draws independently of worker completion order.
+            phi = np.pi * rng.uniform(
+                -1, 1, size=config['num_estimate_sample']
+            )
+            mu = rng.uniform(0, 1, size=config['num_estimate_sample'])
+            yield index, params, mu, phi
+
+    task_iterator = tasks()
+    with tqdm(total=int(np.prod(shape)), desc='grid') as progress:
+        if workers == 1:
+            for task in task_iterator:
+                index, coefficients = _estimate_grid_point(task, config)
+                database[index] = coefficients
+                progress.update(1)
+        else:
+            with ProcessPoolExecutor(
+                max_workers=workers, mp_context=get_context('spawn')
+            ) as executor:
+                pending = set()
+                for task in task_iterator:
+                    pending.add(
+                        executor.submit(_estimate_grid_point, task, config)
+                    )
+                    if len(pending) >= 2 * workers:
+                        break
+
+                try:
+                    while pending:
+                        done, pending = wait(
+                            pending, return_when=FIRST_COMPLETED
+                        )
+                        for future in done:
+                            index, coefficients = future.result()
+                            database[index] = coefficients
+                            progress.update(1)
+                            task = next(task_iterator, None)
+                            if task is not None:
+                                pending.add(
+                                    executor.submit(
+                                        _estimate_grid_point, task, config
+                                    )
+                                )
+                except BaseException:
+                    for future in pending:
+                        future.cancel()
+                    raise
+
+    return database
 
 
 if __name__ == '__main__':
@@ -125,7 +263,16 @@ if __name__ == '__main__':
         help='range of log10 thermal parameter grid (min max)',
     )
 
+    parser.add_argument(
+        '--workers',
+        type=_positive_int,
+        default=min(cpu_count() or 1, 4),
+        help='number of worker processes; use 1 for serial calculation',
+    )
+
     args = parser.parse_args()
+    if Path(args.output).exists() and not args.overwrite:
+        raise FileExistsError(f'Output file already exists: {args.output}')
 
     solar_mu = np.linspace(
         *args.range_solar_mu_grid, num=args.num_solar_mu_grid
@@ -141,52 +288,21 @@ if __name__ == '__main__':
         num=args.num_log_thermal_parameter_grid,
     )
 
-    database = []
     albedo, emissivity = 0.1, 0.9
     subsurface_temperature_ratio = args.subsurface_temperature_ratio
-    rng = np.random.default_rng(args.seed)
-
-    for γ in tqdm(opening_angle, desc='γ', leave=False):
-        db = []
-        for Θ in tqdm(thermal_parameter, desc='Θ', leave=False):
-            solar_db = []
-            for μ0 in tqdm(solar_mu, desc='μ0'):
-                φ = np.pi * rng.uniform(-1, 1, size=args.num_estimate_sample)
-                μ = rng.uniform(0, 1, size=args.num_estimate_sample)
-
-                crater = SphericalCrater(
-                    μ0,
-                    γ,
-                    albedo,
-                    emissivity,
-                    Θ,
-                    subsurface_temperature_ratio,
-                )
-                intensity = crater.intensity(
-                    μ,
-                    φ,
-                    lambda_T,
-                    n_sample=args.num_integration_sample,
-                    seed=args.seed,
-                )
-                norm = 2.0 * np.mean(intensity, axis=0, keepdims=True)
-                intensity = np.divide(
-                    intensity,
-                    norm,
-                    out=np.full_like(intensity, 0.5),
-                    where=norm > 0.0,
-                )
-
-                solar_db.append(
-                    estimate_hemispherical_coefficients(
-                        args.maximum_degree, intensity, μ, φ
-                    )
-                )
-
-            db.append(solar_db)
-        database.append(db)
-
-    database = np.array(database)
+    config = {
+        'lambda_T': lambda_T,
+        'albedo': albedo,
+        'emissivity': emissivity,
+        'subsurface_temperature_ratio': subsurface_temperature_ratio,
+        'num_integration_sample': args.num_integration_sample,
+        'num_estimate_sample': args.num_estimate_sample,
+        'maximum_degree': args.maximum_degree,
+        'seed': args.seed,
+    }
+    database = _build_database(
+        (opening_angle, solar_mu, thermal_parameter), config, args.workers
+    )
 
     with h5py.File(args.output, 'w' if args.overwrite else 'x') as output:
         data = output.create_dataset(
@@ -196,7 +312,7 @@ if __name__ == '__main__':
             shuffle=True,
         )
         data.attrs['axes'] = (
-            'opening_angle', 'log_thermal_parameter', 'solar_mu',
+            'opening_angle', 'solar_mu', 'log_thermal_parameter',
             'log_lambda_T', 'coefficients',
         )
         data.attrs['basis'] = 'real_cosine_hemispherical'
