@@ -77,7 +77,7 @@ class BaseMaterial(ABC):
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
-        thermal_parameter: NDArray,
+        normalized_thermal_parameter: NDArray,
         wavelength: NDArray,
         subsolar_temperature: float,
     ) -> NDArray:
@@ -94,11 +94,12 @@ class BaseMaterial(ABC):
                 Signed Sun-to-observer azimuth differences around the
                 facet normal, in radians. Angular inputs may have any
                 broadcast-compatible shapes; scalars are also accepted.
-            thermal_parameter (NDArray):
-                Dimensionless thermal parameters with shape (N,), one
-                per facet. A length-one array specifies a common value.
-                The first angular-input axis represents facets; remaining
-                axes are broadcast with the other angular inputs.
+            normalized_thermal_parameter (NDArray):
+                Normalized dimensionless parameters
+                Gamma * sqrt(omega / 2) / (4 * emissivity * SIGMA_SB * T**3),
+                with shape (N,) or (N, T), for each facet or facet and
+                sampling time. The first angular-input axis represents
+                facets; remaining axes represent sampling times.
             wavelength (NDArray):
                 Observation wavelengths in meters, with shape (L,),
                 shared across all facets and sampling times. Scalar
@@ -112,7 +113,8 @@ class BaseMaterial(ABC):
                 Factors with a trailing wavelength axis. Angular inputs
                 of broadcast shape (N, T) give (N, T, L) for L wavelengths.
                 Wavelength-independent models may return (N, T, 1).
-                Scalar directions give (N, L) for N thermal parameters.
+                Scalar directions preserve the thermal-parameter shape
+                with a trailing wavelength axis.
         """
 
         raise NotImplementedError

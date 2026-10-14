@@ -126,6 +126,11 @@ def test_replacing_emissivity_updates_effective_emissivity(material_type):
         ('covering_factor', np.nan),
         ('covering_factor', np.inf),
         ('covering_factor', [0.1]),
+        ('beaming_strength', 0.0),
+        ('beaming_strength', -0.1),
+        ('beaming_strength', np.nan),
+        ('beaming_strength', np.inf),
+        ('beaming_strength', [1.0]),
     ],
 )
 def test_material_rejects_invalid_crater_parameters(
@@ -141,11 +146,14 @@ def test_material_rejects_invalid_crater_parameters(
 
 def test_crater_parameters_are_immutable_and_preserved(material_type):
     angle, coverage = np.array(np.pi / 2), np.array(0.5)
+    strength = np.array(2.5)
     material = material_type(
         100.0, opening_angle=angle, covering_factor=coverage,
+        beaming_strength=strength,
     )
     angle[...] = 0.0
     coverage[...] = 0.0
+    strength[...] = 1.0
 
     updated = replace(material, thermal_inertia=200.0)
 
@@ -153,7 +161,8 @@ def test_crater_parameters_are_immutable_and_preserved(material_type):
     assert isinstance(material.covering_factor, float)
     assert updated.opening_angle == material.opening_angle == np.pi / 2
     assert updated.covering_factor == material.covering_factor == 0.5
-    for name in ('opening_angle', 'covering_factor'):
+    assert updated.beaming_strength == material.beaming_strength == 2.5
+    for name in ('opening_angle', 'covering_factor', 'beaming_strength'):
         with pytest.raises(FrozenInstanceError):
             setattr(material, name, 0.0)
 
@@ -180,11 +189,12 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(
     )
     material = material_type(
         100.0, opening_angle=0.6, covering_factor=coverage,
+        beaming_strength=2.5,
     )
     solar_mu = np.array([0.2, 0.5, 0.9])
     observer_mu = np.array([-0.2, 0.3, 0.8])
     azimuth = np.array([-0.4, 0.0, 1.2])
-    thermal_parameter = np.array([0.5, 1.0, 2.0])
+    normalized_thermal_parameter = np.array([0.5, 1.0, 2.0])
     wavelength = np.array([5e-6, 10e-6])
     subsolar_temperature = 300.0
     smooth = np.array([[0.0, 0.0], [0.3, 0.3], [0.8, 0.8]])
@@ -192,17 +202,21 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(
     for _ in range(2):
         result = material.projected_beaming_factor(
             solar_mu, observer_mu, azimuth,
-            thermal_parameter, wavelength, subsolar_temperature,
+            normalized_thermal_parameter=normalized_thermal_parameter,
+            wavelength=wavelength, subsolar_temperature=subsolar_temperature,
         )
         assert result.shape == (3, 2)
         assert_allclose(result, (1 - coverage) * smooth + coverage * crater)
 
     compile_factor.assert_called_once_with(0.6)
     assert evaluate.call_count == 2
-    evaluate.assert_called_with(
-        solar_mu, observer_mu, azimuth,
-        thermal_parameter, wavelength, subsolar_temperature,
-    )
+    for actual, expected in zip(
+        evaluate.call_args.args,
+        (solar_mu, observer_mu, azimuth,
+         4.0 * normalized_thermal_parameter / 2.5,
+         wavelength, subsolar_temperature),
+    ):
+        assert_allclose(actual, expected)
 
 
 @pytest.mark.parametrize('coverage', [0.4, 1.0])
@@ -278,6 +292,7 @@ def test_replacing_roughness_with_zero_returns_smooth(
 def test_replacing_crater_angle_rebuilds_projected_beaming(material_type):
     material = material_type(
         100.0, opening_angle=0.4, covering_factor=1.0,
+        beaming_strength=2.0,
     )
     updated = replace(material, opening_angle=1.2)
     wavelength = np.array([5e-6, 10e-6])
@@ -286,7 +301,9 @@ def test_replacing_crater_angle_rebuilds_projected_beaming(material_type):
         np.array([1.0]), wavelength, 300.0,
     )
 
-    expected = surface._compile_projected_beaming_factor(1.2)(*args)
+    expected = surface._compile_projected_beaming_factor(1.2)(
+        *args[:3], 4.0 * args[3] / material.beaming_strength, *args[4:],
+    )
     assert_allclose(updated.projected_beaming_factor(*args), expected)
     assert not np.allclose(material.projected_beaming_factor(*args), expected)
     assert material == replace(material)
@@ -381,17 +398,17 @@ def test_crater_surface_pairs_scalar_directions_with_facet_parameters(
     material = material_type(
         100.0, opening_angle=0.6, covering_factor=coverage,
     )
-    thermal_parameter = np.array([0.1, 1.0, 10.0])
+    normalized_thermal_parameter = np.array([0.1, 1.0, 10.0])
     wavelength = np.array([5e-6, 10e-6])
 
     actual = material.projected_beaming_factor(
-        0.4, 0.7, 0.3, thermal_parameter, wavelength, 300.0,
+        0.4, 0.7, 0.3, normalized_thermal_parameter, wavelength, 300.0,
     )
     expected = np.concatenate([
         material.projected_beaming_factor(
             0.4, 0.7, 0.3, np.array([theta]), wavelength, 300.0,
         )
-        for theta in thermal_parameter
+        for theta in normalized_thermal_parameter
     ])
 
     assert actual.shape == (3, 1 if coverage == 0.0 else 2)

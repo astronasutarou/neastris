@@ -234,3 +234,29 @@ def test_compiler_rejects_mismatched_database_axis_metadata(
 
     with pytest.raises(ValueError, match='database axes'):
         surface._compile_projected_beaming_factor(0.43, filename)
+
+
+def test_compiler_interpolates_thermal_parameters_for_each_facet_and_time(
+    thermal_coefficient_file,
+):
+    filename, _, axes, grid = thermal_coefficient_file
+    factor = surface._compile_projected_beaming_factor(0.43, filename)
+    thermal = np.array([[0.1, 0.7, 1.0], [3.0, 8.0, 10.0]])
+    solar = np.array([[0.1, 0.4, 0.9], [0.2, 0.7, 0.5]])
+    wavelength = np.array([2e-6, 1e-5])
+    coordinates = np.broadcast_arrays(
+        0.43, solar[..., np.newaxis], np.log10(thermal)[..., np.newaxis],
+        np.log10(wavelength * 500.0),
+    )
+    coefficients = RegularGridInterpolator(axes, grid)(
+        np.stack(coordinates, axis=-1),
+    )
+    n, m = _hemispherical_indices(2)
+    expected = np.sum(
+        coefficients * hemispherical_basis(n, m, 0.7, 0.3), axis=-1,
+    )
+
+    actual = factor(solar, 0.7, 0.3, thermal, wavelength, 500.0)
+
+    assert actual.shape == (2, 3, 2)
+    assert_allclose(actual, expected, atol=1e-14)

@@ -23,6 +23,43 @@ __all__ = ['SmoothSurface', 'CraterSurface']
 _PROJECTED_BEAMING_FACTOR_GRID = 'coeff-n4-5x5x5x5.h5'
 
 
+def _broadcast_beaming_inputs(
+    solar_mu: NDArray,
+    observer_mu: NDArray,
+    relative_azimuth: NDArray,
+    parameters: NDArray,
+) -> tuple[NDArray, NDArray, NDArray, NDArray]:
+    """Broadcast paired directions and facet thermal parameters.
+
+    Arguments:
+        solar_mu (NDArray):
+            Solar incidence cosines with a leading facet axis.
+        observer_mu (NDArray):
+            Emergence cosines, broadcast with solar_mu.
+        relative_azimuth (NDArray):
+            Relative azimuths in radians, broadcast with the cosines.
+        parameters (NDArray):
+            Per-facet or per-facet-and-time parameters. Scalar values
+            are also accepted.
+
+    Returns:
+        tuple[NDArray, NDArray, NDArray, NDArray]:
+            Direction inputs and thermal parameters with a common shape,
+            preserving their leading facet and sampling-time axes.
+    """
+
+    directions = np.broadcast_arrays(
+        np.atleast_1d(solar_mu), np.atleast_1d(observer_mu),
+        np.atleast_1d(relative_azimuth),
+    )
+    parameters = np.atleast_1d(parameters)
+    ndim = max(directions[0].ndim, parameters.ndim)
+    return tuple(np.broadcast_arrays(*(
+        array.reshape(array.shape + (1,) * (ndim - array.ndim))
+        for array in (*directions, parameters)
+    )))
+
+
 def _compile_projected_beaming_factor(
     opening_angle: float,
     srcfile: str = _PROJECTED_BEAMING_FACTOR_GRID,
@@ -133,10 +170,10 @@ def _compile_projected_beaming_factor(
                 Relative azimuths in radians. Angular inputs must broadcast;
                 scalars and length-one facet axes are also accepted.
             thermal_parameter (NDArray):
-                Dimensionless thermal parameters with shape (N,), one
-                per facet. A length-one array specifies a common value
-                across facets. Positive values are interpolated in log10
-                space. Nonpositive values suppress the crater contribution.
+                Dimensionless crater thermal parameters with shape (N,)
+                or (N, T), for each facet or each facet and sampling time.
+                Positive values are interpolated in log10 space.
+                Nonpositive values suppress the crater contribution.
             wavelength (float | NDArray):
                 Shared observation wavelengths in meters with shape (L,).
                 Scalar input is evaluated as one wavelength.
@@ -148,23 +185,18 @@ def _compile_projected_beaming_factor(
             NDArray:
                 The broadcast direction shape followed by L wavelengths.
                 Input shape (N, T) gives (N, T, L). Scalar directions give
-                (N, L), using the supplied thermal parameters.
+                (N, L) for parameters with shape (N,), or (N, T, L)
+                for parameters with shape (N, T).
                 For solar_mu < 0, returns max(observer_mu, 0) at positive
                 wavelengths and temperatures. Otherwise zero below the
                 observer horizon, outside the data grid, or at nonpositive
                 wavelengths, temperatures, or thermal parameters.
         """
 
-        directions = np.broadcast_arrays(
-            np.atleast_1d(solar_mu),
-            np.atleast_1d(observer_mu),
-            np.atleast_1d(relative_azimuth),
-        )
-        thermal_parameter = np.atleast_1d(thermal_parameter).reshape(
-            (-1,) + (1,) * (directions[0].ndim - 1),
-        )
         solar_mu, observer_mu, relative_azimuth, thermal_parameter = (
-            np.broadcast_arrays(*directions, thermal_parameter)
+            _broadcast_beaming_inputs(
+                solar_mu, observer_mu, relative_azimuth, thermal_parameter,
+            )
         )
         wavelength = np.atleast_1d(wavelength)
 
@@ -233,7 +265,7 @@ class SmoothSurface:
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
-        thermal_parameter: NDArray,
+        normalized_thermal_parameter: NDArray,
         wavelength: NDArray,
         subsolar_temperature: float,
     ) -> NDArray:
@@ -253,11 +285,11 @@ class SmoothSurface:
                 facet normal, in radians. The smooth-surface angular
                 pattern is independent of relative azimuth. Angular
                 inputs may have any broadcast-compatible shapes.
-            thermal_parameter (NDArray):
-                Dimensionless thermal parameters with shape (N,), one
-                per facet. A length-one array specifies a common value.
+            normalized_thermal_parameter (NDArray):
+                Normalized dimensionless thermal parameters with shape
+                (N,) or (N, T), for each facet or facet and sampling time.
                 The smooth-surface angular pattern is independent of
-                these values.
+                their values.
             wavelength (NDArray):
                 Shared observation wavelengths in meters, with shape
                 (L,). Scalar input is evaluated as one wavelength. The
@@ -271,20 +303,13 @@ class SmoothSurface:
             NDArray:
                 Nonnegative observer_mu values with a trailing
                 length-one wavelength axis. Broadcast shape (N, T) gives
-                (N, T, 1); scalar directions give (N, 1) for N thermal
-                parameters.
+                (N, T, 1). Scalar directions preserve the thermal-parameter
+                shape with a trailing length-one wavelength axis.
         """
 
-        directions = np.broadcast_arrays(
-            np.atleast_1d(solar_mu),
-            np.atleast_1d(observer_mu),
-            np.atleast_1d(relative_azimuth),
-        )
-        thermal_parameter = np.atleast_1d(thermal_parameter).reshape(
-            (-1,) + (1,) * (directions[0].ndim - 1),
-        )
-        _, observer_mu, _, _ = np.broadcast_arrays(
-            *directions, thermal_parameter,
+        _, observer_mu, _, _ = _broadcast_beaming_inputs(
+            solar_mu, observer_mu, relative_azimuth,
+            normalized_thermal_parameter,
         )
         return np.maximum(observer_mu, 0.0)[..., np.newaxis]
 
@@ -303,11 +328,17 @@ class CraterSurface:
         covering_factor (float):
             Fraction of the facet's projected area covered by crater
             openings, in [0, 1]. Defaults to 0.0.
-            Both arguments are keyword-only.
+        beaming_strength (float):
+            Positive dimensionless parameter eta in the crater thermal
+            parameter (Gamma / eta) * sqrt(omega / 2)
+            / (emissivity * SIGMA_SB * T**3). Larger values weaken
+            conduction and increase crater temperature contrasts.
+            Defaults to 1.0. All arguments are keyword-only.
     """
 
     opening_angle: float = 0.0
     covering_factor: float = 0.0
+    beaming_strength: float = 1.0
     _projected_beaming_factor: (
         Callable[
             [NDArray, NDArray, NDArray, NDArray, NDArray, float], NDArray
@@ -319,7 +350,7 @@ class CraterSurface:
 
         super().__post_init__()
 
-        for name in ('opening_angle', 'covering_factor'):
+        for name in ('opening_angle', 'covering_factor', 'beaming_strength'):
             value = np.asarray(getattr(self, name), dtype=np.float64)
             if value.ndim != 0:
                 raise ValueError(f'{name} must be a scalar')
@@ -328,6 +359,12 @@ class CraterSurface:
             raise ValueError('opening_angle must lie in [0, pi/2] radians')
         if not 0.0 <= self.covering_factor <= 1.0:
             raise ValueError('covering_factor must lie in [0, 1]')
+
+        if (
+            not np.isfinite(self.beaming_strength)
+            or self.beaming_strength <= 0.0
+        ):
+            raise ValueError('beaming_strength must be finite and positive')
 
         if self.opening_angle > 0.0 and self.covering_factor > 0.0:
             object.__setattr__(
@@ -362,7 +399,7 @@ class CraterSurface:
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
-        thermal_parameter: NDArray,
+        normalized_thermal_parameter: NDArray,
         wavelength: NDArray,
         subsolar_temperature: float,
     ) -> NDArray:
@@ -372,6 +409,8 @@ class CraterSurface:
         + covering_factor * crater_projected_beaming_factor. If either
         opening_angle or covering_factor is zero, the surface is smooth.
         For solar_mu < 0, the crater angular pattern is also smooth.
+        Crater thermal parameters are
+        4 * normalized_thermal_parameter / beaming_strength.
 
         Arguments:
             solar_mu (NDArray):
@@ -384,11 +423,12 @@ class CraterSurface:
                 Signed Sun-to-observer azimuth differences around the
                 facet normal, in radians. Angular inputs must broadcast;
                 scalar values are also accepted.
-            thermal_parameter (NDArray):
-                Dimensionless thermal parameters with shape (N,), one
-                per facet. A length-one array specifies a common value.
-                Positive values are interpolated in log10 space.
-                Nonpositive values suppress the daytime crater contribution.
+            normalized_thermal_parameter (NDArray):
+                Normalized dimensionless parameters
+                Gamma * sqrt(omega / 2) / (4 * emissivity * SIGMA_SB * T**3),
+                with shape (N,) or (N, T). Surface temperatures approximate
+                the subsurface temperatures. Nonpositive values suppress
+                the daytime crater contribution.
             wavelength (NDArray):
                 Shared observation wavelengths in meters, with shape
                 (L,). Scalar input is evaluated as one wavelength.
@@ -401,26 +441,26 @@ class CraterSurface:
         Returns:
             NDArray:
                 Dimensionless factors with a trailing wavelength axis.
-                Broadcast shape (N, T) gives (N, T, L); scalar inputs give
-                (N, L) for N thermal parameters. Smooth surfaces have a
-                length-one wavelength axis.
+                Broadcast shape (N, T) gives (N, T, L). Scalar directions
+                preserve the thermal-parameter shape with a trailing
+                wavelength axis. Smooth surfaces have a length-one
+                wavelength axis.
         """
 
-        directions = np.broadcast_arrays(
-            np.atleast_1d(solar_mu),
-            np.atleast_1d(observer_mu),
-            np.atleast_1d(relative_azimuth),
-        )
-        parameters = np.atleast_1d(thermal_parameter).reshape(
-            (-1,) + (1,) * (directions[0].ndim - 1),
-        )
-        solar_mu, observer_mu, relative_azimuth, _ = np.broadcast_arrays(
-            *directions, parameters,
+        (
+            solar_mu, observer_mu, relative_azimuth,
+            normalized_thermal_parameter,
+        ) = _broadcast_beaming_inputs(
+            solar_mu, observer_mu, relative_azimuth,
+            normalized_thermal_parameter,
         )
         smooth = np.maximum(observer_mu, 0.0)[..., np.newaxis]
         if self._projected_beaming_factor is None:
             return smooth
 
+        thermal_parameter = (
+            4.0 / self.beaming_strength
+        ) * normalized_thermal_parameter
         crater = self._projected_beaming_factor(
             solar_mu,
             observer_mu,

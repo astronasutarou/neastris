@@ -5,7 +5,9 @@
 The database dataset has shape (Ng, Ns, Nt, Nw, B), with axes corresponding
 to opening_angle, solar_mu, log_thermal_parameter, log_lambda_T, and the
 cosine-basis coefficients. Coefficients are ordered by degree and then
-order. Separate datasets store all four coordinate grids.
+order. Separate datasets store all four coordinate grids. The
+log_thermal_parameter dataset stores log10 of the model's
+normalized_thermal_parameter.
 The subsurface_temperature_ratio option specifies a fixed dimensionless
 model parameter, recorded as an HDF5 file attribute.
 """
@@ -41,8 +43,9 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
 
     Arguments:
         task (tuple):
-            Grid indices, (opening_angle, solar_mu, thermal_parameter),
-            and sampled observer cosines and azimuths.
+            Grid indices, (opening_angle, solar_mu,
+            normalized_thermal_parameter), and sampled observer cosines
+            and azimuths.
         config (dict):
             Wavelength-temperature products, fixed material parameters,
             sampling settings, and the maximum expansion degree.
@@ -52,13 +55,14 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
             Grid indices and coefficients with shape (Nw, B).
     """
 
-    index, (opening_angle, solar_mu, thermal_parameter), mu, phi = task
+    index, parameters, mu, phi = task
+    opening_angle, solar_mu, normalized_thermal_parameter = parameters
     crater = SphericalCrater(
         solar_mu,
         opening_angle,
         config['albedo'],
         config['emissivity'],
-        thermal_parameter,
+        normalized_thermal_parameter,
         config['subsurface_temperature_ratio'],
     )
     intensity = crater.intensity(
@@ -86,8 +90,8 @@ def _build_database(grids: tuple, config: dict, workers: int) -> np.ndarray:
 
     Arguments:
         grids (tuple):
-            Opening-angle, solar-incidence-cosine, and thermal-parameter
-            grids, in that order.
+            Grids of opening angle, solar incidence cosine, and normalized
+            thermal parameter, in that order.
         config (dict):
             Fixed model, wavelength, sampling, and expansion settings.
         workers (int):
@@ -283,7 +287,7 @@ if __name__ == '__main__':
     lambda_T = np.logspace(
         *args.range_wavelength_grid, num=args.num_wavelength_grid
     )
-    thermal_parameter = np.logspace(
+    normalized_thermal_parameter = np.logspace(
         *args.range_log_thermal_parameter_grid,
         num=args.num_log_thermal_parameter_grid,
     )
@@ -301,7 +305,8 @@ if __name__ == '__main__':
         'seed': args.seed,
     }
     database = _build_database(
-        (opening_angle, solar_mu, thermal_parameter), config, args.workers
+        (opening_angle, solar_mu, normalized_thermal_parameter),
+        config, args.workers,
     )
 
     with h5py.File(args.output, 'w' if args.overwrite else 'x') as output:
@@ -331,7 +336,7 @@ if __name__ == '__main__':
         ).attrs['units'] = 'rad'
         output.create_dataset(
             'log_thermal_parameter',
-            data=np.log10(thermal_parameter),
+            data=np.log10(normalized_thermal_parameter),
             compression='gzip',
             shuffle=True,
         ).attrs['units'] = 'Log10 dimensionless'

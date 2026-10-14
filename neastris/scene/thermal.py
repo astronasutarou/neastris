@@ -46,8 +46,10 @@ def _normalized_thermal_profile(z: NDArray, ds: float, L: float) -> NDArray:
         return np.exp(-d) * numerator / denominator
 
 
-def _thermal_parameter(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
-    """Return the dimensionless thermal parameter Θ.
+def _normalized_thermal_parameter(
+    Γ: float, ε: float, T0: NDArray, ω: float | NDArray,
+):
+    """Return the normalized dimensionless thermal parameter Θ.
 
     For positive T0, Θ = Γ * sqrt(ω / 2) / (4 * ε * SIGMA_SB * T0**3).
 
@@ -97,10 +99,13 @@ def _thermal_amplitude(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
     """
 
     hr = np.where(T0 > 0, 4 * ε * SIGMA_SB * T0**3, 1.0)
-    Θ = _thermal_parameter(Γ, ε, T0, ω)
+    normalized_thermal_parameter = _normalized_thermal_parameter(Γ, ε, T0, ω)
     return np.where(
         T0 > 0,
-        1.0 / hr / np.sqrt(1 + 2 * Θ + 2 * Θ**2),
+        1.0 / hr / np.sqrt(
+            1 + 2 * normalized_thermal_parameter
+            + 2 * normalized_thermal_parameter**2
+        ),
         0.0,
     )
 
@@ -108,7 +113,7 @@ def _thermal_amplitude(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
 def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
     """Return the thermal phase delay arctan2(Θ, Θ + 1).
 
-    Θ is the dimensionless thermal parameter.
+    Θ is the normalized dimensionless thermal parameter.
 
     Arguments:
         Γ (float):
@@ -126,8 +131,10 @@ def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
             T0 and ω. Zero for nonpositive T0.
     """
 
-    Θ = _thermal_parameter(Γ, ε, T0, ω)
-    return np.arctan2(Θ, Θ + 1)
+    normalized_thermal_parameter = _normalized_thermal_parameter(Γ, ε, T0, ω)
+    return np.arctan2(
+        normalized_thermal_parameter, normalized_thermal_parameter + 1,
+    )
 
 
 def _compute_thermal_coupling(body: Body, visibility: NDArray) -> NDArray:

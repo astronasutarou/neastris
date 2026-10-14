@@ -110,7 +110,8 @@ def test_parallel_builder_preserves_coefficients_and_axis_order(
     crater = SphericalCrater(
         solar_mu=axes[1][0], opening_angle=axes[0][0],
         albedo=albedo, emissivity=emissivity,
-        thermal_parameter=10**axes[2][0], subsurface_temperature_ratio=0.8,
+        normalized_thermal_parameter=10**axes[2][0],
+        subsurface_temperature_ratio=0.8,
     )
     intensity = crater.intensity(mu, phi, 10**axes[3], n_sample=16, seed=37)
     norm = 2 * intensity.mean(axis=0, keepdims=True)

@@ -101,20 +101,20 @@ def test_thermal_emission_uses_effective_emissivity(
     assert isinstance(scene.subsolar_temperature, float)
     smooth = scene.with_updated_params(opening_angle=0.0, covering_factor=0.0)
     assert_allclose(scene.subsolar_temperature, smooth.subsolar_temperature)
+    normalized_thermal_parameter = np.divide(
+        material.thermal_inertia * np.sqrt(body.angular_frequency / 2.0),
+        4.0 * material.emissivity * SIGMA_SB * temperature[..., 0]**3,
+        out=np.zeros_like(temperature[..., 0]),
+        where=temperature[..., 0] > 0.0,
+    )
     beaming = np.stack([
         material.projected_beaming_factor(
             scene.solar_mu(time).ravel(), scene.observer_mu(time).ravel(),
             scene.relative_azimuth(time).ravel(),
-            np.full(
-                body.areas.size,
-                material.thermal_inertia
-                * np.sqrt(body.angular_frequency / 2.0)
-                / (4.0 * material.emissivity * SIGMA_SB
-                   * scene.subsolar_temperature**3),
-            ),
+            normalized_thermal_parameter[:, index],
             wavelengths, scene.subsolar_temperature,
         )
-        for time in times
+        for index, time in enumerate(times)
     ], axis=1)
     observer_mu = scene.observer_mu(times)
     visible_fraction = np.divide(
@@ -149,19 +149,22 @@ def test_thermal_intensity_pairs_beaming_directions_and_preserves_axes(
     class AngularBeamingMaterial(LambertMaterial):
         def projected_beaming_factor(
             self, solar_mu, observer_mu, relative_azimuth,
-            thermal_parameter, wavelength, subsolar_temperature,
+            normalized_thermal_parameter, wavelength, subsolar_temperature,
         ):
             assert (
                 solar_mu.ndim == observer_mu.ndim == relative_azimuth.ndim == 2
             )
-            assert thermal_parameter.shape == (solar_mu.shape[0],)
-            expected_thermal_parameter = (
-                self.thermal_inertia
-                * np.sqrt(body.angular_frequency / 2.0)
-                / (4.0 * self.emissivity * SIGMA_SB
-                   * subsolar_temperature**3)
+            assert normalized_thermal_parameter.shape == solar_mu.shape
+            temperature = scene.surface_temperature(t)
+            expected_normalized_thermal_parameter = np.divide(
+                self.thermal_inertia * np.sqrt(body.angular_frequency / 2.0),
+                4.0 * self.emissivity * SIGMA_SB * temperature**3,
+                out=np.zeros_like(temperature), where=temperature > 0.0,
             )
-            assert_allclose(thermal_parameter, expected_thermal_parameter)
+            assert_allclose(
+                normalized_thermal_parameter,
+                expected_normalized_thermal_parameter,
+            )
             assert wavelength.ndim == 1
             assert isinstance(subsolar_temperature, float)
             pattern = 1 + 0.2 * solar_mu + 0.3 * np.sin(relative_azimuth)
