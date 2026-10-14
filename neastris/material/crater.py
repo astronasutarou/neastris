@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Spherical-crater illumination, temperature perturbations, and emission.
+"""Spherical-crater illumination, reflection, and thermal emission.
 
 The temperature perturbation model uses normalized temperatures and
 wavelength-temperature products. The u4 method provides the separate
@@ -262,7 +262,7 @@ def evaluate_hemispherical_expansion(
 
 @dataclass
 class SphericalCrater:
-    """Mutable spherical-crater illumination and thermal fields.
+    """Mutable spherical-crater illumination, reflection, and thermal fields.
 
     Normalized temperature corrections are expanded about
     subsurface_temperature_ratio and are intended to be small relative
@@ -710,3 +710,84 @@ class SphericalCrater:
         vis = self.visibility(theta, phi, observer_mu, relative_azimuth)
 
         return np.mean(bb * vis, axis=1)
+
+    def shadowing(
+        self,
+        observer_mu: float | NDArray,
+        relative_azimuth: float | NDArray,
+        n_sample: int = 1000,
+        seed: int = 42,
+    ) -> NDArray:
+        """Return reflection relative to a flat Lambert facet.
+
+        The reference facet has the same area as the crater aperture and
+        the same albedo. Lambert reflection and multiple scattering give
+        the ratio <(m0 + C) * v_obs>_wall
+        / ((1 - S) * solar_mu * observer_mu), where
+        C = crater_reflection_coupling, S = shape_parameter, and
+        v_obs = visibility. The crater must have opening_angle < pi.
+        At albedo = 0, the ratio is defined by its continuous limit after
+        cancelling the common albedo factor.
+
+        Arguments:
+            observer_mu (float | NDArray):
+                Finite cosines of the observer's zenith angle relative to
+                the aperture normal, in [-1, 1].
+            relative_azimuth (float | NDArray):
+                Finite observer azimuths relative to the solar direction,
+                from +x toward +y, in [-pi, pi] radians. Direction arrays
+                are flattened and paired with observer_mu; their lengths
+                must match unless one contains a single value.
+            n_sample (int):
+                Positive number of wall samples used for the area average.
+                Defaults to 1000.
+            seed (int):
+                Random seed for reproducible wall sampling. Defaults to 42.
+
+        Returns:
+            NDArray:
+                Dimensionless ratios with shape (M,) for M paired observer
+                directions. Scalar inputs retain a length-one axis.
+                Zero when solar_mu <= 0 or observer_mu <= 0. A flat crater
+                gives one for illuminated, visible directions. Ratios can
+                exceed one.
+
+        References:
+            Lagerros, J. S. V. (1998), A&A 332, 1123--1132, Eqs. (10), (14).
+        """
+
+        self._validate_parameters()
+        observer_mu, relative_azimuth = np.broadcast_arrays(
+            np.asarray(observer_mu, dtype=np.float64).reshape(-1),
+            np.asarray(relative_azimuth, dtype=np.float64).reshape(-1),
+        )
+        _check_limits(observer_mu, -1.0, 1.0)
+        _check_limits(relative_azimuth, -np.pi, np.pi)
+        if not isinstance(n_sample, (int, np.integer)) or n_sample <= 0:
+            raise ValueError('n_sample must be a positive integer.')
+        if self.opening_angle == np.pi:
+            raise ValueError('shadowing requires a nonzero crater aperture.')
+
+        result = np.zeros(observer_mu.shape)
+        active = (self.solar_mu > 0.0) & (observer_mu > 0.0)
+        if not np.any(active):
+            return result
+        if self.opening_angle == 0.0:
+            result[active] = 1.0
+            return result
+
+        theta, phi = self._sample(n_sample, seed=seed)
+        reflected = self.m0(theta, phi) + self.crater_reflection_coupling
+        visible = self.visibility(
+            theta, phi,
+            observer_mu[active, np.newaxis],
+            relative_azimuth[active, np.newaxis],
+        )
+        mean_intensity = np.mean(reflected * visible, axis=1)
+        # The aperture/wall area ratio is 1 - S.
+        aperture_fraction = np.cos(self.opening_angle / 2.0)**2
+        result[active] = (
+            mean_intensity / self.solar_mu
+            / observer_mu[active] / aperture_fraction
+        )
+        return result
