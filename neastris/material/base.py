@@ -114,27 +114,3 @@ class BaseMaterial(ABC):
         return self.thermal_conductivity / (
             self.specific_heat_capacity * self.density
         )
-
-    @property
-    def Γ(self) -> float:
-        """Alias for thermal_inertia, in J/(m²·K·s^0.5)."""
-
-        return self.thermal_inertia
-
-    @property
-    def κ(self) -> float:
-        """Alias for thermal_conductivity, in W/(m·K)."""
-
-        return self.thermal_conductivity
-
-    @property
-    def cp(self) -> float:
-        """Alias for specific_heat_capacity, in J/(kg·K)."""
-
-        return self.specific_heat_capacity
-
-    @property
-    def ρ(self) -> float:
-        """Alias for density, in kg/m³."""
-
-        return self.density
