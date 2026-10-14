@@ -76,6 +76,7 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
         n_sample=config['num_integration_sample'],
         seed=config['seed'],
     )
+    shadowing = np.maximum(shadowing, 0.0)
     n, m = _hemispherical_indices(config['maximum_degree'])
     basis = hemispherical_basis(n, m, mu, phi)
     coefficients = np.linalg.lstsq(basis, shadowing, rcond=None)[0]

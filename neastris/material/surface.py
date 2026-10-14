@@ -20,7 +20,7 @@ from .crater import (
 
 __all__ = ['SmoothSurface', 'CraterSurface']
 
-_CRATER_SHADOWING_FACTOR_GRID = 'shadow-coeff-n4-5x5x5.h5'
+_SHADOWING_FACTOR_GRID = 'shadow-coeff-n4-5x5x5.h5'
 _PROJECTED_BEAMING_FACTOR_GRID = 'thermal-coeff-n6-11x11x11x21.h5'
 
 
@@ -252,6 +252,128 @@ def _compile_projected_beaming_factor(
     return _projected_beaming_factor
 
 
+def _compile_shadowing_factor(
+    opening_angle: float,
+    emissivity: float,
+    srcfile: str = _SHADOWING_FACTOR_GRID,
+) -> Callable[[NDArray, NDArray, NDArray], NDArray]:
+    """Compile crater reflection ratios at fixed angle and emissivity.
+
+    Arguments:
+        opening_angle (float):
+            Fixed crater opening half-angle in radians.
+        emissivity (float):
+            Fixed intrinsic wall emissivity. The coefficient model
+            assumes albedo = 1 - emissivity.
+        srcfile (str):
+            HDF5 filename in neastris.material/data. The file must contain
+            the following datasets:
+
+            *opening_angle*:
+                Crater opening half-angles in radians with shape (Ng,),
+                defining the first database axis.
+            *emissivity*:
+                Dimensionless wall emissivities with shape (Ne,),
+                defining the second database axis.
+            *solar_mu*:
+                Dimensionless solar incidence cosines with shape (Ns,),
+                defining the third database axis.
+            *database*:
+                Real cosine hemispherical expansion coefficients of the
+                crater-to-flat Lambert reflection ratio, including multiple
+                scattering, with shape (Ng, Ne, Ns, B).
+                Each database[i, j, k, :] corresponds to opening_angle[i],
+                emissivity[j], and solar_mu[k]. The last axis is ordered by
+                degree n and then order m, with 0 <= m <= n <= L and
+                B = (L + 1) * (L + 2) / 2. All coefficients, including the
+                zeroth, retain the reflection-ratio normalization.
+                Observer directions enter through the basis functions of
+                observer_mu and relative_azimuth. The axes attribute lists
+                the coordinate names in this order, then coefficients.
+
+            Coordinate grids must be strictly ascending or descending
+            and match the lengths of the database axes. File attributes
+            record the albedo relation and coefficient-generation settings.
+
+    Returns:
+        Callable:
+            A function of solar_mu, observer_mu, and relative_azimuth,
+            returning reflection ratios with their broadcast shape.
+    """
+
+    axis_names = ('opening_angle', 'emissivity', 'solar_mu')
+    resource = files('neastris.material').joinpath('data', srcfile)
+    with as_file(resource) as path:
+        with h5py.File(path, 'r') as fp:
+            data = fp['database']
+            grid = data[...]
+            if grid.ndim != 4:
+                raise ValueError('database must have shape (Ng, Ne, Ns, B).')
+            if 'axes' in data.attrs and tuple(data.attrs['axes']) != (
+                axis_names + ('coefficients',)
+            ):
+                raise ValueError(
+                    'database axes must be opening_angle, emissivity, '
+                    'solar_mu, coefficients.',
+                )
+            axes = tuple(fp[name][...] for name in axis_names)
+
+    n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
+    fixed_interp = RegularGridInterpolator(
+        axes[:2], grid, bounds_error=False, fill_value=0.0,
+    )
+    grid = fixed_interp([[opening_angle, emissivity]])[0]
+    solar_interp = RegularGridInterpolator(
+        (axes[2],), grid, bounds_error=False, fill_value=0.0,
+    )
+
+    def _shadowing_factor(
+        solar_mu: float | NDArray,
+        observer_mu: float | NDArray,
+        relative_azimuth: float | NDArray,
+    ) -> NDArray:
+        """Return interpolated crater-to-flat Lambert reflection ratios.
+
+        Arguments:
+            solar_mu (float | NDArray):
+                Solar incidence cosines in [-1, 1].
+            observer_mu (float | NDArray):
+                Emergence cosines in [-1, 1].
+            relative_azimuth (float | NDArray):
+                Signed Sun-to-observer azimuth differences around the
+                facet normal, in radians. All inputs must broadcast.
+
+        Returns:
+            NDArray:
+                Nonnegative reflection ratios with the broadcast input
+                shape. Scalar inputs retain a length-one axis. Zero when
+                solar_mu <= 0 or observer_mu <= 0, or when opening_angle,
+                emissivity, or solar_mu is outside its coefficient grid.
+                Negative expansion values are clipped to zero; values
+                above one are retained.
+        """
+
+        solar_mu, observer_mu, relative_azimuth = np.broadcast_arrays(
+            np.atleast_1d(solar_mu), np.atleast_1d(observer_mu),
+            np.atleast_1d(relative_azimuth),
+        )
+        result = np.zeros(solar_mu.shape)
+        active = (solar_mu > 0.0) & (observer_mu > 0.0)
+        if not np.any(active):
+            return result
+
+        coefficients = solar_interp(solar_mu[active][..., np.newaxis])
+        basis = hemispherical_basis(
+            n, m, observer_mu[active], relative_azimuth[active],
+        )
+        result[active] = np.maximum(
+            np.einsum('pb,pb->p', coefficients, basis), 0.0,
+        )
+        return result
+
+    return _shadowing_factor
+
+
 class SmoothSurface:
     """Mixin representing a smooth surface."""
 
@@ -260,6 +382,36 @@ class SmoothSurface:
         """Return the material's intrinsic emissivity."""
 
         return self.emissivity
+
+    def shadowing_factor(
+        self,
+        solar_mu: NDArray,
+        observer_mu: NDArray,
+        relative_azimuth: NDArray,
+    ) -> NDArray:
+        """Return the cratered surface's shadowing factor.
+
+        The shadowing factor accounts for the reduction in observed
+        radiance due to mutual shadowing within craters. It depends on
+        the solar and observer geometry relative to the cratered surface.
+
+        Arguments:
+            solar_mu (NDArray):
+                Signed cosines of the angles between the facet normal
+                and the direction toward the Sun, with shape (N, )
+            observer_mu (NDArray):
+                Signed cosines of the angles between the facet normal
+                and the direction toward the observer with shape (N, )
+            relative_azimuth (NDArray):
+                Signed Sun-to-observer azimuth differences around the
+                facet normal, in radians, with shape (N, ).
+
+        Returns:
+            NDArray:
+                Dimensionless shadowing factors with the same shape as
+                the broadcasted input arrays.
+        """
+        return np.ones_like(observer_mu)
 
     def projected_beaming_factor(
         self,
@@ -345,6 +497,11 @@ class CraterSurface:
             [NDArray, NDArray, NDArray, NDArray, NDArray, float], NDArray
         ] | None
     ) = field(default=None, init=False, repr=False, compare=False)
+    _shadowing_factor: (
+        Callable[
+            [NDArray, NDArray, NDArray], NDArray
+        ] | None
+    ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Validate crater parameters and prepare the emission model."""
@@ -373,6 +530,11 @@ class CraterSurface:
                 '_projected_beaming_factor',
                 _compile_projected_beaming_factor(self.opening_angle),
             )
+            object.__setattr__(
+                self,
+                '_shadowing_factor',
+                _compile_shadowing_factor(self.opening_angle, self.emissivity),
+            )
 
     @property
     def effective_emissivity(self) -> float:
@@ -394,6 +556,39 @@ class CraterSurface:
             * reflected_fraction
             / (1.0 - reflected_fraction)
         )
+
+    def shadowing_factor(
+        self,
+        solar_mu: NDArray,
+        observer_mu: NDArray,
+        relative_azimuth: NDArray,
+    ) -> NDArray:
+        """Return the cratered surface's shadowing factor.
+
+        The shadowing factor accounts for the reduction in observed
+        radiance due to mutual shadowing within craters. It depends on
+        the solar and observer geometry relative to the cratered surface.
+
+        Arguments:
+            solar_mu (NDArray):
+                Signed cosines of the angles between the facet normal
+                and the direction toward the Sun, with shape (N, )
+            observer_mu (NDArray):
+                Signed cosines of the angles between the facet normal
+                and the direction toward the observer with shape (N, )
+            relative_azimuth (NDArray):
+                Signed Sun-to-observer azimuth differences around the
+                facet normal, in radians, with shape (N, ).
+
+        Returns:
+            NDArray:
+                Dimensionless shadowing factors with the same shape as
+                the broadcasted input arrays.
+        """
+        smooth = np.ones_like(observer_mu)
+        if self._shadowing_factor is None:
+            return smooth
+        return self._shadowing_factor(solar_mu, observer_mu, relative_azimuth)
 
     def projected_beaming_factor(
         self,

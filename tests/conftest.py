@@ -16,7 +16,7 @@ from neastris.material import surface
 
 @pytest.fixture
 def crater_coefficients(tmp_path, monkeypatch):
-    """Provide a normalized crater grid independent of bundled data files."""
+    """Provide synthetic thermal and reflection grids for crater materials."""
 
     directory = tmp_path / 'data'
     directory.mkdir()
@@ -39,6 +39,16 @@ def crater_coefficients(tmp_path, monkeypatch):
         fp['solar_mu'] = solar
         fp['log_lambda_T'] = spectral
         fp['database'] = grid
+    emissivity = np.array([0.1, 0.6, 1.0])
+    shadowing = np.full(
+        (opening.size, emissivity.size, solar.size, 1),
+        np.sqrt(2.0 * np.pi),
+    )
+    with h5py.File(directory / surface._SHADOWING_FACTOR_GRID, 'w') as fp:
+        fp['opening_angle'] = opening
+        fp['emissivity'] = emissivity
+        fp['solar_mu'] = solar
+        fp['database'] = shadowing
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
 
 

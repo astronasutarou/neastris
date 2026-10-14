@@ -701,11 +701,18 @@ class BaseScene(ABC):
             μ_out[active],
             φ[active],
         )
+        shadow = np.zeros_like(μ_in)
+        shadow[active] = self.body.material.shadowing_factor(
+            μ_in[active],
+            μ_out[active],
+            φ[active],
+        )
 
         return (
             (self.solar_flux * brdf)
             * self.thermal_input_factor(t)
             * self.projected_area(t)
+            * shadow
         )
 
     def temperature_profile(self, t: NDArray, z: NDArray) -> NDArray:

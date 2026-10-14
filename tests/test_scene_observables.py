@@ -305,6 +305,51 @@ def test_reflected_intensity_uses_material_brdf(
 
 
 @pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize(
+    'times', [0.0, np.array([]), np.array([0.0, 0.25, 0.75, 1.5])],
+    ids=['scalar', 'empty', 'multiple'],
+)
+def test_reflected_intensity_applies_material_shadowing_factor(
+    axis_facets, scene_type, times,
+):
+    @dataclass(frozen=True)
+    class ShadowingMaterial(LambertMaterial):
+        def shadowing_factor(self, solar_mu, observer_mu, relative_azimuth):
+            assert solar_mu.ndim == 1
+            assert observer_mu.shape == solar_mu.shape
+            assert relative_azimuth.shape == solar_mu.shape
+            assert np.all(solar_mu > 0.0) and np.all(observer_mu > 0.0)
+            return (
+                0.4 + 0.3 * solar_mu + 0.1 * observer_mu
+                + 0.05 * np.sin(relative_azimuth)
+            )
+
+    material = ShadowingMaterial(100.0, albedo=0.2, emissivity=0.8)
+    options = {'n_sampling': 32} if scene_type is Scene else {}
+    scene = scene_type(
+        Body(axis_facets[:2], material, rotation_period=4.0),
+        1.0, phase_angle=0.7, pole=(0.0, np.pi / 2),
+        expansion_order=4, **options,
+    )
+    plain = scene.with_updated_params(
+        material=LambertMaterial(100.0, albedo=0.2, emissivity=0.8),
+    )
+    reference = plain.reflected_intensity(times)
+    factor = (
+        0.4 + 0.3 * scene.solar_mu(times) + 0.1 * scene.observer_mu(times)
+        + 0.05 * np.sin(scene.relative_azimuth(times))
+    )
+
+    actual = scene.reflected_intensity(times)
+
+    assert actual.shape == (2, np.size(times))
+    assert_allclose(actual, reference * factor, atol=1e-12)
+    if actual.size:
+        assert np.any(reference > 0.0)
+        assert not np.allclose(actual, reference)
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
 @pytest.mark.parametrize('phase_angle', [-np.pi / 3, np.pi / 3])
 def test_reflected_intensity_uses_signed_relative_azimuth(
     scene_type, phase_angle,
