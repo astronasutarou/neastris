@@ -270,7 +270,7 @@ if __name__ == '__main__':
     parser.add_argument(
         '--workers',
         type=_positive_int,
-        default=min(cpu_count() or 1, 4),
+        default=cpu_count() or 1,
         help='number of worker processes; use 1 for serial calculation',
     )
 
