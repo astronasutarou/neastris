@@ -12,6 +12,12 @@ from neastris import (
 )
 from neastris.body import create_single_facet_body
 from neastris.emission import Blackbody
+from neastris.constants import SIGMA_SB
+
+
+pytestmark = pytest.mark.usefixtures(
+    'crater_coefficients',
+)
 
 
 @pytest.mark.parametrize('facet_count', [1, 2])
@@ -99,6 +105,13 @@ def test_thermal_emission_uses_effective_emissivity(
         material.projected_beaming_factor(
             scene.solar_mu(time).ravel(), scene.observer_mu(time).ravel(),
             scene.relative_azimuth(time).ravel(),
+            np.full(
+                body.areas.size,
+                material.thermal_inertia
+                * np.sqrt(body.angular_frequency / 2.0)
+                / (4.0 * material.emissivity * SIGMA_SB
+                   * scene.subsolar_temperature**3),
+            ),
             wavelengths, scene.subsolar_temperature,
         )
         for time in times
@@ -135,12 +148,20 @@ def test_thermal_intensity_pairs_beaming_directions_and_preserves_axes(
     @dataclass(frozen=True)
     class AngularBeamingMaterial(LambertMaterial):
         def projected_beaming_factor(
-            self, solar_mu, observer_mu, relative_azimuth, wavelength,
-            subsolar_temperature,
+            self, solar_mu, observer_mu, relative_azimuth,
+            thermal_parameter, wavelength, subsolar_temperature,
         ):
             assert (
                 solar_mu.ndim == observer_mu.ndim == relative_azimuth.ndim == 2
             )
+            assert thermal_parameter.shape == (solar_mu.shape[0],)
+            expected_thermal_parameter = (
+                self.thermal_inertia
+                * np.sqrt(body.angular_frequency / 2.0)
+                / (4.0 * self.emissivity * SIGMA_SB
+                   * subsolar_temperature**3)
+            )
+            assert_allclose(thermal_parameter, expected_thermal_parameter)
             assert wavelength.ndim == 1
             assert isinstance(subsolar_temperature, float)
             pattern = 1 + 0.2 * solar_mu + 0.3 * np.sin(relative_azimuth)
@@ -150,7 +171,9 @@ def test_thermal_intensity_pairs_beaming_directions_and_preserves_axes(
                 * (subsolar_temperature / 300.0)
             )
 
-    material = AngularBeamingMaterial(100.0, emissivity=0.8)
+    material = AngularBeamingMaterial(
+        100.0, emissivity=0.8, opening_angle=0.6, covering_factor=0.4,
+    )
     body = Body(
         unequal_area_facets[:facet_count], material, rotation_period=4.0,
     )

@@ -17,7 +17,7 @@ from ..body import Body
 from ..constants import SIGMA_SB, SOLAR_CONSTANT
 from ..emission import Blackbody
 from ..material import BaseMaterial
-from .thermal import _normalized_thermal_profile
+from .thermal import _normalized_thermal_profile, _thermal_parameter
 from .visualize import make_patches
 
 __all__ = ['BaseScene']
@@ -822,6 +822,8 @@ class BaseScene(ABC):
         positive observer incidence cosine to replace the angular pattern
         already included in the projected area. Crater angular patterns
         use the common subsolar temperature as their temperature scale.
+        Their thermal parameters use the intrinsic wall emissivity and
+        the body's fundamental angular frequency.
         Facets facing away from the observer contribute zero.
 
         Arguments:
@@ -853,10 +855,17 @@ class BaseScene(ABC):
         temperature = self.surface_temperature(t)
         temperature_ss = self.subsolar_temperature
         emissivity = self.body.material.effective_emissivity
+        thermal_parameter = _thermal_parameter(
+            self.body.material.thermal_inertia,
+            self.body.material.emissivity,
+            np.full(len(self.body.facets), temperature_ss),
+            self.body.angular_frequency,
+        )
         beaming = self.body.material.projected_beaming_factor(
             solar_mu,
             observer_mu,
             relative_azimuth,
+            thermal_parameter,
             wavelength,
             temperature_ss,
         )

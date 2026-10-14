@@ -14,7 +14,7 @@ from neastris.material.crater import (
 
 
 _AXIS_NAMES = (
-    'opening_angle', 'log_thermal_parameter', 'solar_mu', 'log_lambda_T',
+    'opening_angle', 'solar_mu', 'log_thermal_parameter', 'log_lambda_T',
 )
 
 
@@ -27,8 +27,8 @@ def thermal_coefficient_file(tmp_path, monkeypatch):
     filename = 'thermal.h5'
     axes = (
         np.array([0.0, 0.8, np.pi / 2.0]),
-        np.array([-1.0, 0.0, 1.0]),
         np.array([0.1, 0.6, 0.9]),
+        np.array([-1.0, 0.0, 1.0]),
         np.array([-4.0, -2.5, -1.0]),
     )
     grid = np.random.default_rng(241).uniform(
@@ -44,7 +44,7 @@ def thermal_coefficient_file(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    'reversed_axes', [(), (0,), (1,), (2,), (3,), (0, 1, 2, 3)],
+    'reversed_axes', [(), (0,), (2,), (1,), (3,), (0, 1, 2, 3)],
     ids=['ascending', 'opening-descending', 'thermal-descending',
          'solar-descending', 'spectral-descending', 'all-descending'],
 )
@@ -72,8 +72,8 @@ def test_facet_thermal_interpolation_matches_full_grid(
     wavelength = np.array([1e-9, 1e-4 / 500.0, 5e-6, 0.1 / 500.0, 1e-3])
     coordinates = np.broadcast_arrays(
         opening_angle,
-        np.log10(thermal_parameter)[:, np.newaxis, np.newaxis],
         solar[..., np.newaxis],
+        np.log10(thermal_parameter)[:, np.newaxis, np.newaxis],
         np.log10(wavelength * 500.0),
     )
     query = np.stack(coordinates, axis=-1)
@@ -87,7 +87,7 @@ def test_facet_thermal_interpolation_matches_full_grid(
     expected = np.sum(coefficients * basis[..., np.newaxis, :], axis=-1)
 
     actual = factor(
-        solar, observer, azimuth, wavelength, 500.0, thermal_parameter,
+        solar, observer, azimuth, thermal_parameter, wavelength, 500.0,
     )
 
     assert actual.shape == (3, 4, 5)
@@ -105,8 +105,8 @@ def test_facet_thermal_coordinates_pair_with_scalar_directions(
     wavelength = np.array([2e-6, 1e-5])
     coordinates = np.broadcast_arrays(
         0.43,
-        np.log10(thermal_parameter)[..., np.newaxis],
         0.4,
+        np.log10(thermal_parameter)[..., np.newaxis],
         np.log10(wavelength * 500.0),
     )
     coefficients = RegularGridInterpolator(axes, grid)(
@@ -117,7 +117,7 @@ def test_facet_thermal_coordinates_pair_with_scalar_directions(
     expected = np.sum(coefficients * basis, axis=-1)
 
     actual = factor(
-        0.4, 0.6, 0.3, wavelength, 500.0, thermal_parameter,
+        0.4, 0.6, 0.3, thermal_parameter, wavelength, 500.0,
     )
 
     assert actual.shape == (3, 2)
@@ -138,8 +138,7 @@ def test_thermal_grid_bounds_do_not_affect_nighttime_smooth_pattern(
     expected[:, 1, :2] = observer[:, 1, np.newaxis]
 
     actual = factor(
-        solar, observer, 0.2, wavelength, 500.0,
-        np.array([0.01, 100.0]),
+        solar, observer, 0.2, np.array([0.01, 100.0]), wavelength, 500.0,
     )
 
     assert_allclose(actual, expected)
@@ -152,11 +151,11 @@ def test_zero_solar_normalization_repairs_all_thermal_grid_slices(
     filename, path, _, _ = thermal_coefficient_file
     solar = np.array([0.0, 0.05, 1.0])
     grid = np.zeros((3, 3, 3, 3, 3))
-    grid[:, :, 1:, :, 0] = np.sqrt(np.pi / 2.0)
-    grid[:, :, 1:, :, 1] = 0.1
+    grid[:, 1:, :, :, 0] = np.sqrt(np.pi / 2.0)
+    grid[:, 1:, :, :, 1] = 0.1
     if descending_solar:
         solar = solar[::-1]
-        grid = np.flip(grid, axis=2)
+        grid = np.flip(grid, axis=1)
     with h5py.File(path, 'r+') as fp:
         del fp['solar_mu'], fp['database']
         fp['solar_mu'] = solar
@@ -174,8 +173,7 @@ def test_zero_solar_normalization_repairs_all_thermal_grid_slices(
     expected = np.broadcast_to(expected[..., np.newaxis], (2, 3, 2, 2))
 
     actual = factor(
-        solar_mu, observer_mu, 0.3, wavelength, 500.0,
-        np.array([0.1, 10.0]),
+        solar_mu, observer_mu, 0.3, np.array([0.1, 10.0]), wavelength, 500.0,
     )
 
     assert actual.shape == (2, 3, 2, 2)
@@ -183,7 +181,7 @@ def test_zero_solar_normalization_repairs_all_thermal_grid_slices(
     # Degree-one patterns have exact two-point hemisphere quadrature.
     assert_allclose(np.pi * actual.sum(axis=2), np.pi)
     with h5py.File(path, 'r') as fp:
-        assert_array_equal(fp['database'][...][:, :, solar == 0.0], 0.0)
+        assert_array_equal(fp['database'][...][:, solar == 0.0], 0.0)
 
 
 def test_nonpositive_thermal_parameters_only_zero_daytime_pattern(
@@ -199,8 +197,7 @@ def test_nonpositive_thermal_parameters_only_zero_daytime_pattern(
 
     with np.errstate(all='raise'):
         actual = factor(
-            solar, observer, 0.2, wavelength, 500.0,
-            np.array([0.0, -0.1]),
+            solar, observer, 0.2, np.array([0.0, -0.1]), wavelength, 500.0,
         )
 
     assert_allclose(actual, expected)
@@ -214,12 +211,26 @@ def test_thermal_coordinates_can_change_between_calls(
     thermal_parameter = np.array([0.1, 0.7, 10.0])
     wavelength = np.array([2e-6, 1e-5])
     original = factor(
-        0.4, 0.6, 0.3, wavelength, 500.0, thermal_parameter,
+        0.4, 0.6, 0.3, thermal_parameter, wavelength, 500.0,
     )
 
     actual = factor(
-        0.4, 0.6, 0.3, wavelength, 500.0, thermal_parameter[::-1],
+        0.4, 0.6, 0.3, thermal_parameter[::-1], wavelength, 500.0,
     )
 
     assert_allclose(actual, original[::-1])
     assert not np.allclose(actual, original)
+
+
+def test_compiler_rejects_mismatched_database_axis_metadata(
+    thermal_coefficient_file,
+):
+    filename, path, _, _ = thermal_coefficient_file
+    with h5py.File(path, 'r+') as fp:
+        fp['database'].attrs['axes'] = (
+            'opening_angle', 'log_thermal_parameter', 'solar_mu',
+            'log_lambda_T', 'coefficients',
+        )
+
+    with pytest.raises(ValueError, match='database axes'):
+        surface._compile_projected_beaming_factor(0.43, filename)

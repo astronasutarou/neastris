@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+import h5py
 import numpy as np
 import pytest
 
@@ -10,6 +11,35 @@ from neastris import (
 )
 from neastris.geometry import Raycaster
 from neastris.material import SmoothSurface
+from neastris.material import surface
+
+
+@pytest.fixture
+def crater_coefficients(tmp_path, monkeypatch):
+    """Provide a normalized crater grid independent of bundled data files."""
+
+    directory = tmp_path / 'data'
+    directory.mkdir()
+    opening = np.array([0.0, 0.8, np.pi / 2.0])
+    thermal = np.array([-4.0, 0.0, 4.0])
+    solar = np.array([0.0, 0.5, 1.0])
+    spectral = np.array([-5.0, -3.0, -1.0])
+    angle, mu, theta, log_lambda = np.meshgrid(
+        opening, solar, thermal, spectral, indexing='ij',
+    )
+    grid = np.stack((
+        np.full_like(angle, np.sqrt(np.pi / 2.0)),
+        0.03 * angle * mu * (1.0 + 0.02 * theta),
+        0.02 * angle * mu * (1.0 + 0.01 * log_lambda),
+    ), axis=-1)
+    filename = surface._PROJECTED_BEAMING_FACTOR_GRID
+    with h5py.File(directory / filename, 'w') as fp:
+        fp['opening_angle'] = opening
+        fp['log_thermal_parameter'] = thermal
+        fp['solar_mu'] = solar
+        fp['log_lambda_T'] = spectral
+        fp['database'] = grid
+    monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
 
 
 @pytest.fixture

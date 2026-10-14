@@ -1,7 +1,5 @@
 """Checks for paired facet directions and spectral crater beaming."""
 
-from functools import partial
-
 import h5py
 import numpy as np
 import pytest
@@ -23,8 +21,8 @@ def coefficient_file(tmp_path, monkeypatch):
     opening = np.array([0.0, np.pi / 2])
     spectral = np.array([-4.0, -1.0])
     thermal = np.array([-1.0, 1.0])
-    g, _, s, z = np.meshgrid(
-        opening, thermal, solar, spectral, indexing='ij',
+    g, s, _, z = np.meshgrid(
+        opening, solar, thermal, spectral, indexing='ij',
     )
     grid = np.stack(
         (
@@ -51,7 +49,7 @@ def projected_beaming(coefficient_file, tmp_path):
     factor = surface._compile_projected_beaming_factor(0.4, coefficient_file)
     # Evaluation must use the loaded coefficients after the file is closed.
     (tmp_path / 'data' / coefficient_file).unlink()
-    return partial(factor, thermal_parameter=np.array([1.0]))
+    return factor
 
 
 @pytest.mark.parametrize(
@@ -75,7 +73,7 @@ def test_projected_beaming_preserves_direction_and_wavelength_axes(
     opening_angle = 0.4
 
     actual = projected_beaming(
-        solar_mu, observer_mu, azimuth, wavelength, 500.0,
+        solar_mu, observer_mu, azimuth, np.array([1.0]), wavelength, 500.0,
     )
 
     s = solar_mu[..., np.newaxis]
@@ -100,14 +98,21 @@ def test_projected_beaming_preserves_direction_and_wavelength_axes(
 def test_projected_beaming_broadcasts_scalar_directions(projected_beaming):
     observer_mu = np.array([0.2, 0.5, 0.8])
     wavelength = np.array([1e-6, 5e-6])
-    actual = projected_beaming(0.4, observer_mu, 0.3, wavelength, 500.0)
+    actual = projected_beaming(
+        0.4, observer_mu, 0.3,
+        np.array([1.0]), wavelength, 500.0,
+    )
     expected = projected_beaming(
-        np.full(3, 0.4), observer_mu, np.full(3, 0.3), wavelength, 500.0,
+        np.full(3, 0.4), observer_mu, np.full(3, 0.3),
+        np.array([1.0]), wavelength, 500.0,
     )
 
     assert actual.shape == (3, 2)
     assert_allclose(actual, expected)
-    assert projected_beaming(0.4, 0.5, 0.3, 5e-6, 500.0).shape == (1, 1)
+    assert projected_beaming(
+        0.4, 0.5, 0.3,
+        np.array([1.0]), 5e-6, 500.0,
+    ).shape == (1, 1)
 
 
 def test_projected_beaming_broadcasts_direction_axes(projected_beaming):
@@ -116,10 +121,13 @@ def test_projected_beaming_broadcasts_direction_axes(projected_beaming):
     azimuth = 0.3
     wavelength = np.array([5e-6, 10e-6])
     actual = projected_beaming(
-        solar_mu, observer_mu, azimuth, wavelength, 500.0,
+        solar_mu, observer_mu, azimuth, np.array([1.0]), wavelength, 500.0,
     )
     expected = np.stack([
-        projected_beaming(solar, observer_mu, azimuth, wavelength, 500.0)
+        projected_beaming(
+            solar, observer_mu, azimuth,
+            np.array([1.0]), wavelength, 500.0,
+        )
         for solar in solar_mu[:, 0]
     ])
 
@@ -141,14 +149,18 @@ def test_projected_beaming_uses_one_subsolar_temperature_for_all_directions(
     azimuth = np.linspace(-0.7, 1.2, count).reshape(direction_shape)
     wavelength = np.geomspace(1e-6, 2e-5, wavelength_count)
     expected = np.array([
-        projected_beaming(sun, obs, phi, wavelength, subsolar_temperature)[0]
+        projected_beaming(
+            sun, obs, phi,
+            np.array([1.0]), wavelength, subsolar_temperature,
+        )[0]
         for sun, obs, phi in zip(
             solar.ravel(), observer.ravel(), azimuth.ravel(),
         )
     ]).reshape(*direction_shape, wavelength_count)
 
     actual = projected_beaming(
-        solar, observer, azimuth, wavelength, subsolar_temperature,
+        solar, observer, azimuth,
+        np.array([1.0]), wavelength, subsolar_temperature,
     )
 
     assert actual.shape == direction_shape + (wavelength_count,)
@@ -163,11 +175,11 @@ def test_projected_beaming_depends_on_wavelength_subsolar_temperature_product(
     wavelength = np.array([5e-6, 10e-6])
     expected = projected_beaming(
         0.4, observer, 0.3,
-        wavelength * subsolar_temperature / 500.0, 500.0,
+        np.array([1.0]), wavelength * subsolar_temperature / 500.0, 500.0,
     )
 
     actual = projected_beaming(
-        0.4, observer, 0.3, wavelength, subsolar_temperature,
+        0.4, observer, 0.3, np.array([1.0]), wavelength, subsolar_temperature,
     )
 
     assert actual.shape == (3, 2)
@@ -184,7 +196,8 @@ def test_projected_beaming_zeroes_nonpositive_subsolar_temperatures(
 
     with np.errstate(all='raise'):
         actual = projected_beaming(
-            solar_mu, observer, 0.3, wavelength, subsolar_temperature,
+            solar_mu, observer, 0.3,
+            np.array([1.0]), wavelength, subsolar_temperature,
         )
 
     assert actual.shape == (3, 2)
@@ -200,11 +213,14 @@ def test_projected_beaming_skips_only_nonpositive_wavelengths(
     positive = wavelength > 0.0
     expected = np.zeros((3, 4))
     expected[:, positive] = projected_beaming(
-        solar, observer, 0.2, wavelength[positive], 500.0,
+        solar, observer, 0.2, np.array([1.0]), wavelength[positive], 500.0,
     )
 
     with np.errstate(all='raise'):
-        actual = projected_beaming(solar, observer, 0.2, wavelength, 500.0)
+        actual = projected_beaming(
+            solar, observer, 0.2,
+            np.array([1.0]), wavelength, 500.0,
+        )
 
     assert_allclose(actual, expected)
     assert_array_equal(actual[:, ~positive], 0.0)
@@ -217,7 +233,7 @@ def test_projected_beaming_zeroes_hidden_and_out_of_grid_values(
         np.array([-0.2, 0.5, 0.8]),
         np.array([0.5, -0.3, 0.7]),
         np.zeros(3),
-        np.array([1e-9, 5e-6]),
+        np.array([1.0]), np.array([1e-9, 5e-6]),
         500.0,
     )
 
@@ -238,7 +254,8 @@ def test_projected_beaming_evaluates_only_active_directions(
     expected[1, 1] = 0.7
     for i, j in [(0, 1), (1, 0), (1, 2)]:
         expected[i, j] = projected_beaming(
-            solar[i, j], observer[i, j], azimuth[i, j], wavelength, 500.0,
+            solar[i, j], observer[i, j], azimuth[i, j],
+            np.array([1.0]), wavelength, 500.0,
         )[0]
     original_basis = surface.hemispherical_basis
     evaluated = []
@@ -248,7 +265,10 @@ def test_projected_beaming_evaluates_only_active_directions(
         return original_basis(n, m, mu, phi)
 
     monkeypatch.setattr(surface, 'hemispherical_basis', capture_basis)
-    actual = projected_beaming(solar, observer, azimuth, wavelength, 500.0)
+    actual = projected_beaming(
+        solar, observer, azimuth,
+        np.array([1.0]), wavelength, 500.0,
+    )
 
     assert actual.shape == (2, 3, 2)
     assert_allclose(actual, expected)
@@ -283,7 +303,10 @@ def test_projected_beaming_skips_empty_or_inactive_calculations(
 
     monkeypatch.setattr(surface, 'hemispherical_basis', reject_calculation)
     monkeypatch.setattr(surface, 'RegularGridInterpolator', reject_calculation)
-    actual = projected_beaming(solar, observer, 0.3, wavelength, 500.0)
+    actual = projected_beaming(
+        solar, observer, 0.3,
+        np.array([1.0]), wavelength, 500.0,
+    )
     assert actual.shape == expected.shape
     assert_array_equal(actual, expected)
 
@@ -300,7 +323,10 @@ def test_night_beaming_handles_nonpositive_wavelengths(
     )
 
     with np.errstate(all='raise'):
-        actual = projected_beaming(-0.2, observer, 0.7, wavelength, 500.0)
+        actual = projected_beaming(
+            -0.2, observer, 0.7,
+            np.array([1.0]), wavelength, 500.0,
+        )
 
     assert actual.shape == (2, 3, 5)
     assert_array_equal(actual, expected)
@@ -312,12 +338,12 @@ def test_projected_beaming_preserves_normalization_near_zero_solar_incidence(
     coefficient_file, tmp_path, opening_angle, descending_solar,
 ):
     solar_grid = np.array([0.0, 0.05, 1.0])
-    grid = np.zeros((2, 2, 3, 2, 3))
-    grid[:, :, 1:, :, 0] = np.sqrt(np.pi / 2.0)
-    grid[:, :, 1:, :, 1] = 0.1
+    grid = np.zeros((2, 3, 2, 2, 3))
+    grid[:, 1:, :, :, 0] = np.sqrt(np.pi / 2.0)
+    grid[:, 1:, :, :, 1] = 0.1
     if descending_solar:
         solar_grid = solar_grid[::-1]
-        grid = np.flip(grid, axis=2)
+        grid = np.flip(grid, axis=1)
     with h5py.File(tmp_path / 'data' / coefficient_file, 'r+') as fp:
         del fp['solar_mu'], fp['database']
         fp['solar_mu'] = solar_grid
@@ -329,8 +355,7 @@ def test_projected_beaming_preserves_normalization_near_zero_solar_incidence(
     solar = np.array([0.0, 0.025, 0.05])[..., np.newaxis]
     observer = (1.0 + np.array([-1.0, 1.0]) / np.sqrt(3.0)) / 2.0
     actual = factor(
-        solar, observer, 0.3, np.array([2e-6, 1e-5]), 500.0,
-        np.array([1.0]),
+        solar, observer, 0.3, np.array([1.0]), np.array([2e-6, 1e-5]), 500.0,
     )
     expected = (
         0.5 + 0.1 * solar / 0.05
@@ -341,12 +366,12 @@ def test_projected_beaming_preserves_normalization_near_zero_solar_incidence(
     # Two-point Gauss quadrature integrates these degree-one patterns exactly.
     assert_allclose(np.pi * actual.sum(axis=1), np.pi)
     with h5py.File(tmp_path / 'data' / coefficient_file, 'r') as fp:
-        assert_array_equal(fp['database'][...][:, :, solar_grid == 0.0], 0.0)
+        assert_array_equal(fp['database'][...][:, solar_grid == 0.0], 0.0)
 
 
 @pytest.mark.parametrize('opening_angle', [0.0, 0.43, np.pi / 2])
 @pytest.mark.parametrize(
-    'reversed_axes', [(), (2,), (0,), (3,), (0, 1, 2, 3)],
+    'reversed_axes', [(), (1,), (0,), (3,), (0, 1, 2, 3)],
     ids=['ascending', 'solar-descending', 'opening-descending',
          'spectral-descending', 'all-descending'],
 )
@@ -360,8 +385,8 @@ def test_fixed_angle_interpolation_matches_original_grid(
         )
         for axis, name in enumerate(
             (
-                'opening_angle', 'log_thermal_parameter',
-                'solar_mu', 'log_lambda_T',
+                'opening_angle', 'solar_mu',
+                'log_thermal_parameter', 'log_lambda_T',
             ),
         ):
             if axis in reversed_axes:
@@ -371,8 +396,8 @@ def test_fixed_angle_interpolation_matches_original_grid(
         axes = tuple(
             fp[name][...]
             for name in (
-                'opening_angle', 'log_thermal_parameter',
-                'solar_mu', 'log_lambda_T',
+                'opening_angle', 'solar_mu',
+                'log_thermal_parameter', 'log_lambda_T',
             )
         )
         grid = fp['database'][...]
@@ -390,14 +415,14 @@ def test_fixed_angle_interpolation_matches_original_grid(
     spectral = np.log10(wavelength * 500.0)
     expected = np.array([
         evaluate_hemispherical_expansion(
-            interp((opening_angle, 0.0, solar, spectral)), observer, phi,
+            interp((opening_angle, solar, 0.0, spectral)), observer, phi,
         )[0]
         for solar, observer, phi in zip(solar_mu, observer_mu, azimuth)
     ])
 
     assert_allclose(
         factor(
-            solar_mu, observer_mu, azimuth, wavelength, 500.0, np.array([1.0]),
+            solar_mu, observer_mu, azimuth, np.array([1.0]), wavelength, 500.0,
         ),
         expected, atol=1e-14,
     )

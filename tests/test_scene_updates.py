@@ -15,6 +15,11 @@ from neastris.geometry import Raycaster
 from neastris.scene import nonconvex
 
 
+pytestmark = pytest.mark.usefixtures(
+    'crater_coefficients',
+)
+
+
 @pytest.fixture(params=[
     (ConvexScene, create_single_facet_body),
     (ConvexScene, create_pyramid_body),
