@@ -69,14 +69,10 @@ class BaseMaterial(ABC):
     def effective_emissivity(self) -> float:
         """Return the surface model's dimensionless effective emissivity."""
 
-        raise NotImplementedError
-
     @property
     @abstractmethod
     def covering_factor(self) -> float:
         """Return the crater covering factor."""
-
-        raise NotImplementedError
 
     @abstractmethod
     def shadowing_factor(
@@ -86,8 +82,6 @@ class BaseMaterial(ABC):
         relative_azimuth: NDArray,
     ) -> NDArray:
         """Return the shadowing factor for the given geometry."""
-
-        raise NotImplementedError
 
     @abstractmethod
     def projected_beaming_factor(
@@ -101,13 +95,9 @@ class BaseMaterial(ABC):
     ) -> NDArray:
         """Return dimensionless projected thermal-beaming factors."""
 
-        raise NotImplementedError
-
     @abstractmethod
     def brdf(self, μ_in: NDArray, μ_out: NDArray, φ: NDArray) -> NDArray:
         """Return the bidirectional reflectance distribution in sr⁻¹."""
-
-        raise NotImplementedError
 
     @property
     def thermal_conductivity(self) -> float:

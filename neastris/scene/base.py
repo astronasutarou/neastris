@@ -217,22 +217,7 @@ class BaseScene(ABC):
         pole: tuple[float, float],
         material: BaseMaterial,
     ) -> Self:
-        """Return a scene with normalized parameters and valid cached values.
-
-        Arguments:
-            phase_angle (float):
-                Validated observer phase angle in radians.
-            pole (tuple[float, float]):
-                Validated spin-axis longitude and latitude in radians.
-            material (BaseMaterial):
-                Immutable material for the new scene.
-
-        Returns:
-            BaseScene:
-                A new instance of the same concrete class.
-        """
-
-        raise NotImplementedError
+        """Return a new scene with updated parameters and consistent caches."""
 
     @property
     def pole_vector(self) -> NDArray:
@@ -373,65 +358,15 @@ class BaseScene(ABC):
 
     @abstractmethod
     def _harmonic_parameters(self, order: int) -> tuple[NDArray, NDArray]:
-        """Return one heating harmonic's dimensionless coefficient and phase.
-
-        Harmonic k contributes a_k * cos(k * omega * t - delta_k).
-        Order zero contributes a_0 / 2 and has phase zero. Heating
-        includes positive incidence and any solar occultation.
-
-        Arguments:
-            order (int):
-                Harmonic order in [0, expansion_order].
-
-        Returns:
-            tuple[NDArray, NDArray]:
-                Coefficients and phases, each with shape (N,), in facet
-                order. Phases are radians, independently defined for
-                each harmonic.
-        """
+        """Return a heating harmonic's dimensionless coefficient and phase."""
 
     @abstractmethod
     def thermal_input_factor(self, t: float | NDArray) -> NDArray:
-        """Return dimensionless solar-heating factors.
-
-        The heating factor is the facet-averaged unoccluded fraction
-        times max(solar_mu, 0), or an approximation supplied by the
-        scene model.
-
-        Arguments:
-            t (float or NDArray):
-                Finite sampling times in seconds as a scalar or
-                one-dimensional array, measured from the initial geometry.
-                Scalar input is evaluated as one sampling time.
-
-        Returns:
-            NDArray:
-                Dimensionless heating factors in [0, 1] with shape
-                (N, T) for T sampling times, in facet and time order.
-                Scalar input gives shape (N, 1), and empty input gives
-                shape (N, 0).
-        """
+        """Return solar heating factors including incidence and visibility."""
 
     @abstractmethod
     def observer_visibility(self, t: float | NDArray) -> NDArray:
-        """Return observer visibility weighted by positive incidence.
-
-        The projection factor is the facet-averaged unoccluded fraction
-        times max(observer_mu, 0), or an approximation supplied by the
-        scene model.
-
-        Arguments:
-            t (float or NDArray):
-                Finite sampling times in seconds as a scalar or
-                one-dimensional array, measured from the initial geometry.
-                Scalar input is evaluated as one sampling time.
-
-        Returns:
-            NDArray:
-                Dimensionless projection factors in [0, 1] with shape
-                (N, T) for T sampling times, in facet and time order.
-                Scalar input gives shape (N, 1).
-        """
+        """Return observer visibility weighted by positive incidence."""
 
     @property
     def q0(self) -> NDArray:
@@ -592,30 +527,11 @@ class BaseScene(ABC):
     @property
     @abstractmethod
     def equilibrium_temperature(self) -> NDArray:
-        """Return baseline facet temperatures from the scene's thermal model.
-
-        Returns:
-            NDArray:
-                Nonnegative baseline temperatures in kelvin with shape
-                (N,), in facet order, using current material properties.
-        """
+        """Return baseline facet temperatures from the thermal model."""
 
     @abstractmethod
     def _thermal_response_parameters(self) -> tuple[NDArray, NDArray]:
-        """Return harmonic temperature amplitudes and phase delays.
-
-        Amplitudes include the absorbed solar flux and heating Fourier
-        coefficients. Delays are relative to each harmonic's heating
-        phase, evaluated about equilibrium_temperature.
-
-        Returns:
-            tuple[NDArray, NDArray]:
-                Read-only amplitudes in kelvin and delays in radians,
-                each with shape (N, expansion_order), in
-                facet order. Columns correspond to orders 1 through
-                expansion_order; order zero gives shape (N, 0). Phase
-                is undefined when the amplitude is zero.
-        """
+        """Return harmonic temperature amplitudes and phase delays."""
 
     @property
     def temperature_shift(self) -> NDArray:
