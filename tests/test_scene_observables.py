@@ -324,7 +324,9 @@ def test_reflected_intensity_applies_material_shadowing_factor(
                 + 0.05 * np.sin(relative_azimuth)
             )
 
-    material = ShadowingMaterial(100.0, albedo=0.2, emissivity=0.8)
+    material = ShadowingMaterial(
+        100.0, albedo=0.2, emissivity=0.8, covering_factor=1.0,
+    )
     options = {'n_sampling': 32} if scene_type is Scene else {}
     scene = scene_type(
         Body(axis_facets[:2], material, rotation_period=4.0),
@@ -426,3 +428,30 @@ def test_reflection_includes_incidence_and_projection(
     # μ_in = 1, μ_out = 1/2, and the facet area is one square meter.
     expected = scene.solar_flux * body.material.albedo * coefficient / np.pi
     assert_allclose(intensity, [[expected]])
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize('coverage', [0.0, 0.3, 1.0])
+def test_reflected_intensity_mixes_smooth_and_shadowed_crater_reflection(
+    axis_facets, scene_type, coverage,
+):
+    albedo, emissivity, period = 0.18, 0.82, 100.0
+    material = LambertMaterial(
+        100.0, albedo=albedo, emissivity=emissivity,
+        opening_angle=np.pi / 2, covering_factor=coverage,
+    )
+    options = {'n_sampling': 32} if scene_type is Scene else {}
+    scene = scene_type(
+        Body(axis_facets[:1], material, rotation_period=period),
+        1.0, phase_angle=np.pi / 2, pole=(0.0, np.pi / 2),
+        expansion_order=4, **options,
+    )
+    flat = scene.with_updated_params(opening_angle=0.0, covering_factor=0.0)
+    times = period * np.array([0.05, 0.125, 0.2])
+    reference = flat.reflected_intensity(times)
+
+    actual = scene.reflected_intensity(times)
+
+    assert np.all(reference > 0.0)
+    expected_ratio = 1.0 - coverage + coverage * albedo / (4.0 - 2.0 * albedo)
+    assert_allclose(actual / reference, expected_ratio)

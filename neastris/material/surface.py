@@ -14,6 +14,7 @@ from scipy.interpolate import RegularGridInterpolator
 from .crater import (
     _hemispherical_degree,
     _hemispherical_indices,
+    _shadowing_pattern,
     hemispherical_basis,
 )
 
@@ -279,14 +280,22 @@ def _compile_shadowing_factor(
                 Dimensionless solar incidence cosines with shape (Ns,),
                 defining the third database axis.
             *database*:
-                Real cosine hemispherical expansion coefficients of the
-                crater-to-flat Lambert reflection ratio, including multiple
-                scattering, with shape (Ng, Ne, Ns, B).
+                Real cosine hemispherical expansion coefficients F_nm of
+                patterned projected direct reflection, with shape
+                (Ng, Ne, Ns, B). They define observer_mu * R_direct
+                = p_gamma * sum(F_nm * H_nm), where
+                p_gamma = sqrt(cos(gamma)**2 + sin(gamma)**2 * h**2),
+                gamma is opening_angle, and h is the common illuminated,
+                visible wall-area fraction for a hemispherical crater.
                 Each database[i, j, k, :] corresponds to opening_angle[i],
                 emissivity[j], and solar_mu[k]. The last axis is ordered by
                 degree n and then order m, with 0 <= m <= n <= L and
                 B = (L + 1) * (L + 2) / 2. All coefficients, including the
-                zeroth, retain the reflection-ratio normalization.
+                zeroth, describe direct reflection; multiple scattering
+                is added analytically as K = a*S*(1-S)/(1-a*S), with
+                a = 1 - emissivity and S = sin(gamma/2)**2. The complete
+                ratio is R = K + p_gamma * max(sum(F_nm*H_nm), 0)
+                / observer_mu.
                 Observer directions enter through the basis functions of
                 observer_mu and relative_azimuth. The axes attribute lists
                 the coordinate names in this order, then coefficients.
@@ -294,6 +303,9 @@ def _compile_shadowing_factor(
             Coordinate grids must be strictly ascending or descending
             and match the lengths of the database axes. File attributes
             record the albedo relation and coefficient-generation settings.
+            format_version must be 2, and database.quantity must be
+            patterned_direct_reflection. Earlier coefficient files must
+            be regenerated with script/build_shadowing_coefficients.py.
 
     Returns:
         Callable:
@@ -316,7 +328,27 @@ def _compile_shadowing_factor(
                     'database axes must be opening_angle, emissivity, '
                     'solar_mu, coefficients.',
                 )
+            if (
+                fp.attrs.get('format_version') != 2
+                or data.attrs.get('quantity') != 'patterned_direct_reflection'
+            ):
+                raise ValueError(
+                    'shadowing coefficients must use format_version 2 and '
+                    'patterned_direct_reflection; regenerate with '
+                    'script/build_shadowing_coefficients.py',
+                )
             axes = tuple(fp[name][...] for name in axis_names)
+
+    parameters_in_grid = all(
+        np.min(axis) <= value <= np.max(axis)
+        for axis, value in zip(axes[:2], (opening_angle, emissivity))
+    )
+    solar_min, solar_max = np.min(axes[2]), np.max(axes[2])
+    multiple_scattering = 0.0
+    if parameters_in_grid:
+        s = np.sin(opening_angle / 2.0)**2
+        albedo = 1.0 - emissivity
+        multiple_scattering = albedo * s * (1.0 - s) / (1.0 - albedo * s)
 
     n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
     fixed_interp = RegularGridInterpolator(
@@ -349,8 +381,10 @@ def _compile_shadowing_factor(
                 shape. Scalar inputs retain a length-one axis. Zero when
                 solar_mu <= 0 or observer_mu <= 0, or when opening_angle,
                 emissivity, or solar_mu is outside its coefficient grid.
-                Negative expansion values are clipped to zero; values
-                above one are retained.
+                The direct contribution is clipped to zero before adding
+                the analytic multiple-scattering ratio. Where the pattern
+                vanishes, only multiple scattering remains. Values above
+                one are retained.
         """
 
         solar_mu, observer_mu, relative_azimuth = np.broadcast_arrays(
@@ -359,17 +393,33 @@ def _compile_shadowing_factor(
             np.atleast_1d(relative_azimuth),
         )
         result = np.zeros(solar_mu.shape)
-        active = (solar_mu > 0.0) & (observer_mu > 0.0)
-        if not np.any(active):
+        active = (
+            (solar_mu > 0.0) & (observer_mu > 0.0)
+            & (solar_mu >= solar_min) & (solar_mu <= solar_max)
+        )
+        if not parameters_in_grid or not np.any(active):
             return result
 
-        coefficients = solar_interp(solar_mu[active][..., np.newaxis])
-        basis = hemispherical_basis(
-            n, m, observer_mu[active], relative_azimuth[active],
-        )
-        result[active] = np.maximum(
-            np.einsum('pb,pb->p', coefficients, basis), 0.0,
-        )
+        solar = solar_mu[active]
+        observer = observer_mu[active]
+        azimuth = relative_azimuth[active]
+        pattern = _shadowing_pattern(opening_angle, solar, observer, azimuth)
+        direct = np.zeros_like(observer, dtype=float)
+        contributing = pattern > 0.0
+        if np.any(contributing):
+            coefficients = solar_interp(
+                solar[contributing][..., np.newaxis],
+            )
+            basis = hemispherical_basis(
+                n, m, observer[contributing], azimuth[contributing],
+            )
+            direct[contributing] = (
+                pattern[contributing] / observer[contributing]
+                * np.maximum(
+                    np.einsum('pb,pb->p', coefficients, basis), 0.0,
+                )
+            )
+        result[active] = multiple_scattering + direct
         return result
 
     return _shadowing_factor
@@ -383,6 +433,12 @@ class SmoothSurface:
         """Return the material's intrinsic emissivity."""
 
         return self.emissivity
+
+    @property
+    def covering_factor(self) -> float:
+        """Return the crater covering factor."""
+
+        return 0.0
 
     def shadowing_factor(
         self,

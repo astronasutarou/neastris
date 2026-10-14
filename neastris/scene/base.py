@@ -707,12 +707,13 @@ class BaseScene(ABC):
             μ_out[active],
             φ[active],
         )
+        fc = self.body.material.covering_factor
 
         return (
             (self.solar_flux * brdf)
             * self.thermal_input_factor(t)
             * self.projected_area(t)
-            * shadow
+            * (1.0 - fc + fc * shadow)
         )
 
     def temperature_profile(self, t: NDArray, z: NDArray) -> NDArray:

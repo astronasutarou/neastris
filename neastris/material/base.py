@@ -71,6 +71,24 @@ class BaseMaterial(ABC):
 
         raise NotImplementedError
 
+    @property
+    @abstractmethod
+    def covering_factor(self) -> float:
+        """Return the crater covering factor."""
+
+        raise NotImplementedError
+
+    @abstractmethod
+    def shadowing_factor(
+        self,
+        solar_mu: NDArray,
+        observer_mu: NDArray,
+        relative_azimuth: NDArray,
+    ) -> NDArray:
+        """Return the shadowing factor for the given geometry."""
+
+        raise NotImplementedError
+
     @abstractmethod
     def projected_beaming_factor(
         self,
@@ -81,64 +99,13 @@ class BaseMaterial(ABC):
         wavelength: NDArray,
         subsolar_temperature: float,
     ) -> NDArray:
-        """Return dimensionless projected thermal-beaming factors.
-
-        Arguments:
-            solar_mu (NDArray):
-                Signed cosines of the angles between the facet normal
-                and the direction toward the Sun.
-            observer_mu (NDArray):
-                Signed cosines of the angles between the facet normal
-                and the direction toward the observer.
-            relative_azimuth (NDArray):
-                Signed Sun-to-observer azimuth differences around the
-                facet normal, in radians. Angular inputs may have any
-                broadcast-compatible shapes; scalars are also accepted.
-            normalized_thermal_parameter (NDArray):
-                Normalized dimensionless parameters
-                Gamma * sqrt(omega / 2) / (4 * emissivity * SIGMA_SB * T**3),
-                with shape (N,) or (N, T), for each facet or facet and
-                sampling time. The first angular-input axis represents
-                facets; remaining axes represent sampling times.
-            wavelength (NDArray):
-                Observation wavelengths in meters, with shape (L,),
-                shared across all facets and sampling times. Scalar
-                values are also accepted.
-            subsolar_temperature (float):
-                Subsolar reference temperature in kelvin, common to all
-                facets and sampling times.
-
-        Returns:
-            NDArray:
-                Factors with a trailing wavelength axis. Angular inputs
-                of broadcast shape (N, T) give (N, T, L) for L wavelengths.
-                Wavelength-independent models may return (N, T, 1).
-                Scalar directions preserve the thermal-parameter shape
-                with a trailing wavelength axis.
-        """
+        """Return dimensionless projected thermal-beaming factors."""
 
         raise NotImplementedError
 
     @abstractmethod
     def brdf(self, μ_in: NDArray, μ_out: NDArray, φ: NDArray) -> NDArray:
-        """Return the bidirectional reflectance distribution in sr⁻¹.
-
-        Arguments:
-            μ_in (NDArray):
-                Cosines of the angles between the surface normal and
-                the direction toward the incident light source.
-            μ_out (NDArray):
-                Cosines of the angles between the surface normal and
-                the outgoing direction. Must broadcast with μ_in.
-            φ (NDArray):
-                Signed incident-to-outgoing azimuth differences around
-                the surface normal, in [-pi, pi] radians. Must broadcast
-                with μ_in and μ_out.
-
-        Returns:
-            NDArray:
-                BRDF values with the broadcast shape of all three inputs.
-        """
+        """Return the bidirectional reflectance distribution in sr⁻¹."""
 
         raise NotImplementedError
 

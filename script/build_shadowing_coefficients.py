@@ -7,11 +7,18 @@ to opening_angle, emissivity, solar_mu, and real cosine hemisphere basis
 coefficients. Separate datasets store the three coordinate grids.
 Coefficients are ordered by degree and then order.
 
-The model assumes albedo = 1 - emissivity. The expanded quantity is
-SphericalCrater.shadowing: reflected radiant intensity divided by that
-of a flat Lambert facet with the same aperture area and albedo, including
-multiple scattering. All coefficients are fitted by least squares,
-including the zeroth coefficient, preserving this intensity ratio.
+Format version 2 stores coefficients F_nm for projected direct
+reflection: observer_mu * R_direct = p_gamma * sum(F_nm * H_nm).
+Here p_gamma = sqrt(cos(gamma)**2 + sin(gamma)**2 * h**2), with gamma
+being opening_angle and h the common illuminated, visible wall-area
+fraction for a hemispherical crater. All coefficients are fitted by
+least squares with p_gamma * H_nm as the design matrix.
+
+Multiple scattering is reconstructed analytically as
+K = a * S * (1 - S) / (1 - a * S), where a = 1 - emissivity and
+S = sin(gamma / 2)**2. The complete crater-to-flat Lambert ratio is
+R = K + p_gamma * max(sum(F_nm * H_nm), 0) / observer_mu for illuminated,
+visible apertures. Direct-reflection coefficients do not depend on a.
 """
 
 from argparse import ArgumentParser, ArgumentTypeError
@@ -28,6 +35,7 @@ from neastris import __version__
 from neastris.material.crater import (
     SphericalCrater,
     _hemispherical_indices,
+    _shadowing_pattern,
     hemispherical_basis,
 )
 
@@ -45,7 +53,7 @@ def _positive_int(value: str) -> int:
 
 
 def _estimate_grid_point(task: tuple, config: dict) -> tuple:
-    """Fit reflection coefficients at one crater parameter grid point.
+    """Fit the patterned direct-reflection coefficients at one grid point.
 
     Arguments:
         task (tuple):
@@ -64,7 +72,8 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
     crater = SphericalCrater(
         solar_mu=solar_mu,
         opening_angle=opening_angle,
-        albedo=1.0 - emissivity,
+        # Only direct reflection is fitted; its common albedo cancels.
+        albedo=0.0,
         emissivity=emissivity,
         # Thermal parameters do not enter the reflected-light calculation.
         normalized_thermal_parameter=1.0,
@@ -76,10 +85,13 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
         n_sample=config['num_integration_sample'],
         seed=config['seed'],
     )
-    shadowing = np.maximum(shadowing, 0.0)
+    projected_direct = np.maximum(mu * shadowing, 0.0)
     n, m = _hemispherical_indices(config['maximum_degree'])
     basis = hemispherical_basis(n, m, mu, phi)
-    coefficients = np.linalg.lstsq(basis, shadowing, rcond=None)[0]
+    pattern = _shadowing_pattern(opening_angle, solar_mu, mu, phi)
+    coefficients = np.linalg.lstsq(
+        pattern[..., np.newaxis] * basis, projected_direct, rcond=None,
+    )[0]
     return index, coefficients
 
 
@@ -289,11 +301,19 @@ def main() -> None:
             shuffle=True,
         )
         data.attrs['axes'] = (*_AXIS_NAMES, 'coefficients')
-        data.attrs['quantity'] = 'shadowing'
+        data.attrs['quantity'] = 'patterned_direct_reflection'
         data.attrs['basis'] = 'real_cosine_hemispherical'
         data.attrs['coefficient_order'] = 'degree_then_order'
         data.attrs['normalization'] = (
-            'I_crater / I_flat_Lambert for equal aperture area and albedo'
+            'observer_mu * R_direct = pattern * hemisphere_expansion'
+        )
+        data.attrs['pattern'] = (
+            'sqrt(cos(opening_angle)**2 + '
+            'sin(opening_angle)**2 * hemisphere_overlap**2)'
+        )
+        data.attrs['multiple_scattering'] = (
+            'a * S * (1 - S) / (1 - a * S), '
+            'a = 1 - emissivity, S = sin(opening_angle / 2)**2'
         )
         units = ('rad', '1', '1')
         for name, values, unit in zip(_AXIS_NAMES, grids, units):
@@ -303,7 +323,7 @@ def main() -> None:
                 compression='gzip',
                 shuffle=True,
             ).attrs['units'] = unit
-        output.attrs['format_version'] = 1
+        output.attrs['format_version'] = 2
         output.attrs['neastris_version'] = __version__
         output.attrs['maximum_degree'] = args.maximum_degree
         output.attrs['num_integration_sample'] = args.num_integration_sample

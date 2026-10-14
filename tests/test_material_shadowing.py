@@ -9,6 +9,7 @@ from scipy.interpolate import RegularGridInterpolator
 from neastris.material import surface
 from neastris.material.crater import (
     _hemispherical_indices,
+    _shadowing_pattern,
     hemispherical_basis,
 )
 
@@ -43,6 +44,8 @@ def shadowing_coefficients(tmp_path, monkeypatch):
         data.attrs['axes'] = (
             'opening_angle', 'emissivity', 'solar_mu', 'coefficients',
         )
+        data.attrs['quantity'] = 'patterned_direct_reflection'
+        fp.attrs['format_version'] = 2
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
     return filename, path, axes, grid
 
@@ -61,7 +64,7 @@ def _analytic_shadowing(solar, observer, azimuth):
     """Evaluate the affine grid's analytic angular pattern."""
 
     polar = 2.0 * observer - 1.0
-    return (
+    amplitude = (
         0.8 + 0.2 * 0.4 + 0.4 * 0.7 + 0.3 * solar
         + (0.1 * solar + 0.03 * 0.4 + 0.02 * 0.7)
         * np.sqrt(3.0 / (2.0 * np.pi)) * polar
@@ -69,6 +72,18 @@ def _analytic_shadowing(solar, observer, azimuth):
         * np.sqrt(3.0 / (2.0 * np.pi))
         * np.sqrt(1.0 - polar**2) * np.cos(azimuth)
     )
+    return _multiple_scattering(0.4, 0.7) + (
+        _shadowing_pattern(0.4, solar, observer, azimuth)
+        * amplitude / observer
+    )
+
+
+def _multiple_scattering(angle, emissivity):
+    """Evaluate the analytic uniform-reflection contribution."""
+
+    s = np.sin(angle / 2.0)**2
+    albedo = 1.0 - emissivity
+    return albedo * s * (1.0 - s) / (1.0 - albedo * s)
 
 
 @pytest.mark.parametrize(
@@ -130,10 +145,14 @@ def test_fixed_parameter_interpolation_matches_full_grid(
     points = np.stack(np.broadcast_arrays(angle, emissivity, solar), axis=-1)
     coefficients = RegularGridInterpolator(tuple(axes), grid)(points)
     n, m = _hemispherical_indices(1)
-    expected = np.maximum(
+    amplitude = np.maximum(
         np.sum(coefficients * hemispherical_basis(
             n, m, observer, azimuth,
         ), axis=-1), 0.0,
+    )
+    expected = _multiple_scattering(angle, emissivity) + (
+        _shadowing_pattern(angle, solar, observer, azimuth)
+        * amplitude / observer
     )
     expected[solar == 0.0] = 0.0
 
@@ -142,19 +161,28 @@ def test_fixed_parameter_interpolation_matches_full_grid(
     assert_allclose(actual, expected, atol=1e-14)
 
 
-def test_shadowing_clips_negative_values_and_preserves_values_above_one(
-    shadowing_coefficients,
+@pytest.mark.parametrize('emissivity', [0.7, 1.0])
+def test_shadowing_clips_direct_reflection_and_preserves_multiple_scattering(
+    shadowing_coefficients, emissivity,
 ):
     filename, path, _, original = shadowing_coefficients
     grid = np.zeros_like(original)
     grid[..., 0] = np.sqrt(2.0 * np.pi) * np.array([-1.0, 2.0, 3.0])
     with h5py.File(path, 'r+') as fp:
         fp['database'][...] = grid
-    factor = surface._compile_shadowing_factor(0.4, 0.7, filename)
+    factor = surface._compile_shadowing_factor(0.4, emissivity, filename)
+    solar = np.array([0.05, 0.25, 0.5, 0.75])
+    baseline = _multiple_scattering(0.4, emissivity)
+    expected = baseline + (
+        _shadowing_pattern(0.4, solar, 0.7, 0.3)
+        * np.array([0.0, 0.5, 2.0, 2.5]) / 0.7
+    )
 
-    actual = factor(np.array([0.05, 0.25, 0.5, 0.75]), 0.7, 0.3)
+    actual = factor(solar, 0.7, 0.3)
 
-    assert_allclose(actual, [0.0, 0.5, 2.0, 2.5], atol=1e-14)
+    assert_allclose(actual, expected, atol=1e-14)
+    assert actual[0] == baseline
+    assert actual[-1] > 1.0
 
 
 def test_shadowing_zeroes_unilluminated_hidden_and_outside_grid_directions(
@@ -227,3 +255,71 @@ def test_shadowing_rejects_wrong_database_dimensions(shadowing_coefficients):
 
     with pytest.raises(ValueError, match='database must have shape'):
         surface._compile_shadowing_factor(0.4, 0.7, filename)
+
+
+@pytest.mark.parametrize('azimuth', [-np.pi, np.pi])
+def test_hemisphere_preserves_constant_shadowed_wall_reflection(
+    shadowing_coefficients, azimuth,
+):
+    filename, _, _, _ = shadowing_coefficients
+    factor = surface._compile_shadowing_factor(np.pi / 2, 0.7, filename)
+    phase = np.linspace(0.05, np.pi / 2 - 0.05, 41)
+
+    actual = factor(np.cos(phase), np.sin(phase), azimuth)
+
+    assert_allclose(actual, 0.3 / (4.0 - 2.0 * 0.3), atol=1e-14)
+
+
+def test_shadowed_hemisphere_skips_interpolation_and_expansion(
+    shadowing_coefficients, monkeypatch,
+):
+    filename, _, _, _ = shadowing_coefficients
+    factor = surface._compile_shadowing_factor(np.pi / 2, 0.7, filename)
+
+    def reject_calculation(*args, **kwargs):
+        pytest.fail('zero-pattern directions must use the analytic baseline')
+
+    monkeypatch.setattr(surface, 'hemispherical_basis', reject_calculation)
+    monkeypatch.setattr(
+        surface.RegularGridInterpolator, '__call__', reject_calculation,
+    )
+
+    actual = factor(np.array([0.5, 0.6]), np.array([0.5, 0.8]), np.pi)
+
+    assert_allclose(actual, 0.3 / (4.0 - 2.0 * 0.3), atol=1e-14)
+
+
+def test_shallow_crater_keeps_direct_reflection_in_half_crater_shadow(
+    shadowing_coefficients,
+):
+    filename, _, _, _ = shadowing_coefficients
+    factor = surface._compile_shadowing_factor(0.4, 0.7, filename)
+
+    actual = factor(0.5, 0.5, np.pi)
+
+    assert_allclose(actual, _analytic_shadowing(0.5, 0.5, np.pi), atol=1e-14)
+    assert actual[0] > _multiple_scattering(0.4, 0.7)
+
+
+@pytest.mark.parametrize(
+    ('version', 'quantity'),
+    [(1, 'shadowing'), (1, 'patterned_direct_reflection'), (2, 'shadowing')],
+)
+def test_shadowing_rejects_incompatible_coefficient_normalization(
+    shadowing_coefficients, version, quantity,
+):
+    filename, path, _, _ = shadowing_coefficients
+    with h5py.File(path, 'r+') as fp:
+        fp.attrs['format_version'] = version
+        fp['database'].attrs['quantity'] = quantity
+
+    with pytest.raises(ValueError, match='regenerate'):
+        surface._compile_shadowing_factor(0.4, 0.7, filename)
+
+
+def test_shadowing_keeps_fractional_reflection_at_integer_normal_incidence(
+    shadowing_factor,
+):
+    actual = shadowing_factor(1, 1, 0)
+
+    assert_allclose(actual, _analytic_shadowing(1.0, 1.0, 0.0), atol=1e-14)

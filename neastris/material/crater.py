@@ -260,6 +260,75 @@ def evaluate_hemispherical_expansion(
     return np.tensordot(basis, coeff, axes=([-1], [-1]))
 
 
+def _shadowing_pattern(
+    opening_angle: float,
+    solar_mu: NDArray,
+    observer_mu: NDArray,
+    relative_azimuth: NDArray,
+) -> NDArray:
+    """Return the angular prefactor for projected direct reflection.
+
+    The prefactor is sqrt(cos(gamma)**2 + sin(gamma)**2 * h**2),
+    where gamma is opening_angle and h is the illuminated, visible
+    wall-area fraction for a hemispherical crater. For incidence and
+    emergence zenith angles i and e, h = max(2*pi - 2*i - 2*e - beta, 0)
+    / (2*pi), where beta is the angle between 2*solar_mu*s - k and
+    2*observer_mu*o - k. Here s, o, and k are unit Sun, observer, and
+    aperture-normal directions. The flat prefactor is one.
+
+    Arguments:
+        opening_angle (float):
+            Crater opening half-angle in [0, pi/2] radians.
+        solar_mu (NDArray):
+            Solar incidence cosines in [0, 1].
+        observer_mu (NDArray):
+            Emergence cosines in [0, 1].
+        relative_azimuth (NDArray):
+            Signed Sun-to-observer azimuth differences in radians.
+            All angular inputs must broadcast.
+
+    Returns:
+        NDArray:
+            Prefactors in [0, 1], with the broadcast angular-input shape.
+            Hemispherical craters give zero when their illuminated and
+            visible wall regions have no common area.
+    """
+
+    solar_mu, observer_mu, relative_azimuth = np.broadcast_arrays(
+        np.asarray(solar_mu, dtype=float),
+        np.asarray(observer_mu, dtype=float),
+        np.asarray(relative_azimuth, dtype=float),
+    )
+    if opening_angle == 0.0:
+        return np.ones_like(observer_mu)
+
+    solar_mu = np.clip(solar_mu, 0.0, 1.0)
+    observer_mu = np.clip(observer_mu, 0.0, 1.0)
+    cos_2i = 2.0 * solar_mu**2 - 1.0
+    cos_2e = 2.0 * observer_mu**2 - 1.0
+    sin_2i = 2.0 * solar_mu * np.sqrt(1.0 - solar_mu**2)
+    sin_2e = 2.0 * observer_mu * np.sqrt(1.0 - observer_mu**2)
+    cos_phi = np.cos(relative_azimuth)
+    cross = np.hypot(
+        sin_2e * np.sin(relative_azimuth),
+        cos_2i * sin_2e * cos_phi - sin_2i * cos_2e,
+    )
+    dot = cos_2i * cos_2e + sin_2i * sin_2e * cos_phi
+    # atan2 remains stable for nearly opposite boundary directions.
+    beta = np.arctan2(cross, dot)
+    overlap = np.maximum(
+        2.0 * np.pi - 2.0 * np.arccos(solar_mu)
+        - 2.0 * np.arccos(observer_mu) - beta,
+        0.0,
+    ) / (2.0 * np.pi)
+    overlap = np.where(overlap <= 8.0 * np.finfo(float).eps, 0.0, overlap)
+    if opening_angle == np.pi / 2.0:
+        return overlap
+    return np.hypot(
+        np.cos(opening_angle), np.sin(opening_angle) * overlap,
+    )
+
+
 @dataclass
 class SphericalCrater:
     """Mutable spherical-crater illumination, reflection, and thermal fields.

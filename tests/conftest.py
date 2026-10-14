@@ -48,7 +48,9 @@ def crater_coefficients(tmp_path, monkeypatch):
         fp['opening_angle'] = opening
         fp['emissivity'] = emissivity
         fp['solar_mu'] = solar
-        fp['database'] = shadowing
+        data = fp.create_dataset('database', data=shadowing)
+        data.attrs['quantity'] = 'patterned_direct_reflection'
+        fp.attrs['format_version'] = 2
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
 
 
