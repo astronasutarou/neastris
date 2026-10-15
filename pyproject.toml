@@ -39,7 +39,11 @@ documentation = 'https://neastris.readthedocs.io/en/latest/'
 test = [
   'astropy>=8.0',
   'pytest>=8.3',
-  'ruff>=0.16'
+  'ruff>=0.16',
+]
+
+doc = [
+  'zensical>=0.0.70',
 ]
 
 [tool.setuptools.dynamic]

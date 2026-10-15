@@ -1,0 +1,50 @@
+[project]
+site_name = "neastris"
+site_description = "Near-Earth Asteroid Thermal Response and Irradiance Simulator"
+site_author = "Ryou Ohsawa"
+site_url = "https://neastris.readthedocs.io/en/latest/"
+repo_url = "https://github.com/astronasutarou/neastris"
+repo_name = "astronasutarou/neastris"
+docs_dir = "docs"
+site_dir = "site"
+
+# Paths are relative to docs_dir. Keep this navigation in sync with docs/.
+nav = [
+  { "Overview" = "index.md" },
+  { "Installation" = "installation.md" },
+  { "Quick start" = "quickstart.md" },
+  { "Tutorials" = [
+    { "Tutorials" = "tutorials/index.md" },
+    { "Bodies and materials" = "tutorials/bodies-and-materials.md" },
+    { "Scene geometry" = "tutorials/scene-geometry.md" },
+    { "Temperature calculations" = "tutorials/temperatures.md" },
+    { "Thermal emission" = "tutorials/thermal-emission.md" },
+  ] },
+  { "Examples" = [
+    { "Examples" = "examples/index.md" },
+    { "Spherical asteroid" = "examples/spherical-asteroid.md" },
+    { "Imported shape model" = "examples/imported-shape.md" },
+    { "Parameter study" = "examples/parameter-study.md" },
+  ] },
+  { "References" = [
+    { "References" = "references/index.md" },
+    { "API reference" = "references/api.md" },
+    { "Units and conventions" = "references/conventions.md" },
+    { "Bibliography" = "references/bibliography.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+font = false
+features = [
+  "navigation.tabs",
+  "navigation.indexes",
+  "navigation.top",
+  "content.code.copy",
+]
+
+[project.markdown_extensions]
+toc.permalink = true
+pymdownx.highlight = {}
+pymdownx.superfences = {}
