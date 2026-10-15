@@ -16,7 +16,7 @@ from neastris.material.crater import (
 )
 
 
-_SCRIPT = 'build_thermal_coeffieicnets.py'
+_SCRIPT = 'build_thermal_coefficients.py'
 _AXIS_NAMES = (
     'opening_angle',
     'solar_mu',
