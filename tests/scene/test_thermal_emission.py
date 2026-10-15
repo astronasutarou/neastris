@@ -1,0 +1,309 @@
+"""Checks for per-facet thermal radiance and radiant intensity."""
+
+from dataclasses import dataclass
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+
+from neastris import Body, ConvexScene, Facet, LambertMaterial, Scene
+from neastris.constants import SIGMA_SB
+from neastris.emission import Blackbody
+
+
+pytestmark = pytest.mark.usefixtures(
+    'crater_coefficients',
+)
+
+
+@pytest.mark.parametrize('time_count', [1, 4])
+def test_surface_temperature_and_thermal_intensity_match_individual_facets(
+    thermal_scenes, time_count
+):
+    scene, individual_scenes = thermal_scenes
+    times = np.linspace(0, 75, time_count)
+    wavelengths = np.array([5e-6, 10e-6])
+    expected_temperature = np.concatenate([
+        individual.surface_temperature(times)
+        for individual in individual_scenes
+    ])
+    expected_intensity = np.concatenate([
+        individual.thermal_intensity(times, wavelengths)
+        for individual in individual_scenes
+    ])
+
+    temperature = scene.surface_temperature(times)
+    intensity = scene.thermal_intensity(times, wavelengths)
+
+    assert temperature.shape == (3, time_count)
+    assert intensity.shape == (3, time_count, wavelengths.size)
+    assert_allclose(temperature, expected_temperature, rtol=1e-12, atol=1e-10)
+    assert_allclose(intensity, expected_intensity, rtol=1e-12, atol=1e-10)
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize(
+    ('coverage', 'effective_emissivity'),
+    [(0.0, 0.8), (1.0, 8.0 / 9.0)],
+)
+def test_thermal_emission_uses_effective_emissivity(
+    axis_facets,
+    scene_type,
+    coverage,
+    effective_emissivity,
+):
+    material = LambertMaterial(
+        100.0,
+        emissivity=0.8,
+        opening_angle=np.pi / 2,
+        covering_factor=coverage,
+    )
+    body = Body(axis_facets, material, rotation_period=100.0)
+    options = {'n_sampling': 32} if scene_type is Scene else {}
+    scene = scene_type(
+        body,
+        1.0,
+        phase_angle=0.4,
+        expansion_order=4,
+        **options,
+    )
+    times = np.array([0.0, 10.0, 25.0])
+    wavelengths = np.array([5e-6, 10e-6])
+    temperature = scene.surface_temperature(times)[..., np.newaxis]
+    expected_radiance = effective_emissivity * Blackbody(temperature)(
+        wavelengths,
+    )
+
+    radiance = scene.thermal_radiance(times, wavelengths)
+    intensity = scene.thermal_intensity(times, wavelengths)
+
+    assert radiance.shape == intensity.shape == (3, 3, 2)
+    assert_allclose(radiance, expected_radiance)
+    assert isinstance(scene.subsolar_temperature, float)
+    smooth = scene.with_updated_params(opening_angle=0.0, covering_factor=0.0)
+    assert_allclose(scene.subsolar_temperature, smooth.subsolar_temperature)
+    normalized_thermal_parameter = np.divide(
+        material.thermal_inertia * np.sqrt(body.angular_frequency / 2.0),
+        4.0 * material.emissivity * SIGMA_SB * temperature[..., 0] ** 3,
+        out=np.zeros_like(temperature[..., 0]),
+        where=temperature[..., 0] > 0.0,
+    )
+    beaming = np.stack(
+        [
+            material.projected_beaming_factor(
+                scene.solar_mu(time).ravel(),
+                scene.observer_mu(time).ravel(),
+                scene.relative_azimuth(time).ravel(),
+                normalized_thermal_parameter[:, index],
+                wavelengths,
+                scene.subsolar_temperature,
+            )
+            for index, time in enumerate(times)
+        ],
+        axis=1,
+    )
+    observer_mu = scene.observer_mu(times)
+    visible_fraction = np.divide(
+        scene.observer_visibility(times),
+        observer_mu,
+        out=np.zeros_like(observer_mu),
+        where=observer_mu > 0,
+    )
+    assert_allclose(
+        intensity,
+        body.areas[..., np.newaxis, np.newaxis]
+        * visible_fraction[..., np.newaxis]
+        * beaming
+        * expected_radiance,
+    )
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize(
+    ('facet_count', 'times', 'wavelengths'),
+    [
+        (1, 0.25, 5e-6),
+        (3, np.array([0.0, 0.25, 0.75, 2.5]), np.array([5e-6, 10e-6])),
+        (3, np.array([0.25]), np.array([3e-6, 5e-6, 10e-6, 20e-6])),
+        (3, np.array([0.0, 0.25, 0.75]), np.array([5e-6, 10e-6, 20e-6])),
+        (1, np.array([]), np.array([5e-6, 10e-6])),
+        (3, np.array([0.25, 0.75]), np.array([])),
+    ],
+    ids=[
+        'scalar',
+        'unequal-axes',
+        'single-time',
+        'equal-axes',
+        'empty-times',
+        'empty-wavelengths',
+    ],
+)
+def test_thermal_intensity_pairs_beaming_directions_and_preserves_axes(
+    unequal_area_facets,
+    scene_type,
+    facet_count,
+    times,
+    wavelengths,
+):
+    @dataclass(frozen=True)
+    class AngularBeamingMaterial(LambertMaterial):
+        def projected_beaming_factor(
+            self,
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
+            normalized_thermal_parameter,
+            wavelength,
+            subsolar_temperature,
+        ):
+            assert (
+                solar_mu.ndim == observer_mu.ndim == relative_azimuth.ndim == 2
+            )
+            assert normalized_thermal_parameter.shape == solar_mu.shape
+            temperature = scene.surface_temperature(t)
+            expected_normalized_thermal_parameter = np.divide(
+                self.thermal_inertia * np.sqrt(body.angular_frequency / 2.0),
+                4.0 * self.emissivity * SIGMA_SB * temperature**3,
+                out=np.zeros_like(temperature),
+                where=temperature > 0.0,
+            )
+            assert_allclose(
+                normalized_thermal_parameter,
+                expected_normalized_thermal_parameter,
+            )
+            assert wavelength.ndim == 1
+            assert isinstance(subsolar_temperature, float)
+            pattern = 1 + 0.2 * solar_mu + 0.3 * np.sin(relative_azimuth)
+            return (
+                (np.maximum(observer_mu, 0.0) * pattern)[..., np.newaxis]
+                * (wavelength / 1e-5)
+                * (subsolar_temperature / 300.0)
+            )
+
+    material = AngularBeamingMaterial(
+        100.0,
+        emissivity=0.8,
+        opening_angle=0.6,
+        covering_factor=0.4,
+    )
+    body = Body(
+        unequal_area_facets[:facet_count],
+        material,
+        rotation_period=4.0,
+    )
+    options = {'n_sampling': 32} if scene_type is Scene else {}
+    scene = scene_type(
+        body,
+        1.0,
+        phase_angle=0.8,
+        expansion_order=4,
+        **options,
+    )
+    t = np.atleast_1d(times)
+    wavelength = np.atleast_1d(wavelengths)
+    pattern = (
+        1 + 0.2 * scene.solar_mu(t) + 0.3 * np.sin(scene.relative_azimuth(t))
+    )
+    area = np.where(scene.observer_mu(t) > 0, scene.projected_area(t), 0.0)
+    expected = (
+        area[..., np.newaxis]
+        * pattern[..., np.newaxis]
+        * (wavelength / 1e-5)
+        * (scene.subsolar_temperature / 300.0)
+        * scene.thermal_radiance(t, wavelength)
+    )
+
+    with np.errstate(all='raise'):
+        actual = scene.thermal_intensity(times, wavelengths)
+
+    assert actual.shape == (facet_count, t.size, wavelength.size)
+    assert_allclose(actual, expected)
+    assert np.all(np.isfinite(actual))
+
+
+@pytest.mark.parametrize('albedo', [0.0, 0.3])
+def test_observable_zero_temperature_facets_emit_no_radiation(
+    axis_facets, albedo
+):
+    lit = axis_facets[2]
+    dark = Facet(lit.vertices[::-1])
+    body = Body([lit, dark], LambertMaterial(100.0, albedo=albedo), 100.0)
+    scene = ConvexScene(body, 1.0, phase_angle=np.pi, pole=(0.0, 0.0))
+    times = np.array([0.0, 25.0])
+
+    with np.errstate(all='raise'):
+        temperature = scene.surface_temperature(times)
+        shift = scene.temperature_shift
+        intensity = scene.thermal_intensity(times, np.array([1e-6, 1e-5]))
+
+    assert_array_equal(scene.q0, [2.0, 0.0])
+    assert_array_equal(shift, [0.0, 0.0])
+    assert np.all(scene.projected_area(times)[1] > 0.0)
+    assert_array_equal(temperature[1], [0.0, 0.0])
+    assert_array_equal(intensity[1], np.zeros((2, 2)))
+    assert np.all(np.isfinite(intensity))
+    assert np.all(temperature[0] > 0.0)
+
+
+@pytest.mark.parametrize('temperature', [0.0, -10.0])
+def test_crater_intensity_is_zero_for_nonpositive_surface_temperature(
+    axis_facets,
+    monkeypatch,
+    temperature,
+):
+    material = LambertMaterial(
+        100.0,
+        opening_angle=np.pi / 2,
+        covering_factor=1.0,
+    )
+    scene = ConvexScene(
+        Body(axis_facets[:1], material, 100.0),
+        1.0,
+        phase_angle=0.0,
+    )
+
+    def surface_temperature(self, t):
+        return np.full((1, np.size(t)), temperature)
+
+    monkeypatch.setattr(
+        ConvexScene,
+        'surface_temperature',
+        surface_temperature,
+    )
+    with np.errstate(all='raise'):
+        intensity = scene.thermal_intensity(0.0, np.array([5e-6, 10e-6]))
+
+    assert intensity.shape == (1, 1, 2)
+    assert_array_equal(intensity, 0.0)
+
+
+@pytest.mark.parametrize('scene_type', [ConvexScene, Scene])
+@pytest.mark.parametrize('coverage', [0.4, 1.0])
+def test_warm_craters_emit_at_night_with_smooth_angular_pattern(
+    axis_facets,
+    scene_type,
+    coverage,
+):
+    facet = Facet(axis_facets[0].vertices[::-1])
+    material = LambertMaterial(
+        200.0,
+        opening_angle=np.pi / 2,
+        covering_factor=coverage,
+    )
+    options = {'n_sampling': 64} if scene_type is Scene else {}
+    scene = scene_type(
+        Body([facet], material, 100.0),
+        1.0,
+        phase_angle=np.pi,
+        expansion_order=4,
+        **options,
+    )
+    wavelength = np.array([5e-6, 10e-6])
+    expected = scene.projected_area(0.0)[
+        ..., np.newaxis
+    ] * scene.thermal_radiance(0.0, wavelength)
+
+    assert scene.solar_mu(0.0)[0, 0] < 0.0
+    assert scene.surface_temperature(0.0)[0, 0] > 0.0
+    assert np.all(expected > 0.0)
+    assert_allclose(scene.thermal_intensity(0.0, wavelength), expected)

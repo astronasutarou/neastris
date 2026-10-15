@@ -6,7 +6,7 @@ from astropy import units as u
 from astropy.modeling.models import BlackBody as AstropyBlackbody
 from numpy.testing import assert_allclose, assert_array_equal
 
-from astris.emission import Blackbody
+from neastris.emission import Blackbody
 
 
 @pytest.mark.parametrize('temperature', [100.0, 300.0, 1000.0])

@@ -2,13 +2,68 @@
 
 from dataclasses import dataclass
 
+import h5py
 import numpy as np
 import pytest
 
-from astris import (
-    BaseMaterial, Body, ConvexScene, Facet, LambertMaterial, Scene,
+from neastris import (
+    BaseMaterial,
+    Body,
+    ConvexScene,
+    Facet,
+    LambertMaterial,
+    Scene,
 )
-from astris.geometry import Raycaster
+from neastris.geometry import Raycaster
+from neastris.material import SmoothSurface
+from neastris.material import surface
+
+
+@pytest.fixture
+def crater_coefficients(tmp_path, monkeypatch):
+    """Provide synthetic thermal and reflection grids for crater materials."""
+
+    directory = tmp_path / 'data'
+    directory.mkdir()
+    opening = np.array([0.0, 0.8, np.pi / 2.0])
+    thermal = np.array([-4.0, 0.0, 4.0])
+    solar = np.array([0.0, 0.5, 1.0])
+    spectral = np.array([-5.0, -3.0, -1.0])
+    angle, mu, theta, log_lambda = np.meshgrid(
+        opening,
+        solar,
+        thermal,
+        spectral,
+        indexing='ij',
+    )
+    grid = np.stack(
+        (
+            np.full_like(angle, np.sqrt(np.pi / 2.0)),
+            0.03 * angle * mu * (1.0 + 0.02 * theta),
+            0.02 * angle * mu * (1.0 + 0.01 * log_lambda),
+        ),
+        axis=-1,
+    )
+    filename = surface._PROJECTED_BEAMING_FACTOR_GRID
+    with h5py.File(directory / filename, 'w') as fp:
+        fp['opening_angle'] = opening
+        fp['log_thermal_parameter'] = thermal
+        fp['solar_mu'] = solar
+        fp['log_lambda_T'] = spectral
+        fp['database'] = grid
+    emissivity = np.array([0.1, 0.6, 1.0])
+    shadowing = np.full(
+        (opening.size, emissivity.size, solar.size, 1),
+        np.sqrt(2.0 * np.pi),
+    )
+    with h5py.File(directory / surface._SHADOWING_FACTOR_GRID, 'w') as fp:
+        fp['opening_angle'] = opening
+        fp['emissivity'] = emissivity
+        fp['solar_mu'] = solar
+        data = fp.create_dataset('database', data=shadowing)
+        data.attrs['quantity'] = 'patterned_direct_reflection'
+        fp.attrs['format_version'] = 2
+    monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
 
 
 @pytest.fixture
@@ -16,8 +71,8 @@ def angular_material_class():
     """Material class with a symmetric, angle-dependent reflection law."""
 
     @dataclass(frozen=True)
-    class AngularMaterial(BaseMaterial):
-        def brdf(self, μ_in, μ_out):
+    class AngularMaterial(SmoothSurface, BaseMaterial):
+        def brdf(self, μ_in, μ_out, φ):
             return (self.albedo / np.pi) * (
                 1.0 + (μ_in - 2.0 / 3.0) * (μ_out - 2.0 / 3.0)
             )
@@ -98,6 +153,9 @@ def smooth_scene(axis_facets, monkeypatch):
     monkeypatch.setattr(Raycaster, '_eval', evaluate)
     scene = Scene(
         Body(axis_facets[:2], LambertMaterial(100.0), 4.0),
-        distance=1.0, phase_angle=0.7, expansion_order=3, n_sampling=64,
+        distance=1.0,
+        phase_angle=0.7,
+        expansion_order=3,
+        n_sampling=64,
     )
     return scene, directions

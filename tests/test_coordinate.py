@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from astris import Body, ConvexScene, LambertMaterial, coordinate
+from neastris import Body, ConvexScene, LambertMaterial, coordinate
 
 
 def _pole_vector(pole):
@@ -155,7 +155,9 @@ def test_ecliptic_to_scene_angles_resolve_nearly_collinear_phase_angles(
 ):
     object_location = np.array([-1.0, 0.0, 0.0])
     observer_location = object_location + np.array([
-        observer_sign, transverse_sign * 1e-12, 0.0,
+        observer_sign,
+        transverse_sign * 1e-12,
+        0.0,
     ])
 
     phase_angle, pole = coordinate.ecliptic_to_scene_angles(
