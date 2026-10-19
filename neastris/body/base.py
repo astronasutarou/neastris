@@ -22,6 +22,15 @@ from .loader import _read_damit
 __all__ = ['Body']
 
 
+def _validate_rotation_period(rotation_period: float) -> float:
+    """Return the finite, positive scalar spin period in seconds."""
+
+    period = np.asarray(rotation_period, dtype=np.float64)
+    if period.ndim != 0 or not np.isfinite(period) or period <= 0.0:
+        raise ValueError('rotation_period must be a finite positive scalar')
+    return float(period)
+
+
 @dataclass(frozen=True, eq=False)
 class Body:
     """Immutable triangular geometry and spin about the model's +z axis.
@@ -79,9 +88,7 @@ class Body:
                 'scalar'
             )
 
-        rotation_period = float(self.rotation_period)
-        if not np.isfinite(rotation_period) or rotation_period <= 0:
-            raise ValueError('rotation_period must be finite and positive')
+        rotation_period = _validate_rotation_period(self.rotation_period)
 
         vertices = np.asarray(
             [facet.vertices for facet in facets], dtype=np.float64
@@ -100,8 +107,49 @@ class Body:
         object.__setattr__(self, '_normals', normals)
         object.__setattr__(self, '_areas', areas)
 
+    def _with_updated_params(
+        self,
+        *,
+        material: BaseMaterial | None = None,
+        rotation_period: float | None = None,
+    ) -> Self:
+        """Return a body with updated material or spin and shared geometry.
+
+        Arguments:
+            material (BaseMaterial or None):
+                Immutable replacement material. None retains the
+                current material.
+            rotation_period (float or None):
+                Finite, positive spin period in seconds. None retains
+                the current period.
+
+        Returns:
+            Body:
+                A body of the same type sharing the original facets
+                and geometry arrays. Returns this instance if neither
+                the material identity nor spin period changes.
+        """
+
+        material = self.material if material is None else material
+        if not isinstance(material, BaseMaterial):
+            raise TypeError('material must be a BaseMaterial instance')
+        rotation_period = (
+            self.rotation_period
+            if rotation_period is None
+            else _validate_rotation_period(rotation_period)
+        )
+        if (
+            material is self.material
+            and rotation_period == self.rotation_period
+        ):
+            return self
+        updated = copy(self)
+        object.__setattr__(updated, 'material', material)
+        object.__setattr__(updated, 'rotation_period', rotation_period)
+        return updated
+
     def _with_material(self, material: BaseMaterial) -> Self:
-        """Return a new body sharing its geometry with this body.
+        """Return a body sharing its geometry with this body.
 
         Arguments:
             material (BaseMaterial):
@@ -111,13 +159,12 @@ class Body:
             Body:
                 A body of the same type with the specified material and
                 the original facets, geometry arrays, and spin period.
+                Returns this instance if the material is unchanged.
         """
 
         if not isinstance(material, BaseMaterial):
             raise TypeError('material must be a BaseMaterial instance')
-        updated = copy(self)
-        object.__setattr__(updated, 'material', material)
-        return updated
+        return self._with_updated_params(material=material)
 
     @classmethod
     def from_DAMIT(

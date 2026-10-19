@@ -11,6 +11,8 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.interpolate import RegularGridInterpolator
 
+from ..constants import SIGMA_SB
+
 from .crater import (
     _hemispherical_degree,
     _hemispherical_indices,
@@ -51,15 +53,20 @@ def _broadcast_beaming_inputs(
     """
 
     directions = np.broadcast_arrays(
-        np.atleast_1d(solar_mu), np.atleast_1d(observer_mu),
+        np.atleast_1d(solar_mu),
+        np.atleast_1d(observer_mu),
         np.atleast_1d(relative_azimuth),
     )
     parameters = np.atleast_1d(parameters)
     ndim = max(directions[0].ndim, parameters.ndim)
-    return tuple(np.broadcast_arrays(*(
-        array.reshape(array.shape + (1,) * (ndim - array.ndim))
-        for array in (*directions, parameters)
-    )))
+    return tuple(
+        np.broadcast_arrays(
+            *(
+                array.reshape(array.shape + (1,) * (ndim - array.ndim))
+                for array in (*directions, parameters)
+            )
+        )
+    )
 
 
 def _compile_projected_beaming_factor(
@@ -116,7 +123,10 @@ def _compile_projected_beaming_factor(
     """
 
     axis_names = (
-        'opening_angle', 'solar_mu', 'log_thermal_parameter', 'log_lambda_T',
+        'opening_angle',
+        'solar_mu',
+        'log_thermal_parameter',
+        'log_lambda_T',
     )
     resource = files('neastris.material').joinpath('data', srcfile)
     with as_file(resource) as path:
@@ -142,7 +152,10 @@ def _compile_projected_beaming_factor(
     grid[:, axes[1] == 0.0, :, :, 0] = np.sqrt(np.pi / 2.0)
 
     angle_interp = RegularGridInterpolator(
-        (axes[0],), grid, bounds_error=False, fill_value=0.0,
+        (axes[0],),
+        grid,
+        bounds_error=False,
+        fill_value=0.0,
     )
     grid = angle_interp([[opening_angle]])[0]
     spectral_interp = RegularGridInterpolator(
@@ -197,7 +210,10 @@ def _compile_projected_beaming_factor(
 
         solar_mu, observer_mu, relative_azimuth, thermal_parameter = (
             _broadcast_beaming_inputs(
-                solar_mu, observer_mu, relative_azimuth, thermal_parameter,
+                solar_mu,
+                observer_mu,
+                relative_azimuth,
+                thermal_parameter,
             )
         )
         wavelength = np.atleast_1d(wavelength)
@@ -214,14 +230,18 @@ def _compile_projected_beaming_factor(
         )
 
         active = (
-            (observer_mu >= 0.0) & (solar_mu >= 0.0)
+            (observer_mu >= 0.0)
+            & (solar_mu >= 0.0)
             & (thermal_parameter > 0.0)
         )
         if not np.any(active) or not np.any(wavelength > 0.0):
             return result
 
         basis = hemispherical_basis(
-            n, m, observer_mu[active], relative_azimuth[active],
+            n,
+            m,
+            observer_mu[active],
+            relative_azimuth[active],
         )
 
         lambda_T = wavelength * subsolar_temperature
@@ -231,7 +251,9 @@ def _compile_projected_beaming_factor(
 
         # Shared wavelengths are interpolated once for all facets and times.
         spectral_coeff = np.moveaxis(
-            spectral_interp(log_lambda_T[..., np.newaxis]), 0, 2,
+            spectral_interp(log_lambda_T[..., np.newaxis]),
+            0,
+            2,
         )
         parameter_interp = RegularGridInterpolator(
             (axes[1], axes[2]),
@@ -240,7 +262,8 @@ def _compile_projected_beaming_factor(
             fill_value=0.0,
         )
         points = np.stack(
-            (solar_mu[active], np.log10(thermal_parameter[active])), axis=-1,
+            (solar_mu[active], np.log10(thermal_parameter[active])),
+            axis=-1,
         )
         coeff = parameter_interp(points)
         result[active] = np.where(
@@ -346,17 +369,23 @@ def _compile_shadowing_factor(
     solar_min, solar_max = np.min(axes[2]), np.max(axes[2])
     multiple_scattering = 0.0
     if parameters_in_grid:
-        s = np.sin(opening_angle / 2.0)**2
+        s = np.sin(opening_angle / 2.0) ** 2
         albedo = 1.0 - emissivity
         multiple_scattering = albedo * s * (1.0 - s) / (1.0 - albedo * s)
 
     n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
     fixed_interp = RegularGridInterpolator(
-        axes[:2], grid, bounds_error=False, fill_value=0.0,
+        axes[:2],
+        grid,
+        bounds_error=False,
+        fill_value=0.0,
     )
     grid = fixed_interp([[opening_angle, emissivity]])[0]
     solar_interp = RegularGridInterpolator(
-        (axes[2],), grid, bounds_error=False, fill_value=0.0,
+        (axes[2],),
+        grid,
+        bounds_error=False,
+        fill_value=0.0,
     )
 
     def _shadowing_factor(
@@ -394,8 +423,10 @@ def _compile_shadowing_factor(
         )
         result = np.zeros(solar_mu.shape)
         active = (
-            (solar_mu > 0.0) & (observer_mu > 0.0)
-            & (solar_mu >= solar_min) & (solar_mu <= solar_max)
+            (solar_mu > 0.0)
+            & (observer_mu > 0.0)
+            & (solar_mu >= solar_min)
+            & (solar_mu <= solar_max)
         )
         if not parameters_in_grid or not np.any(active):
             return result
@@ -411,12 +442,17 @@ def _compile_shadowing_factor(
                 solar[contributing][..., np.newaxis],
             )
             basis = hemispherical_basis(
-                n, m, observer[contributing], azimuth[contributing],
+                n,
+                m,
+                observer[contributing],
+                azimuth[contributing],
             )
             direct[contributing] = (
-                pattern[contributing] / observer[contributing]
+                pattern[contributing]
+                / observer[contributing]
                 * np.maximum(
-                    np.einsum('pb,pb->p', coefficients, basis), 0.0,
+                    np.einsum('pb,pb->p', coefficients, basis),
+                    0.0,
                 )
             )
         result[active] = multiple_scattering + direct
@@ -434,11 +470,101 @@ class SmoothSurface:
 
         return self.emissivity
 
-    @property
-    def covering_factor(self) -> float:
-        """Return the crater covering factor."""
+    def reflected_radiance(
+        self,
+        irradiance: NDArray,
+        solar_mu: NDArray,
+        observer_mu: NDArray,
+        relative_azimuth: NDArray,
+    ) -> NDArray:
+        """Return reflection from a smooth surface.
 
-        return 0.0
+        Arguments:
+            irradiance (NDArray):
+                Incident solar irradiance in W/m², including incidence
+                and macroscopic solar visibility.
+            solar_mu (NDArray):
+                Signed solar-incidence cosines.
+            observer_mu (NDArray):
+                Signed observer-incidence cosines.
+            relative_azimuth (NDArray):
+                Signed Sun-to-observer azimuth differences in radians.
+                All inputs must broadcast to a common shape.
+
+        Returns:
+            NDArray:
+                Reflected radiances in W/(sr·m²) with the broadcast
+                input shape. Zero unless both incidence cosines are
+                positive. Observer projection and macroscopic observer
+                visibility are excluded.
+        """
+
+        irradiance, solar_mu, observer_mu, relative_azimuth = (
+            np.broadcast_arrays(
+                irradiance,
+                solar_mu,
+                observer_mu,
+                relative_azimuth,
+            )
+        )
+        active = (solar_mu > 0.0) & (observer_mu > 0.0)
+        radiance = np.zeros(solar_mu.shape, dtype=np.float64)
+        radiance[active] = irradiance[active] * self.brdf(
+            solar_mu[active],
+            observer_mu[active],
+            relative_azimuth[active],
+        )
+        return radiance
+
+    def thermal_radiance(
+        self,
+        temperature: NDArray,
+        wavelength: NDArray,
+        solar_mu: NDArray,
+        observer_mu: NDArray,
+        relative_azimuth: NDArray,
+        angular_frequency: float,
+        subsolar_temperature: float,
+    ) -> NDArray:
+        """Return thermal radiance from a smooth surface.
+
+        Arguments:
+            temperature (NDArray):
+                Surface temperatures in kelvin, with shape (N,) or
+                (N, T). Scalars are also accepted.
+            wavelength (NDArray):
+                Shared wavelengths in meters, as a scalar or an array
+                with shape (L,).
+            solar_mu (NDArray):
+                Signed solar-incidence cosines.
+            observer_mu (NDArray):
+                Signed observer-incidence cosines.
+            relative_azimuth (NDArray):
+                Signed Sun-to-observer azimuth differences in radians.
+                Directions and temperatures must broadcast, preserving
+                their leading facet axis.
+            angular_frequency (float):
+                Spin angular frequency in radians per second.
+            subsolar_temperature (float):
+                Common subsolar reference temperature in kelvin.
+                The smooth-surface pattern depends only on observer_mu.
+
+        Returns:
+            NDArray:
+                Thermal radiances in W/(sr·m²·μm), with a trailing
+                wavelength axis. Shape (N, T) gives (N, T, L).
+                Scalar directions and temperatures give shape (1, L).
+                Zero for nonpositive temperatures or observer_mu <= 0.
+        """
+
+        _, observer_mu, _, temperature = _broadcast_beaming_inputs(
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
+            temperature,
+        )
+        radiance = self.isotropic_thermal_radiance(temperature, wavelength)
+        return np.where(observer_mu[..., np.newaxis] > 0.0, radiance, 0.0)
 
     def shadowing_factor(
         self,
@@ -518,7 +644,9 @@ class SmoothSurface:
         """
 
         _, observer_mu, _, _ = _broadcast_beaming_inputs(
-            solar_mu, observer_mu, relative_azimuth,
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
             normalized_thermal_parameter,
         )
         return np.maximum(observer_mu, 0.0)[..., np.newaxis]
@@ -550,14 +678,11 @@ class CraterSurface:
     covering_factor: float = 0.0
     beaming_strength: float = 1.0
     _projected_beaming_factor: (
-        Callable[
-            [NDArray, NDArray, NDArray, NDArray, NDArray, float], NDArray
-        ] | None
+        Callable[[NDArray, NDArray, NDArray, NDArray, NDArray, float], NDArray]
+        | None
     ) = field(default=None, init=False, repr=False, compare=False)
     _shadowing_factor: (
-        Callable[
-            [NDArray, NDArray, NDArray], NDArray
-        ] | None
+        Callable[[NDArray, NDArray, NDArray], NDArray] | None
     ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -612,6 +737,139 @@ class CraterSurface:
             + self.covering_factor
             * reflected_fraction
             / (1.0 - reflected_fraction)
+        )
+
+    def reflected_radiance(
+        self,
+        irradiance: NDArray,
+        solar_mu: NDArray,
+        observer_mu: NDArray,
+        relative_azimuth: NDArray,
+    ) -> NDArray:
+        """Return reflection including crater shadowing and scattering.
+
+        Arguments:
+            irradiance (NDArray):
+                Incident solar irradiance in W/m², including incidence
+                and macroscopic solar visibility.
+            solar_mu (NDArray):
+                Signed solar-incidence cosines.
+            observer_mu (NDArray):
+                Signed observer-incidence cosines.
+            relative_azimuth (NDArray):
+                Signed Sun-to-observer azimuth differences in radians.
+                All inputs must broadcast to a common shape.
+
+        Returns:
+            NDArray:
+                Reflected radiances in W/(sr·m²) with the broadcast
+                input shape, mixing smooth and crater-covered areas.
+                Zero unless both incidence cosines are positive.
+                Observer projection and macroscopic observer visibility
+                are excluded.
+        """
+
+        radiance = SmoothSurface.reflected_radiance(
+            self,
+            irradiance,
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
+        )
+        _, solar_mu, observer_mu, relative_azimuth = np.broadcast_arrays(
+            irradiance,
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
+        )
+        active = (solar_mu > 0.0) & (observer_mu > 0.0)
+        shadow = self.shadowing_factor(
+            solar_mu[active],
+            observer_mu[active],
+            relative_azimuth[active],
+        )
+        radiance[active] *= (
+            1.0 - self.covering_factor + self.covering_factor * shadow
+        )
+        return radiance
+
+    def thermal_radiance(
+        self,
+        temperature: NDArray,
+        wavelength: NDArray,
+        solar_mu: NDArray,
+        observer_mu: NDArray,
+        relative_azimuth: NDArray,
+        angular_frequency: float,
+        subsolar_temperature: float,
+    ) -> NDArray:
+        """Return directional thermal radiance including crater roughness.
+
+        Arguments:
+            temperature (NDArray):
+                Surface temperatures in kelvin, with shape (N,) or
+                (N, T). Scalars are also accepted. These temperatures
+                also approximate the subsurface temperature used for
+                the crater thermal parameter.
+            wavelength (NDArray):
+                Shared wavelengths in meters, as a scalar or an array
+                with shape (L,).
+            solar_mu (NDArray):
+                Signed solar-incidence cosines.
+            observer_mu (NDArray):
+                Signed observer-incidence cosines.
+            relative_azimuth (NDArray):
+                Signed Sun-to-observer azimuth differences in radians.
+                Directions and temperatures must broadcast, preserving
+                their leading facet axis.
+            angular_frequency (float):
+                Spin angular frequency in radians per second.
+            subsolar_temperature (float):
+                Common subsolar reference temperature in kelvin,
+                setting the crater emission's wavelength scale.
+
+        Returns:
+            NDArray:
+                Thermal radiances in W/(sr·m²·μm), with a trailing
+                wavelength axis. Shape (N, T) gives (N, T, L).
+                Scalar directions and temperatures give shape (1, L).
+                Smooth and crater-covered areas are mixed internally.
+                Observer projection and macroscopic observer visibility
+                are excluded. Zero for nonpositive temperatures or
+                observer_mu <= 0.
+        """
+
+        solar_mu, observer_mu, relative_azimuth, temperature = (
+            _broadcast_beaming_inputs(
+                solar_mu,
+                observer_mu,
+                relative_azimuth,
+                temperature,
+            )
+        )
+        temperature = np.asarray(temperature, dtype=np.float64)
+        normalized_thermal_parameter = np.divide(
+            self.thermal_inertia * np.sqrt(angular_frequency / 2.0),
+            4.0 * self.emissivity * SIGMA_SB * temperature**3,
+            out=np.zeros_like(temperature),
+            where=temperature > 0.0,
+        )
+        beaming = self.projected_beaming_factor(
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
+            normalized_thermal_parameter,
+            wavelength,
+            subsolar_temperature,
+        )
+        radiance = (
+            self.isotropic_thermal_radiance(temperature, wavelength) * beaming
+        )
+        return np.divide(
+            radiance,
+            observer_mu[..., np.newaxis],
+            out=np.zeros_like(radiance),
+            where=observer_mu[..., np.newaxis] > 0.0,
         )
 
     def shadowing_factor(
@@ -701,10 +959,14 @@ class CraterSurface:
         """
 
         (
-            solar_mu, observer_mu, relative_azimuth,
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
             normalized_thermal_parameter,
         ) = _broadcast_beaming_inputs(
-            solar_mu, observer_mu, relative_azimuth,
+            solar_mu,
+            observer_mu,
+            relative_azimuth,
             normalized_thermal_parameter,
         )
         smooth = np.maximum(observer_mu, 0.0)[..., np.newaxis]

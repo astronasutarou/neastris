@@ -317,8 +317,10 @@ def _shadowing_pattern(
     # atan2 remains stable for nearly opposite boundary directions.
     beta = np.arctan2(cross, dot)
     overlap = np.maximum(
-        2.0 * np.pi - 2.0 * np.arccos(solar_mu)
-        - 2.0 * np.arccos(observer_mu) - beta,
+        2.0 * np.pi
+        - 2.0 * np.arccos(solar_mu)
+        - 2.0 * np.arccos(observer_mu)
+        - beta,
         0.0,
     ) / (2.0 * np.pi)
     overlap = np.where(overlap <= 8.0 * np.finfo(float).eps, 0.0, overlap)
@@ -326,7 +328,8 @@ def _shadowing_pattern(
     if opening_angle == np.pi / 2.0:
         return overlap
     return np.hypot(
-        np.cos(opening_angle), np.sin(opening_angle) * overlap,
+        np.cos(opening_angle),
+        np.sin(opening_angle) * overlap,
     )
 
 
@@ -496,8 +499,11 @@ class SphericalCrater:
         d1bar = (q0bar - (1 - β) * u_b**3) / H1
 
         ## Last term lacks the contribution from <m0^2> - <m0>^2.
-        return -6.0 * u_b**2 / H0 * (
-            self.d1(theta, phi)**2 - β * ζ / H1 * d1bar**2
+        return (
+            -6.0
+            * u_b**2
+            / H0
+            * (self.d1(theta, phi) ** 2 - β * ζ / H1 * d1bar**2)
         )
 
     def t1(self, theta: NDArray, phi: NDArray) -> NDArray:
@@ -522,7 +528,8 @@ class SphericalCrater:
 
         return (
             self.subsurface_temperature_ratio
-            + self.d1(theta, phi) + self.d2(theta, phi)
+            + self.d1(theta, phi)
+            + self.d2(theta, phi)
         )
 
     def _validate_parameters(self) -> None:
@@ -704,12 +711,14 @@ class SphericalCrater:
         """
 
         wavelength_temperature = np.asarray(
-            wavelength_temperature, dtype=np.float64,
+            wavelength_temperature,
+            dtype=np.float64,
         )
         _check_limits(wavelength_temperature, lower=0, lower_inclusive=False)
 
         u, wavelength_temperature = np.broadcast_arrays(
-            self.t1(theta, phi), wavelength_temperature,
+            self.t1(theta, phi),
+            wavelength_temperature,
         )
         radiance = np.zeros(u.shape, dtype=np.float64)
         active = u > 0.0
@@ -849,15 +858,18 @@ class SphericalCrater:
         theta, phi = self._sample(n_sample, seed=seed)
         reflected = self.m0(theta, phi) + self.crater_reflection_coupling
         visible = self.visibility(
-            theta, phi,
+            theta,
+            phi,
             observer_mu[active, np.newaxis],
             relative_azimuth[active, np.newaxis],
         )
         mean_intensity = np.mean(reflected * visible, axis=1)
         # The aperture/wall area ratio is 1 - S.
-        aperture_fraction = np.cos(self.opening_angle / 2.0)**2
+        aperture_fraction = np.cos(self.opening_angle / 2.0) ** 2
         result[active] = (
-            mean_intensity / self.solar_mu
-            / observer_mu[active] / aperture_fraction
+            mean_intensity
+            / self.solar_mu
+            / observer_mu[active]
+            / aperture_fraction
         )
         return result

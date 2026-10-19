@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from neastris import BaseScene, Body, ConvexScene, LambertMaterial, Scene
+from neastris import Body, ConvexScene, LambertMaterial, Scene
+from neastris.scene import BaseScene
 
 
 @dataclass(frozen=True, eq=False)
