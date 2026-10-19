@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Self
 
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
@@ -15,12 +15,8 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..body import Body
 from ..constants import SIGMA_SB, SOLAR_CONSTANT
-from ..emission import Blackbody
 from ..material import BaseMaterial
-from .thermal import (
-    _normalized_thermal_parameter,
-    _normalized_thermal_profile,
-)
+from .thermal import _normalized_thermal_profile
 from .visualize import make_patches
 
 __all__ = ['BaseScene']
@@ -141,12 +137,11 @@ class BaseScene(ABC):
         *,
         phase_angle: float | None = None,
         pole: ArrayLike | None = None,
-        thermal_inertia: float | None = None,
-        opening_angle: float | None = None,
-        covering_factor: float | None = None,
+        body: Body | None = None,
         material: BaseMaterial | None = None,
+        **options,
     ) -> Self:
-        """Return a new scene with updated observation or material values.
+        """Return a new scene with updated geometry or physical parameters.
 
         Arguments:
             phase_angle (float or None):
@@ -154,59 +149,59 @@ class BaseScene(ABC):
             pole (ArrayLike or None):
                 Finite spin-axis longitude and latitude in radians.
                 Latitude must lie in [-pi/2, pi/2].
-            thermal_inertia (float or None):
-                Finite, positive thermal inertia in J/(m²·K·s^0.5).
-                Preserves the material type and its other properties.
-            opening_angle (float or None):
-                Crater opening half-angle in [0, pi/2] radians.
-                Preserves the material type and its other properties.
-            covering_factor (float or None):
-                Fraction of projected facet area covered by craters,
-                in [0, 1]. Preserves the material type and other properties.
+            body (Body or None):
+                Body used as the starting point for the update. Its
+                geometry, spin, and material replace the current body's
+                values. Cannot be combined with rotation_period.
             material (BaseMaterial or None):
-                Immutable material instance for all facets. Cannot be
-                specified together with thermal_inertia, opening_angle,
-                or covering_factor.
-                All arguments are keyword-only. Omitted arguments and
-                None preserve their current values.
+                Material instance replacing the selected body's material.
+                Cannot be combined with non-None material options.
+            **options:
+                rotation_period updates the current body's finite,
+                positive spin period in seconds. Other keywords are
+                passed to the selected material's with_updated_params.
+                Unknown material keywords are rejected. All arguments
+                are keyword-only. Omitted arguments and None preserve
+                their current values.
 
         Returns:
             BaseScene:
-                A new instance of the same concrete class. Other scene
-                settings and the body's geometry and spin are preserved.
+                A new instance of the same concrete class. Unspecified
+                scene settings are preserved.
         """
 
-        material_updates = {
-            name: value
-            for name, value in (
-                ('thermal_inertia', thermal_inertia),
-                ('opening_angle', opening_angle),
-                ('covering_factor', covering_factor),
-            )
-            if value is not None
-        }
-        if material is not None and material_updates:
-            raise ValueError(
-                f'material and {", ".join(material_updates)} '
-                'cannot both be specified'
-            )
+        if body is not None and not isinstance(body, Body):
+            raise TypeError('body must be a Body instance')
         if material is not None and not isinstance(material, BaseMaterial):
             raise TypeError('material must be a BaseMaterial instance')
-        if phase_angle is None:
-            phase_angle = self.phase_angle
-        phase_angle = _normalize_phase_angle(phase_angle)
+        if body is not None and 'rotation_period' in options:
+            raise ValueError(
+                'body and rotation_period cannot both be specified'
+            )
+        rotation_period = options.pop('rotation_period', None)
+        if material is not None and any(
+            value is not None for value in options.values()
+        ):
+            raise ValueError(
+                f'material and {", ".join(options)} cannot both be specified'
+            )
+
+        phase_angle = _normalize_phase_angle(
+            self.phase_angle if phase_angle is None else phase_angle
+        )
         pole = _normalize_pole(self.pole if pole is None else pole)
-        if material is None:
-            material = self.body.material
-        for name, value in material_updates.items():
-            scalar = np.asarray(value, dtype=np.float64)
-            if scalar.ndim != 0:
-                raise ValueError(f'{name} must be a finite scalar')
-            material_updates[name] = float(scalar)
-        if material_updates:
-            material = replace(material, **material_updates)
+        body = self.body if body is None else body
+        material = body.material if material is None else material
+        if options:
+            material = material.with_updated_params(**options)
+        body = body._with_updated_params(
+            material=material,
+            rotation_period=rotation_period,
+        )
         return self._with_updated_params(
-            phase_angle=phase_angle, pole=pole, material=material
+            phase_angle=phase_angle,
+            pole=pole,
+            body=body,
         )
 
     @abstractmethod
@@ -215,7 +210,7 @@ class BaseScene(ABC):
         *,
         phase_angle: float,
         pole: tuple[float, float],
-        material: BaseMaterial,
+        body: Body,
     ) -> Self:
         """Return a new scene with updated parameters and consistent caches."""
 
@@ -585,8 +580,8 @@ class BaseScene(ABC):
     def reflected_intensity(self, t: float | NDArray) -> NDArray:
         """Return each facet's bolometric reflected radiant intensity.
 
-        Reflection follows body.material.brdf using incidence cosines
-        and the signed Sun-to-observer relative azimuth.
+        The material supplies the reflected radiance, including its
+        BRDF and surface effects, for the Sun and observer directions.
         Only facets facing both the Sun and the observer contribute.
         Solar and observer visibility are averaged independently over
         each facet; general scenes use Fourier approximations.
@@ -607,30 +602,13 @@ class BaseScene(ABC):
         """
 
         t = np.atleast_1d(t)
-        μ_in = self.solar_mu(t)
-        μ_out = self.observer_mu(t)
-        φ = self.relative_azimuth(t)
-        active = (μ_in > 0.0) & (μ_out > 0.0)
-        brdf = np.zeros_like(μ_in)
-        brdf[active] = self.body.material.brdf(
-            μ_in[active],
-            μ_out[active],
-            φ[active],
+        radiance = self.body.material.reflected_radiance(
+            irradiance=self.solar_flux * self.thermal_input_factor(t),
+            solar_mu=self.solar_mu(t),
+            observer_mu=self.observer_mu(t),
+            relative_azimuth=self.relative_azimuth(t),
         )
-        shadow = np.zeros_like(μ_in)
-        shadow[active] = self.body.material.shadowing_factor(
-            μ_in[active],
-            μ_out[active],
-            φ[active],
-        )
-        fc = self.body.material.covering_factor
-
-        return (
-            (self.solar_flux * brdf)
-            * self.thermal_input_factor(t)
-            * self.projected_area(t)
-            * (1.0 - fc + fc * shadow)
-        )
+        return radiance * self.projected_area(t)
 
     def temperature_profile(self, t: NDArray, z: NDArray) -> NDArray:
         """Evaluate the temperature series at sampling times and depths.
@@ -709,8 +687,10 @@ class BaseScene(ABC):
         z = np.zeros(1)
         return self.temperature_profile(t, z)[:, :, 0]
 
-    def thermal_radiance(self, t: NDArray, wavelength: NDArray) -> NDArray:
-        """Return each facet's thermal spectral radiance.
+    def isotropic_thermal_radiance(
+        self, t: NDArray, wavelength: NDArray
+    ) -> NDArray:
+        """Return each facet's direction-independent thermal spectral radiance.
 
         This multiplies the Planck radiance at surface_temperature(t)
         by the material's effective emissivity.
@@ -734,25 +714,51 @@ class BaseScene(ABC):
         """
 
         t = np.atleast_1d(t)
-        temperature = self.surface_temperature(t)[..., np.newaxis]
-        wavelength = np.atleast_1d(wavelength)[np.newaxis, ...]
-        emissivity = self.body.material.effective_emissivity
+        return self.body.material.isotropic_thermal_radiance(
+            temperature=self.surface_temperature(t),
+            wavelength=np.atleast_1d(wavelength),
+        )
 
-        return emissivity * Blackbody(temperature)(wavelength)
+    def thermal_radiance(self, t: NDArray, wavelength: NDArray) -> NDArray:
+        """Return each facet's thermal spectral radiance toward the observer.
+
+        The material's surface model supplies the angular radiation
+        pattern. Facets facing away from the observer return zero.
+
+        Arguments:
+            t (NDArray):
+                Finite sampling times in seconds, as a one-dimensional
+                array measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
+            wavelength (NDArray):
+                Wavelengths in meters, as a one-dimensional array.
+                Scalar input is evaluated as one wavelength.
+
+        Returns:
+            NDArray:
+                Per-facet spectral radiances with shape (N, t.size, L)
+                for L wavelengths, preserving the facet, time, and
+                wavelength axes. Units are W/(sr·m²·μm). Mutual
+                occultation is included separately in projected_area.
+        """
+
+        t = np.atleast_1d(t)
+        return self.body.material.thermal_radiance(
+            temperature=self.surface_temperature(t),
+            wavelength=np.atleast_1d(wavelength),
+            solar_mu=self.solar_mu(t),
+            observer_mu=self.observer_mu(t),
+            relative_azimuth=self.relative_azimuth(t),
+            angular_frequency=self.body.angular_frequency,
+            subsolar_temperature=self.subsolar_temperature,
+        )
 
     def thermal_intensity(self, t: NDArray, wavelength: NDArray) -> NDArray:
         """Return each facet's thermal spectral radiant intensity.
 
-        This multiplies the nonnegative projected area by the Planck
-        radiance at surface_temperature(t) and the material's effective
-        emissivity. The projected beaming factor is divided by the
-        positive observer incidence cosine to replace the angular pattern
-        already included in the projected area. Crater angular patterns
-        use the common subsolar temperature as their temperature scale.
-        Normalized thermal parameters use the intrinsic wall emissivity,
-        the body's fundamental angular frequency, and each facet's surface
-        temperature as an approximation to its subsurface temperature.
-        Facets facing away from the observer contribute zero.
+        This multiplies the material's directional thermal radiance
+        by the visible projected area. Facets facing away from the
+        observer contribute zero.
 
         Arguments:
             t (NDArray):
@@ -773,43 +779,7 @@ class BaseScene(ABC):
         """
 
         t = np.atleast_1d(t)
-        wavelength = np.atleast_1d(wavelength)
-
-        solar_mu = self.solar_mu(t)
-        observer_mu = self.observer_mu(t)
-        relative_azimuth = self.relative_azimuth(t)
-
-        areas = self.projected_area(t)[..., np.newaxis]
-        temperature = self.surface_temperature(t)
-        temperature_ss = self.subsolar_temperature
-        emissivity = self.body.material.effective_emissivity
-        normalized_thermal_parameter = _normalized_thermal_parameter(
-            self.body.material.thermal_inertia,
-            self.body.material.emissivity,
-            temperature,
-            self.body.angular_frequency,
-        )
-        beaming = self.body.material.projected_beaming_factor(
-            solar_mu,
-            observer_mu,
-            relative_azimuth,
-            normalized_thermal_parameter,
-            wavelength,
-            temperature_ss,
-        )
-
-        intensity = (
-            emissivity
-            * areas
-            * beaming
-            * Blackbody(temperature[..., np.newaxis])(wavelength)
-        )
-
-        # Both projected area and projected beaming contain observer_mu.
-        observer_mu = observer_mu[..., np.newaxis]
-        return np.divide(
-            intensity,
-            observer_mu,
-            out=np.zeros_like(intensity),
-            where=observer_mu > 0,
+        return (
+            self.thermal_radiance(t, wavelength)
+            * self.projected_area(t)[..., np.newaxis]
         )

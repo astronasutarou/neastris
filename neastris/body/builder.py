@@ -15,7 +15,7 @@ from numpy.typing import ArrayLike, NDArray
 from ..facet import Facet
 from ..geometry import fibonacci_sphere, random_convex_shape, tessellation
 from ..material import BaseMaterial, LambertMaterial
-from .core import Body
+from .base import Body
 
 __all__ = [
     'create_single_facet_body',

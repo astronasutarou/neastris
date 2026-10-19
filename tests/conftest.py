@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from neastris import (
-    BaseMaterial,
     Body,
     ConvexScene,
     Facet,
@@ -15,7 +14,7 @@ from neastris import (
     Scene,
 )
 from neastris.geometry import Raycaster
-from neastris.material import SmoothSurface
+from neastris.material import BaseMaterial, SmoothSurface
 from neastris.material import surface
 
 
