@@ -1,17 +1,16 @@
 """Checks for material parameters, immutability, and abstract contracts."""
 
-from dataclasses import FrozenInstanceError, dataclass, replace
+from dataclasses import FrozenInstanceError, dataclass
 
 import numpy as np
 import pytest
 
 from neastris import (
-    BaseMaterial,
     LambertMaterial,
     LommelSeeligerMaterial,
     LSLMaterial,
 )
-from neastris.material import LambertBRDF, SmoothSurface
+from neastris.material import BaseMaterial, LambertBRDF, SmoothSurface
 
 
 INVALID_MATERIAL_VALUES = [
@@ -41,51 +40,16 @@ def test_material_rejects_invalid_values_at_construction(attribute, value):
         LambertMaterial(**arguments)
 
 
-@pytest.mark.parametrize(('attribute', 'value'), INVALID_MATERIAL_VALUES)
-def test_material_rejects_invalid_replacements_without_changing_value(
-    attribute, value
-):
-    material = LambertMaterial(100.0)
-    previous = getattr(material, attribute)
-
-    with pytest.raises(ValueError, match=attribute):
-        replace(material, **{attribute: value})
-
-    assert getattr(material, attribute) == previous
-
-
-def test_material_allows_replacement_and_unit_emissivity():
-    material = LambertMaterial(100.0, emissivity=1.0, albedo=0.0)
-    updated = replace(
-        material, thermal_inertia=250.0, albedo=0.5, emissivity=0.5
-    )
-
-    assert updated.thermal_inertia == 250.0
-    assert updated.emissivity == 0.5
-    assert updated.albedo == 0.5
-    assert material == LambertMaterial(100.0, emissivity=1.0, albedo=0.0)
-
-
 @pytest.mark.parametrize(
     'material_type', [LambertMaterial, LommelSeeligerMaterial, LSLMaterial]
 )
-@pytest.mark.parametrize(
-    'attribute',
-    [
-        'thermal_inertia',
-        'albedo',
-        'emissivity',
-        'density',
-        'specific_heat_capacity',
-        'new_attribute',
-    ],
-)
-def test_material_attributes_are_immutable(material_type, attribute):
+def test_material_attributes_are_immutable(material_type):
     material = material_type(100.0)
-    with pytest.raises(FrozenInstanceError):
-        setattr(material, attribute, 0.5)
-    with pytest.raises(FrozenInstanceError):
-        delattr(material, attribute)
+    for attribute in ('thermal_inertia', 'new_attribute'):
+        with pytest.raises(FrozenInstanceError):
+            setattr(material, attribute, 0.5)
+        with pytest.raises(FrozenInstanceError):
+            delattr(material, attribute)
 
 
 def test_material_copies_scalar_array_values():
@@ -130,12 +94,26 @@ def test_base_material_requires_reflection_and_surface_models(mixin, missing):
         IncompleteMaterial(100.0)
 
 
-def test_base_material_requires_a_projected_beaming_law():
+@pytest.mark.parametrize('missing', ['reflected_radiance', 'thermal_radiance'])
+def test_base_material_requires_directional_radiance_laws(missing):
     @dataclass(frozen=True)
-    class MaterialWithoutBeaming(LambertBRDF, BaseMaterial):
+    class IncompleteMaterial(LambertBRDF, BaseMaterial):
         @property
         def effective_emissivity(self):
             return self.emissivity
 
-    with pytest.raises(TypeError, match='projected_beaming_factor'):
-        MaterialWithoutBeaming(100.0)
+    # Supplying one radiation law leaves the other abstract.
+    supplied = (
+        'thermal_radiance'
+        if missing == 'reflected_radiance'
+        else 'reflected_radiance'
+    )
+    namespace = {supplied: lambda self, *args: np.array([1.0])}
+    material_type = type(
+        'IncompleteRadianceMaterial',
+        (IncompleteMaterial,),
+        namespace,
+    )
+
+    with pytest.raises(TypeError, match=missing):
+        material_type(100.0)

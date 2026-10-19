@@ -54,11 +54,11 @@ def make_patches(
             - Observer projection factor: visible fraction times the
               positive observer-incidence cosine.
               [observer, visibility]
-            - Spectral radiance: blackbody emission per unit surface
-              area, solid angle, and wavelength.
+            - Isotropic spectral radiance: direction-independent thermal
+              emission per unit area, solid angle, and wavelength.
               [thermal, radiance]
-            - Spectral radiant intensity: spectral radiance times the
-              visible projected area.
+            - Spectral radiant intensity: directional thermal radiance
+              times the visible projected area.
               [intensity]
             - Reflected radiant intensity: reflected solar power per
               unit solid angle, integrated over wavelength.
@@ -124,7 +124,7 @@ def make_patches(
         else:
             fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
     elif mode in ('thermal', 'radiance'):
-        lx = scene.thermal_radiance(t, wavelength * 1e-6)[:, 0]
+        lx = scene.isotropic_thermal_radiance(t, wavelength * 1e-6)[:, 0]
         lm, lM = np.percentile(lx, percentile)
         lm = options.pop('vmin', lm)
         lM = options.pop('vmax', lM)

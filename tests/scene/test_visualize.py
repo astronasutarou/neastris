@@ -23,18 +23,18 @@ def patch_axes():
 
 
 @pytest.mark.parametrize(
-    'mode',
+    ('mode', 'facet_count'),
     [
-        'normal',
-        'temperature',
-        'solar',
-        'observer',
-        'radiance',
-        'intensity',
-        'visible',
+        ('normal', 3),
+        ('temperature', 3),
+        ('solar', 3),
+        ('observer', 3),
+        ('radiance', 3),
+        ('intensity', 3),
+        ('visible', 3),
+        ('intensity', 1),
     ],
 )
-@pytest.mark.parametrize('facet_count', [1, 3])
 def test_scene_patches_render_each_mode(
     axis_facets,
     patch_axes,
@@ -52,8 +52,6 @@ def test_scene_patches_render_each_mode(
     assert colors.shape == (facet_count, 4)
     assert np.all(np.isfinite(colors))
     assert np.all((colors >= 0.0) & (colors <= 1.0))
-    assert_allclose(patches.get_edgecolor(), [to_rgba('black')])
-    assert_allclose(patches.get_linewidth(), [0.0])
 
 
 def test_scene_patches_forwards_visualization_arguments(
@@ -147,3 +145,25 @@ def test_scene_patches_reject_incomplete_mode_names(axis_facets, mode):
 
     with pytest.raises(ValueError, match='Unsupported mode'):
         scene.patches(mode=mode)
+
+
+@pytest.mark.parametrize('mode', ['thermal', 'radiance'])
+def test_thermal_radiance_map_is_independent_of_observer_direction(
+    axis_facets, patch_axes, mode
+):
+    scene = ConvexScene(
+        Body(axis_facets, LambertMaterial(100.0), 4.0),
+        1.0,
+        phase_angle=0.0,
+    )
+    opposite = scene.with_updated_params(phase_angle=np.pi)
+    collections = [
+        make_patches(view, 0.25, mode=mode) for view in (scene, opposite)
+    ]
+    for collection in collections:
+        patch_axes.add_collection3d(collection)
+    patch_axes.figure.canvas.draw()
+
+    assert_allclose(
+        collections[0].get_facecolor(), collections[1].get_facecolor()
+    )

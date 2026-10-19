@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Asteroid bodies and reference geometry builders."""
 
-from .core import Body
+from .base import Body
 from .builder import (
     create_single_facet_body,
     create_double_facet_body,

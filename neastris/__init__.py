@@ -2,18 +2,17 @@
 # -*- coding: utf-8 -*-
 
 from .material import (
-    BaseMaterial,
     LambertMaterial,
     LommelSeeligerMaterial,
     LSLMaterial,
 )
 from .facet import Facet
 from .body import Body
-from .scene import BaseScene, ConvexScene, Scene
+from .scene import ConvexScene, Scene
 
 from . import constants, coordinate, geometry
 
-__version__ = '0.6.6'
+__version__ = '0.6.8'
 
 __all__ = [
     'body',
@@ -24,11 +23,9 @@ __all__ = [
     'scene',
     'Body',
     'Facet',
-    'BaseMaterial',
     'LambertMaterial',
     'LommelSeeligerMaterial',
     'LSLMaterial',
-    'BaseScene',
     'ConvexScene',
     'Scene',
 ]

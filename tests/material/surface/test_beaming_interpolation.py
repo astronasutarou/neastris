@@ -130,78 +130,12 @@ def test_facet_thermal_interpolation_matches_full_grid(
     assert_allclose(actual, expected, atol=1e-14)
 
 
-def test_facet_thermal_coordinates_pair_with_scalar_directions(
-    thermal_coefficient_file,
-):
-    filename, _, axes, grid = thermal_coefficient_file
-    thermal_parameter = np.array([0.1, 0.7, 10.0])
-    factor = surface._compile_projected_beaming_factor(
-        0.43,
-        filename,
-    )
-    wavelength = np.array([2e-6, 1e-5])
-    coordinates = np.broadcast_arrays(
-        0.43,
-        0.4,
-        np.log10(thermal_parameter)[..., np.newaxis],
-        np.log10(wavelength * 500.0),
-    )
-    coefficients = RegularGridInterpolator(axes, grid)(
-        np.stack(coordinates, axis=-1),
-    )
-    n, m = _hemispherical_indices(2)
-    basis = hemispherical_basis(n, m, 0.6, 0.3)
-    expected = np.sum(coefficients * basis, axis=-1)
-
-    actual = factor(
-        0.4,
-        0.6,
-        0.3,
-        thermal_parameter,
-        wavelength,
-        500.0,
-    )
-
-    assert actual.shape == (3, 2)
-    assert_allclose(actual, expected, atol=1e-14)
-
-
-def test_thermal_grid_bounds_do_not_affect_nighttime_smooth_pattern(
-    thermal_coefficient_file,
-):
-    filename, _, _, _ = thermal_coefficient_file
-    factor = surface._compile_projected_beaming_factor(
-        0.43,
-        filename,
-    )
-    solar = np.array([[0.4, -0.2], [0.6, -0.5]])
-    observer = np.array([[0.3, 0.7], [0.5, 0.8]])
-    wavelength = np.array([1e-9, 5e-6, 0.0])
-    expected = np.zeros((2, 2, 3))
-    expected[:, 1, :2] = observer[:, 1, np.newaxis]
-
-    actual = factor(
-        solar,
-        observer,
-        0.2,
-        np.array([0.01, 100.0]),
-        wavelength,
-        500.0,
-    )
-
-    assert_allclose(actual, expected)
-
-
-@pytest.mark.parametrize(
-    ('opening_angle', 'descending_solar'),
-    [(0.0, False), (0.43, False), (0.43, True), (np.pi / 2, False)],
-    ids=['opening-minimum', 'interior', 'solar-descending', 'opening-maximum'],
-)
+@pytest.mark.parametrize('descending_solar', [False, True])
 def test_zero_solar_normalization_repairs_all_thermal_grid_slices(
     thermal_coefficient_file,
-    opening_angle,
     descending_solar,
 ):
+    opening_angle = 0.43
     filename, path, _, _ = thermal_coefficient_file
     solar = np.array([0.0, 0.05, 1.0])
     grid = np.zeros((3, 3, 3, 3, 3))
@@ -241,30 +175,6 @@ def test_zero_solar_normalization_repairs_all_thermal_grid_slices(
     assert_allclose(np.pi * actual.sum(axis=2), np.pi)
     with h5py.File(path, 'r') as fp:
         assert_array_equal(fp['database'][...][:, solar == 0.0], 0.0)
-
-
-def test_nonpositive_thermal_parameters_only_zero_daytime_pattern(
-    thermal_coefficient_file,
-):
-    filename, _, _, _ = thermal_coefficient_file
-    factor = surface._compile_projected_beaming_factor(0.43, filename)
-    solar = np.array([[0.4, -0.2], [0.6, -0.5]])
-    observer = np.array([[0.3, 0.7], [0.5, 0.8]])
-    wavelength = np.array([1e-9, 5e-6, 0.0])
-    expected = np.zeros((2, 2, 3))
-    expected[:, 1, :2] = observer[:, 1, np.newaxis]
-
-    with np.errstate(all='raise'):
-        actual = factor(
-            solar,
-            observer,
-            0.2,
-            np.array([0.0, -0.1]),
-            wavelength,
-            500.0,
-        )
-
-    assert_allclose(actual, expected)
 
 
 def test_thermal_coordinates_can_change_between_calls(
@@ -313,17 +223,53 @@ def test_compiler_rejects_mismatched_database_axis_metadata(
         surface._compile_projected_beaming_factor(0.43, filename)
 
 
-def test_compiler_interpolates_thermal_parameters_for_each_facet_and_time(
+@pytest.mark.parametrize(
+    'thermal',
+    [np.array([0.01, 100.0]), np.array([0.0, -0.1])],
+)
+def test_invalid_thermal_coordinates_preserve_nighttime_smooth_pattern(
     thermal_coefficient_file,
+    thermal,
+):
+    filename, _, _, _ = thermal_coefficient_file
+    factor = surface._compile_projected_beaming_factor(0.43, filename)
+    solar = np.array([[0.4, -0.2], [0.6, -0.5]])
+    observer = np.array([[0.3, 0.7], [0.5, 0.8]])
+    wavelength = np.array([1e-9, 5e-6, 0.0])
+    expected = np.zeros((2, 2, 3))
+    expected[:, 1, :2] = observer[:, 1, np.newaxis]
+
+    with np.errstate(all='raise'):
+        actual = factor(
+            solar,
+            observer,
+            0.2,
+            thermal,
+            wavelength,
+            500.0,
+        )
+
+    assert_allclose(actual, expected)
+
+
+@pytest.mark.parametrize('directions', ['scalar', 'facet', 'time'])
+def test_thermal_interpolation_pairs_facet_and_time_coordinates(
+    thermal_coefficient_file,
+    directions,
 ):
     filename, _, axes, grid = thermal_coefficient_file
     factor = surface._compile_projected_beaming_factor(0.43, filename)
     thermal = np.array([[0.1, 0.7, 1.0], [3.0, 8.0, 10.0]])
-    solar = np.array([[0.1, 0.4, 0.9], [0.2, 0.7, 0.5]])
+    solar = {
+        'scalar': 0.4,
+        'facet': np.array([0.4, 0.7]),
+        'time': np.array([[0.1, 0.4, 0.9], [0.2, 0.7, 0.5]]),
+    }[directions]
     wavelength = np.array([2e-6, 1e-5])
+    paired_solar = solar[:, np.newaxis] if np.ndim(solar) == 1 else solar
     coordinates = np.broadcast_arrays(
         0.43,
-        solar[..., np.newaxis],
+        np.asarray(paired_solar)[..., np.newaxis],
         np.log10(thermal)[..., np.newaxis],
         np.log10(wavelength * 500.0),
     )

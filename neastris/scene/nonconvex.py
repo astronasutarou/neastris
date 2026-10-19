@@ -5,15 +5,15 @@
 from __future__ import annotations
 
 from copy import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Self
 
 import numpy as np
 from numpy.typing import NDArray
 
+from ..body import Body
 from ..coordinate import observer_direction, sun_direction
 from ..geometry import Raycaster
-from ..material import BaseMaterial
 from . import thermal
 from .base import BaseScene
 from .fourier import _evaluate_fourier_series, _visibility_fourier_parameters
@@ -139,17 +139,17 @@ class Scene(BaseScene):
         *,
         phase_angle: float,
         pole: tuple[float, float],
-        material: BaseMaterial,
+        body: Body,
     ) -> Self:
         """Return a sampled scene with updated spectra and thermal values."""
+
+        if body._vertices is not self.body._vertices:
+            return replace(self, body=body, pole=pole, phase_angle=phase_angle)
 
         updated = copy(self)
         object.__setattr__(updated, 'phase_angle', phase_angle)
         object.__setattr__(updated, 'pole', pole)
-        if material is not self.body.material:
-            object.__setattr__(
-                updated, 'body', self.body._with_material(material)
-            )
+        object.__setattr__(updated, 'body', body)
 
         pole_changed = pole != self.pole
         if pole_changed:
@@ -161,6 +161,7 @@ class Scene(BaseScene):
             )
             del raycaster
 
+        material = body.material
         previous = self.body.material
         equilibrium_changed = pole_changed or (
             material.albedo != previous.albedo
@@ -168,8 +169,10 @@ class Scene(BaseScene):
         )
         if equilibrium_changed:
             object.__setattr__(updated, '_equilibrium_cache', None)
-        if equilibrium_changed or (
-            material.thermal_inertia != previous.thermal_inertia
+        if (
+            equilibrium_changed
+            or material.thermal_inertia != previous.thermal_inertia
+            or body.rotation_period != self.body.rotation_period
         ):
             object.__setattr__(updated, '_thermal_response_cache', None)
         _ = updated.equilibrium_temperature

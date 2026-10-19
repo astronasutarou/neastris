@@ -47,7 +47,10 @@ def _normalized_thermal_profile(z: NDArray, ds: float, L: float) -> NDArray:
 
 
 def _normalized_thermal_parameter(
-    Γ: float, ε: float, T0: NDArray, ω: float | NDArray,
+    Γ: float,
+    ε: float,
+    T0: NDArray,
+    ω: float | NDArray,
 ):
     """Return the normalized dimensionless thermal parameter Θ.
 
@@ -102,8 +105,11 @@ def _thermal_amplitude(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
     normalized_thermal_parameter = _normalized_thermal_parameter(Γ, ε, T0, ω)
     return np.where(
         T0 > 0,
-        1.0 / hr / np.sqrt(
-            1 + 2 * normalized_thermal_parameter
+        1.0
+        / hr
+        / np.sqrt(
+            1
+            + 2 * normalized_thermal_parameter
             + 2 * normalized_thermal_parameter**2
         ),
         0.0,
@@ -133,7 +139,8 @@ def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
 
     normalized_thermal_parameter = _normalized_thermal_parameter(Γ, ε, T0, ω)
     return np.arctan2(
-        normalized_thermal_parameter, normalized_thermal_parameter + 1,
+        normalized_thermal_parameter,
+        normalized_thermal_parameter + 1,
     )
 
 
