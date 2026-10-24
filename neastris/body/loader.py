@@ -6,21 +6,25 @@ Vertices are Cartesian points in the asteroid's co-rotating frame.
 Each triangular facet references three vertices; adjacent facets can
 share vertices from the same list.
 
-The text format contains three consecutive blocks, with values separated
-by spaces or tabs:
+The counted text format contains three consecutive blocks, with values
+separated by spaces or tabs:
 
-1. ``V N``: integer counts of vertices and facets on the first line.
+1. ``V N``: integer counts of vertices and facets on the first data line.
 2. ``V`` lines of ``x y z``: coordinates of each vertex in order.
 3. ``N`` lines of ``i j k``: three vertex indices per facet. Indices
    refer to the vertex block and range from 1 to ``V``.
 
-For example, a tetrahedron can be represented as::
+Blank lines and lines starting with ``#`` or ``%`` after leading
+whitespace are ignored, including between the data blocks. For example,
+a tetrahedron can be represented as::
 
+    # Four vertices and four triangular facets
     4 4
     0.00 0.00 0.00
     1.00 0.00 0.00
     0.00 1.00 0.00
     0.00 0.00 1.00
+    % Facets use one-based vertex indices
     1 3 2
     1 2 4
     1 4 3
@@ -83,7 +87,7 @@ def _read_damit(
     rows = [
         line.split()
         for line in text.lstrip('\ufeff').splitlines()
-        if line.strip()
+        if line.strip() and not line.lstrip().startswith(('#', '%'))
     ]
     if not rows or len(rows[0]) != 2:
         raise ValueError('DAMIT header must contain vertex and facet counts')

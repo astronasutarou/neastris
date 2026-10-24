@@ -75,6 +75,17 @@ def test_damit_import_reads_current_position_and_accepts_bom_and_blank_lines(
     assert not source.closed
 
 
+def test_damit_import_ignores_comment_and_blank_lines_between_records():
+    separator = '\n  # comment\n\n  % another comment\n'
+    data = '# DAMIT shape model\n% vertex and facet counts\n\n'
+    data += separator.join(SHAPE.splitlines())
+
+    body = Body.from_DAMIT(StringIO(data))
+
+    assert_array_equal(body.vertices(), TRIANGLES)
+    assert_allclose(body.normals(), NORMALS)
+
+
 @pytest.mark.parametrize(
     'matrix',
     [
