@@ -51,20 +51,32 @@ from numpy.typing import NDArray
 
 def _read_damit(
     source: str | Path | IO[str] | IO[bytes],
+    format: str | None = None,
 ) -> tuple[NDArray, NDArray]:
-    """Read DAMIT vertex coordinates and triangular facet indices.
+    """Read a DAMIT text or triangular Wavefront OBJ mesh.
 
     Arguments:
         source (str, Path, or file object):
             Local filename, HTTP(S) URL, Path, or readable text or binary
             file. Supplied files are read from their current position
             and remain open.
+        format (str or None):
+            'txt' or 'obj', case-insensitive, optionally prefixed by a dot.
+            None infers the format from the first nonblank, noncomment
+            line. A leading v or f selects OBJ; otherwise text is used.
 
     Returns:
         tuple[NDArray, NDArray]:
             Vertex coordinates with their original scale and shape (V, 3),
             and zero-based vertex indices with shape (N, 3), in file order.
     """
+
+    if format is not None:
+        if not isinstance(format, str):
+            raise ValueError("format must be 'txt', 'obj', or None")
+        format = format.lower().removeprefix('.')
+        if format not in ('txt', 'obj'):
+            raise ValueError("format must be 'txt', 'obj', or None")
 
     if hasattr(source, 'read'):
         text = source.read()
@@ -84,11 +96,33 @@ def _read_damit(
     if not isinstance(text, str):
         raise TypeError('source must provide text or bytes')
 
-    rows = [
-        line.split()
+    lines = [
+        line.strip()
         for line in text.lstrip('\ufeff').splitlines()
         if line.strip() and not line.lstrip().startswith(('#', '%'))
     ]
+    if format is None:
+        first = lines[0].split()[0] if lines else ''
+        format = 'obj' if first in ('v', 'f') else 'txt'
+    reader = _read_obj if format == 'obj' else _read_txt
+    return reader(lines)
+
+
+def _read_txt(lines: list[str]) -> tuple[NDArray, NDArray]:
+    """Read counted text records describing a triangular DAMIT mesh.
+
+    Arguments:
+        lines (list[str]):
+            Data records with the vertex/facet counts, vertex coordinates,
+            and facet indices. Blank and full-line comments are excluded.
+
+    Returns:
+        tuple[NDArray, NDArray]:
+            Coordinates with shape (V, 3) and zero-based vertex indices
+            with shape (N, 3), preserving their record order.
+    """
+
+    rows = [line.split() for line in lines]
     if not rows or len(rows[0]) != 2:
         raise ValueError('DAMIT header must contain vertex and facet counts')
     try:
@@ -123,3 +157,64 @@ def _read_damit(
     if np.any(indices < 1) or np.any(indices > vertex_count):
         raise ValueError('DAMIT facet indices must lie in [1, vertex_count]')
     return vertices, indices - 1
+
+
+def _read_obj(lines: list[str]) -> tuple[NDArray, NDArray]:
+    """Read vertex and triangular face records from Wavefront OBJ.
+
+    Arguments:
+        lines (list[str]):
+            OBJ records. Only v and f records contribute to the mesh;
+            other records and comments beginning with # are ignored.
+
+    Returns:
+        tuple[NDArray, NDArray]:
+            Coordinates with shape (V, 3) and zero-based vertex indices
+            with shape (N, 3), preserving vertex order and face winding.
+    """
+
+    vertices, indices = [], []
+    for line in lines:
+        row = line.partition('#')[0].split()
+        if not row:
+            continue
+        if row[0] == 'v':
+            if len(row) != 4:
+                raise ValueError('OBJ vertex rows must have three coordinates')
+            try:
+                vertex = [float(value) for value in row[1:]]
+            except ValueError as error:
+                raise ValueError(
+                    'OBJ vertex coordinates must be numeric'
+                ) from error
+            if not np.all(np.isfinite(vertex)):
+                raise ValueError('OBJ vertex coordinates must be finite')
+            vertices.append(vertex)
+        elif row[0] == 'f':
+            if len(row) != 4:
+                raise ValueError('OBJ faces must have three vertex references')
+            try:
+                references = [
+                    int(value.partition('/')[0]) for value in row[1:]
+                ]
+            except ValueError as error:
+                raise ValueError(
+                    'OBJ facet indices must be integers'
+                ) from error
+            face = [
+                value - 1 if value > 0 else len(vertices) + value
+                for value in references
+            ]
+            if 0 in references or any(
+                value < 0 or value >= len(vertices) for value in face
+            ):
+                raise ValueError(
+                    'OBJ facet indices must reference existing vertices'
+                )
+            indices.append(face)
+    if len(vertices) < 3 or not indices:
+        raise ValueError('OBJ requires at least 3 vertices and 1 facet')
+    return (
+        np.asarray(vertices, dtype=np.float64),
+        np.asarray(indices, dtype=np.int64),
+    )
