@@ -92,6 +92,17 @@ def test_explicit_format_selects_the_mesh_parser(data, format):
     assert_array_equal(indices, [[0, 1, 2]])
 
 
+def test_explicit_obj_format_accepts_metadata_before_vertex_records():
+    data = 'o asteroid\nmtllib ignored.mtl\n' + OBJ
+    data += 'vt 0 0\nvn 0 0 1\nusemtl ignored\n'
+
+    with pytest.raises(ValueError):
+        _read_damit(StringIO(data))
+    body = Body.from_DAMIT(StringIO(data), format='obj')
+
+    assert_array_equal(body.vertices(), VERTICES[np.newaxis, ...])
+
+
 def test_unknown_mesh_format_is_rejected():
     with pytest.raises(ValueError, match='format'):
         _read_damit(StringIO(OBJ), format='ply')

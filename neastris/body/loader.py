@@ -30,15 +30,38 @@ a tetrahedron can be represented as::
     1 4 3
     2 3 4
 
-Facet vertices are ordered counterclockwise when viewed from outside
-the body, defining outward surface normals.
+Wavefront OBJ describes the same geometry with ``v x y z`` vertex
+records and ``f i j k`` triangular face records, without a counts header::
 
-Coordinate units are not specified in the text. DAMIT model metadata
+    # Three vertices and one triangular facet
+    v 0.00 0.00 0.00
+    v 1.00 0.00 0.00
+    v 0.00 1.00 0.00
+    f 1 2 3
+
+Only ``v`` and ``f`` records are read; other OBJ records are ignored.
+Vertex records must contain exactly three Cartesian coordinates, and
+faces must be triangles. Polygon triangulation is not performed.
+Positive face indices are one-based; negative indices count backwards
+from the vertices defined before that face, with -1 referring to the
+most recent vertex. Slash-separated references such as ``i/j/k`` and
+``i//k`` use only the vertex index. Texture coordinates and stored
+normals are ignored. OBJ comments beginning with ``#`` may occupy a
+whole line or follow a record.
+
+With format=None, the first nonblank, noncomment line selects OBJ if
+its first token is ``v`` or ``f``; otherwise the counted text format is
+used. File extensions do not affect detection. Specify format='obj'
+when an OBJ starts with another record, such as ``o`` or ``g``.
+
+Facet vertices are ordered counterclockwise when viewed from outside
+the body, defining outward surface normals. Their order is preserved.
+Coordinate units are not specified in either format. DAMIT model metadata
 distinguishes shapes normalized to unit volume from shapes calibrated
 to physical sizes in kilometers.
 
 On the DAMIT website, these models are provided in files named
-``shape.txt``. See https://damit.cuni.cz/pages/documentation.
+``shape.txt`` and ``shape.obj``. See https://damit.cuni.cz/pages/documentation.
 """
 
 from pathlib import Path

@@ -177,11 +177,14 @@ class Body:
             (0.0, 1.0, 0.0),
             (0.0, 0.0, 1.0),
         ),
+        *,
+        format: str | None = None,
     ) -> Self:
-        """Load a triangular body from a DAMIT shape file.
+        """Load a triangular body from DAMIT text or Wavefront OBJ.
 
-        The first record gives vertex and facet counts, followed by xyz
-        vertex coordinates and three one-based vertex indices per facet.
+        Text meshes contain vertex/facet counts followed by xyz vertices
+        and triangular indices. OBJ meshes use v and triangular f records.
+        Blank lines and full-line comments beginning with # or % are ignored.
         Coordinates retain the file's scale; transform_matrix can scale
         them to meters. Facet order and surface-normal orientation are
         preserved, including under reflections.
@@ -199,6 +202,11 @@ class Body:
                 Finite, nonsingular matrix M with shape (3, 3), mapping
                 file coordinates v to M @ v in the initial model frame.
                 Defaults to the identity matrix.
+            format (str or None):
+                'txt' or 'obj', case-insensitive, optionally prefixed by
+                a dot. Keyword-only; None infers the format from the first
+                nonblank, noncomment line, independently of the filename.
+                Specify 'obj' for files starting with OBJ metadata records.
 
         Returns:
             Body:
@@ -215,7 +223,7 @@ class Body:
         if orientation == 0:
             raise ValueError('transform_matrix must be nonsingular')
 
-        vertices, indices = _read_damit(source)
+        vertices, indices = _read_damit(source, format=format)
         triangles = (vertices @ matrix.T)[indices]
         if orientation < 0:
             triangles = triangles[:, ::-1, :]
