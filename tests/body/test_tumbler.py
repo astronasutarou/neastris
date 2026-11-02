@@ -44,3 +44,25 @@ def test_period_ratio_approximation_respects_denominator_bound():
         approximate_period_ratio(
             1.5, max_denominator=1, phase_tolerance=1e-10
         )
+
+
+def test_tumbling_attitude_preserves_rotation_and_momentum(axis_facets):
+    body = TumblingBody(
+        axis_facets, 120.0, 12.0, inertia_tensor=INERTIA,
+        max_denominator=10, phase_tolerance=1e-8,
+    )
+    rotation = body._rotation_matrix(3.0)
+    assert_allclose(rotation.T @ rotation, np.eye(3), atol=1e-12)
+    assert_allclose(body._rotation_matrix(12.0), np.eye(3), atol=1e-10)
+
+    step = 1e-5
+    derivative = (
+        body._rotation_matrix(step) - body._rotation_matrix(-step)
+    ) / (2 * step)
+    omega = derivative[[2, 0, 1], [1, 2, 0]]
+    momentum = INERTIA @ omega
+    assert_allclose(momentum[:2], 0.0, atol=1e-9)
+    assert momentum[2] > 0.0
+
+    updated = body._with_updated_params(rotation_period=24.0)
+    assert_allclose(updated._rotation_matrix(6.0), rotation, atol=1e-12)
