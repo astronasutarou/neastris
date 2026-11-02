@@ -16,7 +16,7 @@ from ..facet import Facet
 from ..geometry import fibonacci_sphere, random_convex_shape, tessellation
 from ..material import BaseMaterial, LambertMaterial
 from .base import Body
-from .tumbler import TumblingBody
+from .tumbler import TumblingBody, _validate_inertia_tensor
 
 __all__ = [
     'create_single_facet_body',
@@ -358,14 +358,19 @@ def create_tumbling_body(
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
+    inertia_tensor: ArrayLike = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    ),
     max_denominator: int = 100,
     phase_tolerance: float = 1e-6,
 ) -> TumblingBody:
     """Return a transformed Fibonacci sphere with free rigid-body rotation.
 
-    Mass properties follow an isotropic reference sphere transformed by
-    the same matrix as its surface. Angular momentum points along model
-    +z, and the input geometry defines the orientation at t = 0.
+    The reference inertia is deformed by the same matrix as the surface,
+    preserving total mass. Angular momentum points along model +z, and
+    the transformed geometry defines the orientation at t = 0.
     Unspecified material properties use the material class defaults.
 
     Arguments:
@@ -383,6 +388,10 @@ def create_tumbling_body(
             Finite, nonsingular matrix M with shape (3, 3), mapping
             reference column vectors v to M @ v in the initial model
             frame. Keyword-only; defaults to the identity matrix.
+        inertia_tensor (ArrayLike):
+            Physical central inertia tensor before transformation, with
+            shape (3, 3), expressed in the reference geometry coordinates.
+            Keyword-only; defaults to the identity matrix.
         max_denominator (int):
             Maximum denominator n in the component-period ratio m:n.
             Keyword-only; defaults to 100.
@@ -393,7 +402,7 @@ def create_tumbling_body(
     Returns:
         TumblingBody:
             A closed, outward-oriented triangular body with transformed
-            spherical mass properties and angular momentum along +z.
+            reference mass properties and angular momentum along +z.
     """
 
     matrix = np.asarray(transform_matrix, dtype=np.float64)
@@ -405,6 +414,15 @@ def create_tumbling_body(
     if orientation == 0:
         raise ValueError('transform_matrix must be nonsingular')
 
+    reference_inertia = _validate_inertia_tensor(inertia_tensor)
+    identity = np.eye(3)
+    second_moment = (
+        0.5 * np.trace(reference_inertia) * identity - reference_inertia
+    )
+    second_moment = matrix @ second_moment @ matrix.T
+    second_moment = (second_moment + second_moment.T) / 2.0
+    transformed_inertia = np.trace(second_moment) * identity - second_moment
+
     body = create_spherical_body(
         nside,
         thermal_inertia,
@@ -412,15 +430,11 @@ def create_tumbling_body(
         material=material,
         transform_matrix=matrix,
     )
-    second_moment = matrix @ matrix.T
-    inertia_tensor = 0.5 * (
-        np.trace(second_moment) * np.eye(3) - second_moment
-    )
     return TumblingBody(
         facets=body.facets,
         material=body.material,
         rotation_period=body.rotation_period,
-        inertia_tensor=inertia_tensor,
+        inertia_tensor=transformed_inertia,
         max_denominator=max_denominator,
         phase_tolerance=phase_tolerance,
     )

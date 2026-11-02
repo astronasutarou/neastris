@@ -18,6 +18,33 @@ from .base import Body
 __all__ = ['TumblingBody', 'approximate_period_ratio']
 
 
+def _validate_inertia_tensor(inertia_tensor: ArrayLike) -> NDArray:
+    """Return a copied, read-only physical inertia tensor.
+
+    Arguments:
+        inertia_tensor (ArrayLike):
+            Symmetric, positive-definite central inertia with shape (3, 3).
+
+    Returns:
+        NDArray:
+            Finite tensor whose principal moments satisfy triangle bounds.
+    """
+
+    tensor = np.array(inertia_tensor, dtype=np.float64, copy=True)
+    if tensor.shape != (3, 3) or not np.all(np.isfinite(tensor)):
+        raise ValueError('inertia_tensor must be a finite (3, 3) matrix')
+    if not np.allclose(tensor, tensor.T, rtol=1e-12, atol=0.0):
+        raise ValueError('inertia_tensor must be symmetric')
+    tensor = (tensor + tensor.T) / 2.0
+    moments = np.linalg.eigvalsh(tensor)
+    if moments[0] <= 0.0:
+        raise ValueError('inertia_tensor must be positive definite')
+    if moments[2] > moments[0] + moments[1] + 1e-12 * moments[2]:
+        raise ValueError('principal moments must satisfy triangle bounds')
+    tensor.setflags(write=False)
+    return tensor
+
+
 def _calculate_period_ratio(inertia_tensor: NDArray) -> float:
     """Return the rotation-to-precession period ratio in the S-convention.
 
@@ -208,6 +235,7 @@ def _compile_rotation(
         )
     a1 = np.sqrt((q - 1.0) / (r1 * (1.0 - r1)))
     a3 = np.sqrt((1.0 - r1 * q) / (1.0 - r1))
+
     sam = q < 1.0 / r2
     if sam:
         frequency = np.copysign(
@@ -359,18 +387,7 @@ class TumblingBody(Body):
         """Initialize immutable geometry and body-fixed inertia."""
 
         super().__post_init__()
-        tensor = np.array(self.inertia_tensor, dtype=np.float64, copy=True)
-        if tensor.shape != (3, 3) or not np.all(np.isfinite(tensor)):
-            raise ValueError('inertia_tensor must be a finite (3, 3) matrix')
-        if not np.allclose(tensor, tensor.T, rtol=1e-12, atol=0.0):
-            raise ValueError('inertia_tensor must be symmetric')
-        tensor = (tensor + tensor.T) / 2.0
-        moments = np.linalg.eigvalsh(tensor)
-        if moments[0] <= 0.0:
-            raise ValueError('inertia_tensor must be positive definite')
-        if moments[2] > moments[0] + moments[1] + 1e-12 * moments[2]:
-            raise ValueError('principal moments must satisfy triangle bounds')
-        tensor.setflags(write=False)
+        tensor = _validate_inertia_tensor(self.inertia_tensor)
         object.__setattr__(self, 'inertia_tensor', tensor)
 
         maximum, tolerance = _validate_period_search(
@@ -378,6 +395,7 @@ class TumblingBody(Body):
         )
         object.__setattr__(self, 'max_denominator', maximum)
         object.__setattr__(self, 'phase_tolerance', tolerance)
+
         principal = np.linalg.norm(tensor[:2, 2]) <= (
             32.0 * np.finfo(float).eps * np.linalg.norm(tensor[:, 2])
         )
@@ -387,6 +405,7 @@ class TumblingBody(Body):
         )
         object.__setattr__(self, '_period_ratio', ratio)
         object.__setattr__(self, '_period_ratio_fraction', fraction)
+
         attitude, component_period = _compile_rotation(tensor)
         denominator = 1 if fraction is None else fraction[1]
         object.__setattr__(self, '_attitude_function', attitude)

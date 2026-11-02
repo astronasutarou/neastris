@@ -88,3 +88,27 @@ def test_tumbling_builder_transforms_sphere_and_inertia():
     assert_allclose(body.inertia_tensor, INERTIA, atol=1e-14)
     assert body.material == sphere.material
     assert body.rotation_period == 23.0
+
+
+def test_tumbling_builder_deforms_a_reference_inertia_tensor():
+    reference = np.array([[3.0, 0.0, 0.0],
+                          [0.0, 4.36, -0.48],
+                          [0.0, -0.48, 4.64]])
+    initial_axes = np.array([[1.0, 0.0, 0.0],
+                             [0.0, 0.8, -0.6],
+                             [0.0, 0.6, 0.8]])
+    tilt = np.array([[0.8, 0.0, 0.6],
+                     [0.0, 1.0, 0.0],
+                     [-0.6, 0.0, 0.8]])
+    stretch = np.diag([1.0 / np.sqrt(3.0),
+                       1.0 / np.sqrt(2.0),
+                       1.0 / np.sqrt(2.0)])
+    matrix = tilt @ stretch @ initial_axes.T
+    body = create_tumbling_body(
+        5, 170.0, 23.0, material=LambertMaterial,
+        transform_matrix=matrix, inertia_tensor=reference,
+        max_denominator=10, phase_tolerance=1e-8,
+    )
+
+    assert_allclose(body.inertia_tensor, 2.0 * INERTIA, atol=1e-14)
+    assert body.period_ratio_fraction == (5, 1)
