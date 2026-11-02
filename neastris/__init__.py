@@ -12,7 +12,7 @@ from .scene import ConvexScene, Scene
 
 from . import constants, coordinate, geometry
 
-__version__ = '0.6.9'
+__version__ = '0.6.10'
 
 __all__ = [
     'body',

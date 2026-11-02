@@ -349,7 +349,7 @@ class TumblingBody(Body):
     closing-angle tolerance. The trajectory retains this small mismatch
     rather than resetting the attitude at each common period.
 
-    Scene heating calculations require a separate extension for tumbling.
+    Use Scene to evaluate heating over the common rotation period.
 
     Arguments:
         facets (Sequence[Facet]):
