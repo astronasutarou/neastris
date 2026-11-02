@@ -372,8 +372,8 @@ class TumblingBody(Body):
     """
 
     inertia_tensor: ArrayLike = field(kw_only=True)
-    max_denominator: int = field(default=100, kw_only=True)
-    phase_tolerance: float = field(default=1e-6, kw_only=True)
+    max_denominator: int = field(default=5, kw_only=True)
+    phase_tolerance: float = field(default=1e-2, kw_only=True)
     _attitude_function: Callable[[float], NDArray] = field(
         init=False, repr=False,
     )

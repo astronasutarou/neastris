@@ -363,8 +363,8 @@ def create_tumbling_body(
         (0.0, 1.0, 0.0),
         (0.0, 0.0, 1.0),
     ),
-    max_denominator: int = 100,
-    phase_tolerance: float = 1e-6,
+    max_denominator: int = 5,
+    phase_tolerance: float = 1e-2,
 ) -> TumblingBody:
     """Return a transformed Fibonacci sphere with free rigid-body rotation.
 
