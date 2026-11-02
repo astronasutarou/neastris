@@ -3,6 +3,7 @@
 """Asteroid bodies and reference geometry builders."""
 
 from .base import Body
+from .tumbler import TumblingBody
 from .builder import (
     create_single_facet_body,
     create_double_facet_body,
@@ -15,6 +16,7 @@ from .builder import (
 
 __all__ = [
     'Body',
+    'TumblingBody',
     'create_single_facet_body',
     'create_double_facet_body',
     'create_pyramid_body',
