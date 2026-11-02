@@ -11,14 +11,28 @@ from typing import Self
 import numpy as np
 from numpy.typing import NDArray
 
-from ..body import Body
-from ..coordinate import observer_direction, sun_direction
+from ..body import Body, TumblingBody
 from ..geometry import Raycaster
 from . import thermal
 from .base import BaseScene
 from .fourier import _evaluate_fourier_series, _visibility_fourier_parameters
 
 __all__ = ['Scene']
+
+
+def _same_rotation(body: Body, previous: Body) -> bool:
+    """Return whether normalized rotation can share directional spectra."""
+
+    if body is previous:
+        return True
+    if type(body) is Body and type(previous) is Body:
+        return True
+    if type(body) is TumblingBody and type(previous) is TumblingBody:
+        return (
+            body._attitude_function is previous._attitude_function
+            and body._dimensionless_period == previous._dimensionless_period
+        )
+    return False
 
 
 def _compute_directional_parameters(
@@ -32,7 +46,7 @@ def _compute_directional_parameters(
         raycaster (Raycaster):
             Raycaster for the body's initial model geometry.
         directions (NDArray):
-            Model-frame unit directions at uniformly spaced spin phases,
+            Model-frame unit directions at uniformly spaced sampling times,
             with shape (P, 3). P must be at least 2*expansion_order + 1.
 
     Returns:
@@ -64,12 +78,15 @@ class Scene(BaseScene):
     Solar and observer projections use truncated Fourier series bounded
     to [0, 1].
     Thermal coupling uses facet centroids and binary mutual visibility.
+    Body rotation is sampled over body.rotation_period; for TumblingBody
+    this is the common period of its rotation components. Its accepted
+    closing-angle mismatch makes the periodic forcing an approximation.
     Other arguments are the same as BaseScene.
 
     Arguments:
         n_sampling (int):
-            Positive number of uniformly spaced spin phases over one
-            rotation, excluding the repeated endpoint. Must be at least
+            Positive number of uniformly spaced times over one body
+            period, excluding the repeated endpoint. Must be at least
             2 * expansion_order + 1. Keyword-only; defaults to 360.
     """
 
@@ -106,6 +123,42 @@ class Scene(BaseScene):
         _ = self.equilibrium_temperature
         self._thermal_response_parameters()
 
+    def _model_directions(
+        self, t: float | NDArray, directions: NDArray
+    ) -> NDArray:
+        """Transform external directions into the initial body frame.
+
+        Arguments:
+            t (float or NDArray):
+                Finite sampling times in seconds, as a scalar or a
+                one-dimensional array.
+            directions (NDArray):
+                External-frame unit directions with shape (D, 3).
+
+        Returns:
+            NDArray:
+                Body-frame directions with shape (T, D, 3), where T is
+                the number of sampling times. Scalar input gives T = 1.
+        """
+
+        times = np.atleast_1d(np.asarray(t, dtype=np.float64))
+        if times.ndim != 1 or not np.all(np.isfinite(times)):
+            raise ValueError(
+                't must be a finite scalar or one-dimensional array'
+            )
+        rotations = np.asarray([
+            self.body._rotation_matrix(time) for time in times
+        ]).reshape(times.size, 3, 3)
+        return np.einsum(
+            'di,tij->tdj', directions @ self._rotation_matrix, rotations
+        )
+
+    def _direction_mu(self, t: float | NDArray, direction: NDArray) -> NDArray:
+        """Return signed incidence cosines toward an external direction."""
+
+        directions = self._model_directions(t, direction[np.newaxis, ...])
+        return self.body._normals @ directions[:, 0, :].T
+
     def _initialize_directional_parameters(
         self, raycaster: Raycaster, *, include_solar: bool
     ) -> None:
@@ -119,17 +172,23 @@ class Scene(BaseScene):
                 projection.
         """
 
-        spin_phase = np.linspace(0, 2 * np.pi, self.n_sampling, endpoint=False)
+        times = (
+            self.body.rotation_period * np.arange(self.n_sampling)
+            / self.n_sampling
+        )
+        directions = self._model_directions(
+            times, np.array([self.sun_direction, self.observer_direction])
+        )
         if include_solar:
             coeff, phase = _compute_directional_parameters(
-                self, raycaster, sun_direction(spin_phase, self.pole)
+                self, raycaster, directions[:, 0, :]
             )
             object.__setattr__(self, '_thermal_input_coefficients', coeff)
             object.__setattr__(self, '_thermal_input_phase', phase)
         coeff, phase = _compute_directional_parameters(
             self,
             raycaster,
-            observer_direction(spin_phase, self.pole, self.phase_angle),
+            directions[:, 1, :],
         )
         object.__setattr__(self, '_observer_visibility_coefficients', coeff)
         object.__setattr__(self, '_observer_visibility_phase', phase)
@@ -152,18 +211,19 @@ class Scene(BaseScene):
         object.__setattr__(updated, 'body', body)
 
         pole_changed = pole != self.pole
+        heating_changed = pole_changed or not _same_rotation(body, self.body)
         if pole_changed:
             BaseScene.__post_init__(updated)
-        if pole_changed or phase_angle != self.phase_angle:
+        if heating_changed or phase_angle != self.phase_angle:
             raycaster = Raycaster(updated.body.vertices())
             updated._initialize_directional_parameters(
-                raycaster, include_solar=pole_changed
+                raycaster, include_solar=heating_changed
             )
             del raycaster
 
         material = body.material
         previous = self.body.material
-        equilibrium_changed = pole_changed or (
+        equilibrium_changed = heating_changed or (
             material.albedo != previous.albedo
             or material.effective_emissivity != previous.effective_emissivity
         )

@@ -247,13 +247,13 @@ class Body:
 
     @property
     def rotation_frequency(self) -> float:
-        """The spin frequency in Hz, equal to 1 / rotation_period."""
+        """The fundamental frequency in Hz, equal to 1 / rotation_period."""
 
         return 1.0 / self.rotation_period
 
     @property
     def angular_frequency(self) -> float:
-        """The spin angular frequency in rad/s, equal to 2 pi / period."""
+        """The fundamental angular frequency, 2 pi / period, in rad/s."""
 
         return 2.0 * np.pi / self.rotation_period
 
@@ -279,10 +279,11 @@ class Body:
         return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
     def normals(self, t: float = 0.0) -> NDArray:
-        """Return normals rotated about +z in the model coordinate frame.
+        """Return rotated facet normals in the model reference frame.
 
-        Positive rotation takes model +x toward +y. The Scene pole is
-        applied by Scene.normals, which returns external-frame normals.
+        Body rotates about +z, taking +x toward +y. Subclasses can
+        provide other rotation laws. Scene.normals applies the Scene pole
+        and returns external-frame normals.
 
         Arguments:
             t (float):
@@ -299,7 +300,7 @@ class Body:
         return self._normals @ self._rotation_matrix(t).T
 
     def vertices(self, t: float = 0.0) -> NDArray:
-        """Return vertices rotated about +z in the model coordinate frame.
+        """Return rotated facet vertices in the model reference frame.
 
         Arguments:
             t (float):
