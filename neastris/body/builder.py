@@ -16,6 +16,7 @@ from ..facet import Facet
 from ..geometry import fibonacci_sphere, random_convex_shape, tessellation
 from ..material import BaseMaterial, LambertMaterial
 from .base import Body
+from .tumbler import TumblingBody
 
 __all__ = [
     'create_single_facet_body',
@@ -23,6 +24,7 @@ __all__ = [
     'create_pyramid_body',
     'create_concave_body',
     'create_spherical_body',
+    'create_tumbling_body',
     'create_binary_body',
     'create_random_convex_body',
 ]
@@ -343,6 +345,85 @@ def create_spherical_body(
     if nside < 2:
         raise ValueError('nside must be at least 2')
     return np.asarray(tessellation(points @ np.asarray(transform_matrix).T))
+
+
+def create_tumbling_body(
+    nside: int,
+    thermal_inertia: float = 100.0,
+    rotation_period: float = 100.0,
+    *,
+    material: type[BaseMaterial] = LambertMaterial,
+    transform_matrix: ArrayLike = (
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    ),
+    max_denominator: int = 100,
+    phase_tolerance: float = 1e-6,
+) -> TumblingBody:
+    """Return a transformed Fibonacci sphere with free rigid-body rotation.
+
+    Mass properties follow an isotropic reference sphere transformed by
+    the same matrix as its surface. Angular momentum points along model
+    +z, and the input geometry defines the orientation at t = 0.
+    Unspecified material properties use the material class defaults.
+
+    Arguments:
+        nside (int):
+            Number of reference points on each side of the equator.
+            Must be at least 2; the total is 2 * nside + 1 vertices.
+        thermal_inertia (float):
+            Thermal inertia in J/(m²·K·s^0.5). Defaults to 100.0.
+        rotation_period (float):
+            Finite, positive common period in seconds. Defaults to 100.0.
+        material (type[BaseMaterial]):
+            Material class instantiated with thermal_inertia. Keyword-only;
+            defaults to LambertMaterial.
+        transform_matrix (ArrayLike):
+            Finite, nonsingular matrix M with shape (3, 3), mapping
+            reference column vectors v to M @ v in the initial model
+            frame. Keyword-only; defaults to the identity matrix.
+        max_denominator (int):
+            Maximum denominator n in the component-period ratio m:n.
+            Keyword-only; defaults to 100.
+        phase_tolerance (float):
+            Allowed angular mismatch in radians after the common period.
+            Keyword-only; defaults to 1e-6.
+
+    Returns:
+        TumblingBody:
+            A closed, outward-oriented triangular body with transformed
+            spherical mass properties and angular momentum along +z.
+    """
+
+    matrix = np.asarray(transform_matrix, dtype=np.float64)
+    if matrix.shape != (3, 3):
+        raise ValueError('transform_matrix must have shape (3, 3)')
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError('transform_matrix must contain finite values')
+    orientation, _ = np.linalg.slogdet(matrix)
+    if orientation == 0:
+        raise ValueError('transform_matrix must be nonsingular')
+
+    body = create_spherical_body(
+        nside,
+        thermal_inertia,
+        rotation_period,
+        material=material,
+        transform_matrix=matrix,
+    )
+    second_moment = matrix @ matrix.T
+    inertia_tensor = 0.5 * (
+        np.trace(second_moment) * np.eye(3) - second_moment
+    )
+    return TumblingBody(
+        facets=body.facets,
+        material=body.material,
+        rotation_period=body.rotation_period,
+        inertia_tensor=inertia_tensor,
+        max_denominator=max_denominator,
+        phase_tolerance=phase_tolerance,
+    )
 
 
 @_body_builder

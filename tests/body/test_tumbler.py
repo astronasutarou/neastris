@@ -4,8 +4,10 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from neastris import TumblingBody
-from neastris.body import approximate_period_ratio
+from neastris import LambertMaterial, TumblingBody
+from neastris.body import (
+    approximate_period_ratio, create_spherical_body, create_tumbling_body,
+)
 
 
 INERTIA = np.array([[0.84, 0.0, 0.12],
@@ -66,3 +68,23 @@ def test_tumbling_attitude_preserves_rotation_and_momentum(axis_facets):
 
     updated = body._with_updated_params(rotation_period=24.0)
     assert_allclose(updated._rotation_matrix(6.0), rotation, atol=1e-12)
+
+
+def test_tumbling_builder_transforms_sphere_and_inertia():
+    tilt = np.array([[0.8, 0.0, 0.6],
+                     [0.0, 1.0, 0.0],
+                     [-0.6, 0.0, 0.8]])
+    matrix = tilt @ np.diag([1.0, 1.0, np.sqrt(0.5)])
+    body = create_tumbling_body(
+        5, 170.0, 23.0, material=LambertMaterial,
+        transform_matrix=matrix, max_denominator=10, phase_tolerance=1e-8,
+    )
+    sphere = create_spherical_body(
+        5, 170.0, 23.0, material=LambertMaterial, transform_matrix=matrix,
+    )
+
+    assert isinstance(body, TumblingBody)
+    assert_allclose(body.vertices(0.0), sphere.vertices(0.0), atol=1e-14)
+    assert_allclose(body.inertia_tensor, INERTIA, atol=1e-14)
+    assert body.material == sphere.material
+    assert body.rotation_period == 23.0
