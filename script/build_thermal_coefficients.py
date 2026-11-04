@@ -3,11 +3,12 @@
 """Generate normalized crater intensity coefficients in HDF5 format.
 
 The database dataset has shape (Ng, Ns, Nt, Nw, B), with axes corresponding
-to opening_angle, solar_mu, log_thermal_parameter, log_lambda_T, and the
+to opening_angle, solar_mu, log_coupling_coefficient, log_lambda_T, and the
 cosine-basis coefficients. Coefficients are ordered by degree and then
 order. Separate datasets store all four coordinate grids. The
-log_thermal_parameter dataset stores log10 of the model's
-normalized_thermal_parameter.
+log_coupling_coefficient dataset stores log10 of the model's
+coupling_coefficient, Gamma * sqrt(omega/2)
+/ (emissivity * SIGMA_SB * T_SS**3).
 The subsurface_temperature_ratio option specifies a fixed dimensionless
 model parameter, recorded as an HDF5 file attribute.
 """
@@ -44,7 +45,7 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
     Arguments:
         task (tuple):
             Grid indices, (opening_angle, solar_mu,
-            normalized_thermal_parameter), and sampled observer cosines
+            coupling_coefficient), and sampled observer cosines
             and azimuths.
         config (dict):
             Wavelength-temperature products, fixed material parameters,
@@ -56,13 +57,13 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
     """
 
     index, parameters, mu, phi = task
-    opening_angle, solar_mu, normalized_thermal_parameter = parameters
+    opening_angle, solar_mu, coupling_coefficient = parameters
     crater = SphericalCrater(
         solar_mu,
         opening_angle,
         config['albedo'],
         config['emissivity'],
-        normalized_thermal_parameter,
+        coupling_coefficient,
         config['subsurface_temperature_ratio'],
     )
     intensity = crater.intensity(
@@ -90,8 +91,8 @@ def _build_database(grids: tuple, config: dict, workers: int) -> np.ndarray:
 
     Arguments:
         grids (tuple):
-            Grids of opening angle, solar incidence cosine, and normalized
-            thermal parameter, in that order.
+            Grids of opening angle, solar incidence cosine, and crater
+            coupling coefficient, in that order.
         config (dict):
             Fixed model, wavelength, sampling, and expansion settings.
         workers (int):
@@ -254,17 +255,17 @@ if __name__ == '__main__':
         help='range of log10 λT term grid (min max)',
     )
     parser.add_argument(
-        '--num_log_thermal_parameter_grid',
+        '--num_log_coupling_coefficient_grid',
         type=int,
         default=11,
-        help='number of grid points for log10 thermal parameter',
+        help='number of grid points for log10 coupling coefficient',
     )
     parser.add_argument(
-        '--range_log_thermal_parameter_grid',
+        '--range_log_coupling_coefficient_grid',
         type=float,
         nargs=2,
         default=(-2.0, 2.0),
-        help='range of log10 thermal parameter grid (min max)',
+        help='range of log10 coupling coefficient grid (min max)',
     )
 
     parser.add_argument(
@@ -287,9 +288,9 @@ if __name__ == '__main__':
     lambda_T = np.logspace(
         *args.range_wavelength_grid, num=args.num_wavelength_grid
     )
-    normalized_thermal_parameter = np.logspace(
-        *args.range_log_thermal_parameter_grid,
-        num=args.num_log_thermal_parameter_grid,
+    coupling_coefficient = np.logspace(
+        *args.range_log_coupling_coefficient_grid,
+        num=args.num_log_coupling_coefficient_grid,
     )
 
     albedo, emissivity = 0.1, 0.9
@@ -305,7 +306,7 @@ if __name__ == '__main__':
         'seed': args.seed,
     }
     database = _build_database(
-        (opening_angle, solar_mu, normalized_thermal_parameter),
+        (opening_angle, solar_mu, coupling_coefficient),
         config,
         args.workers,
     )
@@ -320,7 +321,7 @@ if __name__ == '__main__':
         data.attrs['axes'] = (
             'opening_angle',
             'solar_mu',
-            'log_thermal_parameter',
+            'log_coupling_coefficient',
             'log_lambda_T',
             'coefficients',
         )
@@ -339,8 +340,8 @@ if __name__ == '__main__':
             shuffle=True,
         ).attrs['units'] = 'rad'
         output.create_dataset(
-            'log_thermal_parameter',
-            data=np.log10(normalized_thermal_parameter),
+            'log_coupling_coefficient',
+            data=np.log10(coupling_coefficient),
             compression='gzip',
             shuffle=True,
         ).attrs['units'] = 'Log10 dimensionless'

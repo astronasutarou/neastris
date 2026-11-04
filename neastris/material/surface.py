@@ -88,9 +88,11 @@ def _compile_projected_beaming_factor(
             *solar_mu*:
                 Dimensionless solar incidence cosines with shape (Ns,),
                 defining the second database axis.
-            *log_thermal_parameter*:
-                Base-10 logarithms of dimensionless thermal parameters
-                with shape (Nt,), defining the third database axis.
+            *log_coupling_coefficient*:
+                Base-10 logarithms of crater coupling coefficients
+                Gamma * sqrt(omega/2) / (emissivity * SIGMA_SB * T_SS**3),
+                including any applied beaming-strength scaling, with shape
+                (Nt,), defining the third database axis.
             *log_lambda_T*:
                 Base-10 logarithms of wavelength-temperature products
                 in m K with shape (Nw,), defining the fourth database
@@ -101,7 +103,7 @@ def _compile_projected_beaming_factor(
                 Real cosine hemispherical expansion coefficients of
                 g = mu_obs * beaming_factor with shape (Ng, Ns, Nt, Nw, B).
                 Each database[i, j, k, l, :] corresponds to opening_angle[i],
-                solar_mu[j], log_thermal_parameter[k], and log_lambda_T[l].
+                solar_mu[j], log_coupling_coefficient[k], and log_lambda_T[l].
                 The final axis is ordered by degree n and then order m,
                 with 0 <= m <= n <= maximum_degree and
                 B = (maximum_degree + 1) * (maximum_degree + 2) / 2.
@@ -117,7 +119,7 @@ def _compile_projected_beaming_factor(
     Returns:
         Callable:
             A function of solar_mu, observer_mu, relative_azimuth,
-            thermal_parameter, wavelength, and subsolar_temperature.
+            coupling_coefficient, wavelength, and subsolar_temperature.
             Its first axis represents facets and its final axis represents
             wavelengths.
     """
@@ -125,7 +127,7 @@ def _compile_projected_beaming_factor(
     axis_names = (
         'opening_angle',
         'solar_mu',
-        'log_thermal_parameter',
+        'log_coupling_coefficient',
         'log_lambda_T',
     )
     resource = files('neastris.material').joinpath('data', srcfile)
@@ -142,7 +144,7 @@ def _compile_projected_beaming_factor(
             ):
                 raise ValueError(
                     'database axes must be opening_angle, solar_mu, '
-                    'log_thermal_parameter, log_lambda_T, coefficients.',
+                    'log_coupling_coefficient, log_lambda_T, coefficients.',
                 )
             axes = tuple(fp[name][...] for name in axis_names)
 
@@ -169,7 +171,7 @@ def _compile_projected_beaming_factor(
         solar_mu: float | NDArray,
         observer_mu: float | NDArray,
         relative_azimuth: float | NDArray,
-        thermal_parameter: NDArray,
+        coupling_coefficient: NDArray,
         wavelength: float | NDArray,
         subsolar_temperature: float,
     ) -> NDArray:
@@ -184,8 +186,8 @@ def _compile_projected_beaming_factor(
             relative_azimuth (float | NDArray):
                 Relative azimuths in radians. Angular inputs must broadcast;
                 scalars and length-one facet axes are also accepted.
-            thermal_parameter (NDArray):
-                Dimensionless crater thermal parameters with shape (N,)
+            coupling_coefficient (NDArray):
+                Dimensionless crater coupling coefficients with shape (N,)
                 or (N, T), for each facet or each facet and sampling time.
                 Positive values are interpolated in log10 space.
                 Nonpositive values suppress the crater contribution.
@@ -205,15 +207,15 @@ def _compile_projected_beaming_factor(
                 For solar_mu < 0, returns max(observer_mu, 0) at positive
                 wavelengths and temperatures. Otherwise zero below the
                 observer horizon, outside the data grid, or at nonpositive
-                wavelengths, temperatures, or thermal parameters.
+                wavelengths, temperatures, or coupling coefficients.
         """
 
-        solar_mu, observer_mu, relative_azimuth, thermal_parameter = (
+        solar_mu, observer_mu, relative_azimuth, coupling_coefficient = (
             _broadcast_beaming_inputs(
                 solar_mu,
                 observer_mu,
                 relative_azimuth,
-                thermal_parameter,
+                coupling_coefficient,
             )
         )
         wavelength = np.atleast_1d(wavelength)
@@ -232,7 +234,7 @@ def _compile_projected_beaming_factor(
         active = (
             (observer_mu >= 0.0)
             & (solar_mu >= 0.0)
-            & (thermal_parameter > 0.0)
+            & (coupling_coefficient > 0.0)
         )
         if not np.any(active) or not np.any(wavelength > 0.0):
             return result
@@ -262,7 +264,7 @@ def _compile_projected_beaming_factor(
             fill_value=0.0,
         )
         points = np.stack(
-            (solar_mu[active], np.log10(thermal_parameter[active])),
+            (solar_mu[active], np.log10(coupling_coefficient[active])),
             axis=-1,
         )
         coeff = parameter_interp(points)
@@ -601,7 +603,7 @@ class SmoothSurface:
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
-        normalized_thermal_parameter: NDArray,
+        coupling_coefficient: NDArray,
         wavelength: NDArray,
         subsolar_temperature: float,
     ) -> NDArray:
@@ -621,8 +623,8 @@ class SmoothSurface:
                 facet normal, in radians. The smooth-surface angular
                 pattern is independent of relative azimuth. Angular
                 inputs may have any broadcast-compatible shapes.
-            normalized_thermal_parameter (NDArray):
-                Normalized dimensionless thermal parameters with shape
+            coupling_coefficient (NDArray):
+                Dimensionless crater coupling coefficients with shape
                 (N,) or (N, T), for each facet or facet and sampling time.
                 The smooth-surface angular pattern is independent of
                 their values.
@@ -647,7 +649,7 @@ class SmoothSurface:
             solar_mu,
             observer_mu,
             relative_azimuth,
-            normalized_thermal_parameter,
+            coupling_coefficient,
         )
         return np.maximum(observer_mu, 0.0)[..., np.newaxis]
 
@@ -667,9 +669,9 @@ class CraterSurface:
             Fraction of the facet's projected area covered by crater
             openings, in [0, 1]. Defaults to 0.0.
         beaming_strength (float):
-            Positive dimensionless parameter eta in the crater thermal
-            parameter (Gamma / eta) * sqrt(omega / 2)
-            / (emissivity * SIGMA_SB * T**3). Larger values weaken
+            Positive dimensionless parameter eta in the applied bath-coupling
+            coefficient (Gamma / eta) * sqrt(omega / 2)
+            / (emissivity * SIGMA_SB * T_SS**3). Larger values weaken
             conduction and increase crater temperature contrasts.
             Defaults to 1.0. All arguments are keyword-only.
     """
@@ -808,9 +810,7 @@ class CraterSurface:
         Arguments:
             temperature (NDArray):
                 Surface temperatures in kelvin, with shape (N,) or
-                (N, T). Scalars are also accepted. These temperatures
-                also approximate the subsurface temperature used for
-                the crater thermal parameter.
+                (N, T). Scalars are also accepted.
             wavelength (NDArray):
                 Shared wavelengths in meters, as a scalar or an array
                 with shape (L,).
@@ -826,7 +826,7 @@ class CraterSurface:
                 Spin angular frequency in radians per second.
             subsolar_temperature (float):
                 Common subsolar reference temperature in kelvin,
-                setting the crater emission's wavelength scale.
+                setting the crater coupling and wavelength scales.
 
         Returns:
             NDArray:
@@ -848,9 +848,9 @@ class CraterSurface:
             )
         )
         temperature = np.asarray(temperature, dtype=np.float64)
-        normalized_thermal_parameter = np.divide(
+        coupling_coefficient = np.divide(
             self.thermal_inertia * np.sqrt(angular_frequency / 2.0),
-            4.0 * self.emissivity * SIGMA_SB * temperature**3,
+            self.emissivity * SIGMA_SB * subsolar_temperature**3,
             out=np.zeros_like(temperature),
             where=temperature > 0.0,
         )
@@ -858,7 +858,7 @@ class CraterSurface:
             solar_mu,
             observer_mu,
             relative_azimuth,
-            normalized_thermal_parameter,
+            coupling_coefficient,
             wavelength,
             subsolar_temperature,
         )
@@ -910,7 +910,7 @@ class CraterSurface:
         solar_mu: NDArray,
         observer_mu: NDArray,
         relative_azimuth: NDArray,
-        normalized_thermal_parameter: NDArray,
+        coupling_coefficient: NDArray,
         wavelength: NDArray,
         subsolar_temperature: float,
     ) -> NDArray:
@@ -920,8 +920,8 @@ class CraterSurface:
         + covering_factor * crater_projected_beaming_factor. If either
         opening_angle or covering_factor is zero, the surface is smooth.
         For solar_mu < 0, the crater angular pattern is also smooth.
-        Crater thermal parameters are
-        4 * normalized_thermal_parameter / beaming_strength.
+        The coefficient passed to the crater evaluator is
+        coupling_coefficient / beaming_strength.
 
         Arguments:
             solar_mu (NDArray):
@@ -934,12 +934,12 @@ class CraterSurface:
                 Signed Sun-to-observer azimuth differences around the
                 facet normal, in radians. Angular inputs must broadcast;
                 scalar values are also accepted.
-            normalized_thermal_parameter (NDArray):
-                Normalized dimensionless parameters
-                Gamma * sqrt(omega / 2) / (4 * emissivity * SIGMA_SB * T**3),
-                with shape (N,) or (N, T). Surface temperatures approximate
-                the subsurface temperatures. Nonpositive values suppress
-                the daytime crater contribution.
+            coupling_coefficient (NDArray):
+                Dimensionless crater coupling coefficients
+                Gamma * sqrt(omega / 2) / (emissivity * SIGMA_SB * T_SS**3),
+                with shape (N,) or (N, T). T_SS is the common subsolar
+                reference temperature. Nonpositive values suppress the
+                daytime crater contribution.
             wavelength (NDArray):
                 Shared observation wavelengths in meters, with shape
                 (L,). Scalar input is evaluated as one wavelength.
@@ -962,25 +962,22 @@ class CraterSurface:
             solar_mu,
             observer_mu,
             relative_azimuth,
-            normalized_thermal_parameter,
+            coupling_coefficient,
         ) = _broadcast_beaming_inputs(
             solar_mu,
             observer_mu,
             relative_azimuth,
-            normalized_thermal_parameter,
+            coupling_coefficient,
         )
         smooth = np.maximum(observer_mu, 0.0)[..., np.newaxis]
         if self._projected_beaming_factor is None:
             return smooth
 
-        thermal_parameter = (
-            4.0 / self.beaming_strength
-        ) * normalized_thermal_parameter
         crater = self._projected_beaming_factor(
             solar_mu,
             observer_mu,
             relative_azimuth,
-            thermal_parameter,
+            coupling_coefficient / self.beaming_strength,
             wavelength,
             subsolar_temperature,
         )

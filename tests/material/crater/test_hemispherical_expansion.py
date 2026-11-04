@@ -104,7 +104,7 @@ def test_flat_crater_intensity_has_the_expected_hemisphere_expansion():
         0.0,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=1.0,
     )
     mu, phi = _uniform_grid()

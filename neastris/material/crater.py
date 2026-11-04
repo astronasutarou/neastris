@@ -353,12 +353,11 @@ class SphericalCrater:
         emissivity (float):
             Intrinsic thermal emissivity/absorptivity of the wall,
             in (0, 1].
-        normalized_thermal_parameter (float):
-            Positive dimensionless Theta = Gamma * sqrt(omega / 2)
-            / (4 * η * emissivity * SIGMA_SB * T_SS**3), where Gamma is
-            thermal inertia, omega is angular frequency, and η is the
-            chosen beaming strength. The linear heat-exchange
-            coefficient is 4 * Theta.
+        coupling_coefficient (float):
+            Positive dimensionless bath-coupling coefficient
+            Gamma * sqrt(omega/2) / (emissivity * SIGMA_SB * T_SS**3).
+            It multiplies the normalized temperature difference between
+            the bath and crater wall.
         subsurface_temperature_ratio (float):
             Positive dimensionless subsurface temperature T_b / T_SS,
             about which the normalized surface temperature is expanded.
@@ -386,7 +385,7 @@ class SphericalCrater:
     opening_angle: float
     albedo: float
     emissivity: float
-    normalized_thermal_parameter: float
+    coupling_coefficient: float
     subsurface_temperature_ratio: float
 
     def __post_init__(self) -> None:
@@ -456,7 +455,7 @@ class SphericalCrater:
 
         S = self.shape_parameter
         β = self.crater_thermal_coupling
-        ζ = 4 * self.normalized_thermal_parameter
+        ζ = self.coupling_coefficient
         u_b = self.subsurface_temperature_ratio
         H0 = 4 * u_b**3 + ζ
         H1 = 4 * (1 - β) * u_b**3 + ζ
@@ -489,7 +488,7 @@ class SphericalCrater:
 
         S = self.shape_parameter
         β = self.crater_thermal_coupling
-        ζ = 4 * self.normalized_thermal_parameter
+        ζ = self.coupling_coefficient
         u_b = self.subsurface_temperature_ratio
         H0 = 4 * u_b**3 + ζ
         H1 = 4 * (1 - β) * u_b**3 + ζ
@@ -540,7 +539,7 @@ class SphericalCrater:
             ('opening_angle', (0.0, np.pi, True, True)),
             ('albedo', (0.0, 1.0, True, False)),
             ('emissivity', (0.0, 1.0, False, True)),
-            ('normalized_thermal_parameter', (0.0, np.inf, False, True)),
+            ('coupling_coefficient', (0.0, np.inf, False, True)),
             ('subsurface_temperature_ratio', (0.0, np.inf, False, True)),
         ):
             value = np.asarray(getattr(self, name))

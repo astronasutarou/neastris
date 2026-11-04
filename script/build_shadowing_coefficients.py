@@ -76,7 +76,7 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
         albedo=0.0,
         emissivity=emissivity,
         # Thermal parameters do not enter the reflected-light calculation.
-        normalized_thermal_parameter=1.0,
+        coupling_coefficient=1.0,
         subsurface_temperature_ratio=1.0,
     )
     shadowing = crater.shadowing(

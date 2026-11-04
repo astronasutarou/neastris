@@ -185,11 +185,11 @@ def test_crater_radiance_recovers_projected_pattern_without_double_projection(
         solar_mu,
         observer_mu,
         relative_azimuth,
-        normalized_thermal_parameter,
+        coupling_coefficient,
         wavelengths,
         subsolar_temperature,
     ):
-        recorded['thermal_parameter'] = normalized_thermal_parameter.copy()
+        recorded['coupling_coefficient'] = coupling_coefficient.copy()
         recorded['subsolar_temperature'] = subsolar_temperature
         return np.maximum(observer_mu, 0.0)[..., np.newaxis] * np.array(
             [1.5, 0.7],
@@ -225,12 +225,14 @@ def test_crater_radiance_recovers_projected_pattern_without_double_projection(
         isotropic * projected_area[..., np.newaxis] * [1.5, 0.7],
     )
     active = temperature > 0.0
-    expected_theta = np.zeros_like(temperature)
-    expected_theta[active] = (
+    expected_coupling_coefficient = np.zeros_like(temperature)
+    expected_coupling_coefficient[active] = (
         150.0
         * np.sqrt(angular_frequency / 2.0)
-        / (4.0 * 0.8 * SIGMA_SB * temperature[active] ** 3)
+        / (0.8 * SIGMA_SB * 360.0**3)
     )
-    assert_allclose(recorded['thermal_parameter'], expected_theta)
+    assert_allclose(
+        recorded['coupling_coefficient'], expected_coupling_coefficient
+    )
     assert recorded['subsolar_temperature'] == 360.0
     assert_array_equal(actual[1, 0], 0.0)

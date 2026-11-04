@@ -16,7 +16,7 @@ from neastris.material.crater import (
 _AXIS_NAMES = (
     'opening_angle',
     'solar_mu',
-    'log_thermal_parameter',
+    'log_coupling_coefficient',
     'log_lambda_T',
 )
 
@@ -85,7 +85,7 @@ def test_facet_thermal_interpolation_matches_full_grid(
         for name, axis in zip(_AXIS_NAMES, axes):
             fp[name][...] = axis
         fp['database'][...] = grid
-    thermal_parameter = np.array([0.1, 0.7, 10.0])
+    coupling_coefficient = np.array([0.1, 0.7, 10.0])
     factor = surface._compile_projected_beaming_factor(
         opening_angle,
         filename,
@@ -98,7 +98,7 @@ def test_facet_thermal_interpolation_matches_full_grid(
     coordinates = np.broadcast_arrays(
         opening_angle,
         solar[..., np.newaxis],
-        np.log10(thermal_parameter)[:, np.newaxis, np.newaxis],
+        np.log10(coupling_coefficient)[:, np.newaxis, np.newaxis],
         np.log10(wavelength * 500.0),
     )
     query = np.stack(coordinates, axis=-1)
@@ -121,7 +121,7 @@ def test_facet_thermal_interpolation_matches_full_grid(
         solar,
         observer,
         azimuth,
-        thermal_parameter,
+        coupling_coefficient,
         wavelength,
         500.0,
     )
@@ -182,13 +182,13 @@ def test_thermal_coordinates_can_change_between_calls(
 ):
     filename, _, _, _ = thermal_coefficient_file
     factor = surface._compile_projected_beaming_factor(0.43, filename)
-    thermal_parameter = np.array([0.1, 0.7, 10.0])
+    coupling_coefficient = np.array([0.1, 0.7, 10.0])
     wavelength = np.array([2e-6, 1e-5])
     original = factor(
         0.4,
         0.6,
         0.3,
-        thermal_parameter,
+        coupling_coefficient,
         wavelength,
         500.0,
     )
@@ -197,7 +197,7 @@ def test_thermal_coordinates_can_change_between_calls(
         0.4,
         0.6,
         0.3,
-        thermal_parameter[::-1],
+        coupling_coefficient[::-1],
         wavelength,
         500.0,
     )
@@ -213,7 +213,7 @@ def test_compiler_rejects_mismatched_database_axis_metadata(
     with h5py.File(path, 'r+') as fp:
         fp['database'].attrs['axes'] = (
             'opening_angle',
-            'log_thermal_parameter',
+            'log_coupling_coefficient',
             'solar_mu',
             'log_lambda_T',
             'coefficients',

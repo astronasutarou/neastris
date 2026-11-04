@@ -36,7 +36,7 @@ def coefficient_file(tmp_path, monkeypatch):
     with h5py.File(directory / filename, 'w') as fp:
         fp['solar_mu'] = solar
         fp['opening_angle'] = opening
-        fp['log_thermal_parameter'] = thermal
+        fp['log_coupling_coefficient'] = thermal
         fp['log_lambda_T'] = spectral
         fp['database'] = grid
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)

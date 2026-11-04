@@ -112,7 +112,7 @@ def test_parallel_shadowing_build_preserves_coefficients_and_grid_order(
         opening_angle=axes[0][index[0]],
         albedo=0.0,
         emissivity=axes[1][index[1]],
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
     shadowing = crater.shadowing(mu, phi, n_sample=16, seed=37)

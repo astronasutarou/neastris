@@ -16,7 +16,7 @@ def crater():
         opening_angle=np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
 
@@ -116,7 +116,7 @@ def test_shadowing_is_independent_of_thermal_properties(crater):
     updated = replace(
         crater,
         emissivity=0.5,
-        normalized_thermal_parameter=10.0,
+        coupling_coefficient=10.0,
         subsurface_temperature_ratio=1.2,
     )
     observer = np.array([0.3, 0.7])

@@ -20,7 +20,7 @@ _SCRIPT = 'build_thermal_coefficients.py'
 _AXIS_NAMES = (
     'opening_angle',
     'solar_mu',
-    'log_thermal_parameter',
+    'log_coupling_coefficient',
     'log_lambda_T',
 )
 _BUILD_OPTIONS = (
@@ -44,9 +44,9 @@ _BUILD_OPTIONS = (
     '--range_solar_mu_grid',
     '0.1',
     '0.9',
-    '--num_log_thermal_parameter_grid',
+    '--num_log_coupling_coefficient_grid',
     '3',
-    '--range_log_thermal_parameter_grid',
+    '--range_log_coupling_coefficient_grid',
     '-0.4',
     '0.8',
     '--num_wavelength_grid',
@@ -104,7 +104,7 @@ def test_parallel_builder_preserves_coefficients_and_axis_order(
         opening_angle=axes[0][index[0]],
         albedo=albedo,
         emissivity=emissivity,
-        normalized_thermal_parameter=10 ** axes[2][index[2]],
+        coupling_coefficient=10 ** axes[2][index[2]],
         subsurface_temperature_ratio=0.8,
     )
     intensity = crater.intensity(mu, phi, 10 ** axes[3], n_sample=16, seed=37)
