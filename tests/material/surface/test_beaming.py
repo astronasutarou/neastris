@@ -33,7 +33,7 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(monkeypatch):
     solar_mu = np.array([0.2, 0.5, 0.9])
     observer_mu = np.array([-0.2, 0.3, 0.8])
     azimuth = np.array([-0.4, 0.0, 1.2])
-    normalized_thermal_parameter = np.array([0.5, 1.0, 2.0])
+    coupling_coefficient = np.array([0.5, 1.0, 2.0])
     wavelength = np.array([5e-6, 10e-6])
     subsolar_temperature = 300.0
     smooth = np.array([[0.0, 0.0], [0.3, 0.3], [0.8, 0.8]])
@@ -43,7 +43,7 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(monkeypatch):
             solar_mu,
             observer_mu,
             azimuth,
-            normalized_thermal_parameter=normalized_thermal_parameter,
+            coupling_coefficient=coupling_coefficient,
             wavelength=wavelength,
             subsolar_temperature=subsolar_temperature,
         )
@@ -58,7 +58,7 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(monkeypatch):
             solar_mu,
             observer_mu,
             azimuth,
-            4.0 * normalized_thermal_parameter / 2.5,
+            coupling_coefficient / 2.5,
             wavelength,
             subsolar_temperature,
         ),
@@ -175,7 +175,7 @@ def test_replacing_crater_angle_rebuilds_projected_beaming():
 
     expected = surface._compile_projected_beaming_factor(1.2)(
         *args[:3],
-        4.0 * args[3] / material.beaming_strength,
+        args[3] / material.beaming_strength,
         *args[4:],
     )
     assert_allclose(updated.projected_beaming_factor(*args), expected)
@@ -184,7 +184,7 @@ def test_replacing_crater_angle_rebuilds_projected_beaming():
 
 
 @pytest.mark.parametrize(
-    ('solar', 'observer', 'thermal_parameter', 'expected'),
+    ('solar', 'observer', 'coupling_coefficient', 'expected'),
     [
         (0.4, 0.7, np.array([0.1, 1.0, 10.0]), np.full((3, 1), 0.7)),
         (
@@ -205,14 +205,14 @@ def test_replacing_crater_angle_rebuilds_projected_beaming():
 def test_smooth_beaming_preserves_direction_and_parameter_axes(
     solar,
     observer,
-    thermal_parameter,
+    coupling_coefficient,
     expected,
 ):
     actual = SmoothSurface().projected_beaming_factor(
         solar,
         observer,
         0.3,
-        thermal_parameter,
+        coupling_coefficient,
         np.array([5e-6, 10e-6]),
         300.0,
     )
@@ -241,7 +241,7 @@ def test_crater_strength_scales_each_facet_and_time(
         covering_factor=coverage,
         beaming_strength=strength,
     )
-    normalized_thermal_parameter = np.array([[0.1, 0.5, 1.0], [2.0, 0.3, 0.8]])
+    coupling_coefficient = np.array([[0.1, 0.5, 1.0], [2.0, 0.3, 0.8]])
     wavelength = np.array([5e-6, 10e-6])
     solar = 0.4 if angular_shape == 'scalar' else np.array([0.4, 0.8])
     observer = 0.7 if angular_shape == 'scalar' else np.array([0.7, 0.3])
@@ -252,7 +252,7 @@ def test_crater_strength_scales_each_facet_and_time(
         sun.ravel(),
         obs.ravel(),
         0.3,
-        (4.0 * normalized_thermal_parameter / strength).ravel(),
+        (coupling_coefficient / strength).ravel(),
         wavelength,
         300.0,
     ).reshape(2, 3, 2)
@@ -262,7 +262,7 @@ def test_crater_strength_scales_each_facet_and_time(
         solar,
         observer,
         0.3,
-        normalized_thermal_parameter,
+        coupling_coefficient,
         wavelength,
         300.0,
     )

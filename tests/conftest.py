@@ -46,7 +46,7 @@ def crater_coefficients(tmp_path, monkeypatch):
     filename = surface._PROJECTED_BEAMING_FACTOR_GRID
     with h5py.File(directory / filename, 'w') as fp:
         fp['opening_angle'] = opening
-        fp['log_thermal_parameter'] = thermal
+        fp['log_coupling_coefficient'] = thermal
         fp['solar_mu'] = solar
         fp['log_lambda_T'] = spectral
         fp['database'] = grid

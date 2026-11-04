@@ -1,5 +1,5 @@
 [build-system]
-requires = ['setuptools>=61.0.0', 'wheel']
+requires = ['setuptools>=77.0.0', 'wheel']
 build-backend = 'setuptools.build_meta'
 
 [project]
@@ -7,7 +7,8 @@ name = 'neastris'
 description = 'Asteroid Thermal Response and Irradiance Simulator'
 readme = 'README.md'
 requires-python = '>=3.11'
-license = {file = 'LICENSE'}
+license = 'MIT'
+license-files = ['LICENSE']
 authors = [
   {name = 'Ryou Ohsawa', email = 'ryou.ohsawa@nao.ac.jp'},
 ]
