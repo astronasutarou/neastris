@@ -12,10 +12,11 @@ from ..constants import SIGMA_SB
 
 
 def _normalized_thermal_profile(z: NDArray, ds: float, L: float) -> NDArray:
-    """Return the dimensionless depth factor of the thermal profile.
+    """Return the complex depth transfer of a thermal harmonic.
 
-    All arguments use the same length unit. The profile equals one at
-    the surface z = 0.
+    The transfer is cosh((1+i)*(L-z)/ds) / cosh((1+i)*L/ds).
+    All arguments use the same length unit. The transfer equals one
+    at the surface z = 0.
 
     Arguments:
         z (float or NDArray):
@@ -26,24 +27,20 @@ def _normalized_thermal_profile(z: NDArray, ds: float, L: float) -> NDArray:
             Positive thickness of the substrate.
 
     Returns:
-        float or NDArray:
-            Dimensionless profile values with the broadcast shape of
-            z, and ds.
+        NDArray:
+            Complex dimensionless coefficients with the broadcast shape
+            of z, ds, and L, preserving attenuation and phase.
     """
 
     z = np.atleast_1d(z)
 
-    u = L / ds
-    v = (L - z) / ds
-    d = z / ds
+    u = (1.0 + 1.0j) * L / ds
+    v = (1.0 + 1.0j) * (L - z) / ds
+    d = (1.0 + 1.0j) * z / ds
 
     # Decaying terms may underflow harmlessly to zero.
     with np.errstate(under='ignore'):
-        p = np.exp(-2 * u)
-        q = np.exp(-2 * v)
-        numerator = (1 + p * q) * np.cos(d) + (p + q) * np.cos(u + v)
-        denominator = 1 + p * p + 2 * p * np.cos(2 * u)
-        return np.exp(-d) * numerator / denominator
+        return np.exp(-d) * (1.0 + np.exp(-2.0 * v)) / (1.0 + np.exp(-2.0 * u))
 
 
 def _normalized_thermal_parameter(

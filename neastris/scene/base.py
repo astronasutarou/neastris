@@ -485,20 +485,17 @@ class BaseScene(ABC):
 
     @property
     def temperature_shift(self) -> NDArray:
-        """Return the second-order mean-temperature shift from harmonic n=1.
+        """Return the second-order mean-temperature shift from all harmonics.
 
-        The shift is -3 * A**2 / (4 * T0), where A is the first-order
-        surface-temperature amplitude at body.angular_frequency and
-        T0 is equilibrium_temperature.
+        The shift is -3 * sum(A_n**2) / (4 * T0), where A_n is the
+        first-order surface-temperature amplitude of harmonic n and
+        T0 is equilibrium_temperature. The sum includes orders 1
+        through expansion_order.
 
         Returns:
             NDArray:
                 Nonpositive shifts in kelvin with shape (N,), in facet
                 order. Zero for T0 = 0 or expansion_order = 0.
-
-        Notes:
-            This formula gives an approximate shift using only the n=1
-            harmonic; contributions from higher harmonics are omitted.
         """
 
         t0 = self.equilibrium_temperature
@@ -507,7 +504,10 @@ class BaseScene(ABC):
 
         amplitude, _ = self._thermal_response_parameters()
         return -0.75 * np.divide(
-            amplitude[:, 0] ** 2, t0, out=np.zeros_like(t0), where=t0 > 0.0
+            np.sum(amplitude**2, axis=1),
+            t0,
+            out=np.zeros_like(t0),
+            where=t0 > 0.0,
         )
 
     def projected_area(self, t: float | NDArray) -> NDArray:
@@ -571,8 +571,9 @@ class BaseScene(ABC):
         The baseline is equilibrium_temperature + temperature_shift.
         Harmonic n has response amplitude and delay at
         n * body.angular_frequency, evaluated at equilibrium_temperature,
-        with cosine argument
+        with surface phase
         ``n * angular_frequency * t - harmonic_phase - delay``.
+        The depth transfer includes attenuation and a phase delay.
 
         Arguments:
             t (NDArray):
@@ -612,12 +613,13 @@ class BaseScene(ABC):
             δ = delay[..., n - 1, np.newaxis, np.newaxis]
             sn = np.sqrt(n * ω / 2 / α)
 
-            temp += (
-                amplitude[..., n - 1, np.newaxis, np.newaxis]
-                * _normalized_thermal_profile(
-                    z, 1.0 / sn, self.subsurface_depth
-                )
-                * np.cos(n * ω * t - φ - δ)
+            profile = _normalized_thermal_profile(
+                z, 1.0 / sn, self.subsurface_depth
+            )
+            argument = n * ω * t - φ - δ
+            temp += amplitude[..., n - 1, np.newaxis, np.newaxis] * (
+                profile.real * np.cos(argument)
+                - profile.imag * np.sin(argument)
             )
 
         return temp
