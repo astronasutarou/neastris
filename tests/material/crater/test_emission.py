@@ -65,10 +65,9 @@ def test_crater_bb_handles_scalar_inputs_and_spectral_limits(
     assert_allclose(factor, expected, rtol=1e-14)
 
 
-@pytest.mark.parametrize('mu_sun', [-0.5, 0.0])
-def test_crater_bb_is_zero_at_nonpositive_perturbative_temperature(mu_sun):
+def test_crater_bb_is_zero_at_nonpositive_perturbative_temperature():
     crater = SphericalCrater(
-        mu_sun,
+        1.0,
         0.0,
         albedo=0.2,
         emissivity=0.85,

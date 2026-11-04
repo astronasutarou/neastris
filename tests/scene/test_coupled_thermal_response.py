@@ -145,7 +145,9 @@ def test_surface_temperature_harmonics_obey_coupled_energy_balance(
             atol=1e-11,
         )
 
-    shift = -0.75 * np.abs(_two_facet_response(scene)[:, 0]) ** 2 / t0
+    shift = -0.75 * np.sum(
+        np.abs(_two_facet_response(scene)) ** 2, axis=1
+    ) / t0
     assert_allclose(temperature.mean(axis=1), t0 + shift, atol=1e-12)
 
 

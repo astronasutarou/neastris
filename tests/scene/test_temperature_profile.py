@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
-from neastris import Body, ConvexScene, Facet, LambertMaterial
+from neastris import Body, ConvexScene, Facet, LambertMaterial, Scene
 
 
 @pytest.mark.parametrize(
@@ -31,15 +31,20 @@ def test_temperature_profile_zeroth_order_preserves_facet_temperatures(
         assert_allclose(actual[index], temperature)
 
 
-@pytest.mark.parametrize('facet_count', [1, 3])
-def test_temperature_shift_uses_first_harmonic_amplitude(
-    axis_facets, facet_count
+@pytest.mark.parametrize(
+    ('scene_type', 'facet_count'), [(ConvexScene, 1), (Scene, 3)]
+)
+def test_temperature_shift_matches_full_cycle_variance(
+    axis_facets, scene_type, facet_count
 ):
     facets = axis_facets[:2] + [Facet(axis_facets[2].vertices[::-1])]
-    scene = ConvexScene(
+    options = {'n_sampling': 64} if scene_type is Scene else {}
+    scene = scene_type(
         Body(facets[:facet_count], LambertMaterial(200.0), 100.0),
         1.0,
+        pole=(0.0, np.pi / 2.0),
         expansion_order=6,
+        **options,
     )
     times = np.linspace(0.0, scene.body.rotation_period, 64, endpoint=False)
     t0 = scene.equilibrium_temperature
@@ -47,10 +52,9 @@ def test_temperature_shift_uses_first_harmonic_amplitude(
     with np.errstate(all='raise'):
         temperatures = scene.surface_temperature(times)
         shift = scene.temperature_shift
-        spectrum = np.fft.rfft(temperatures, axis=1)
-        amplitude = 2.0 * np.abs(spectrum[:, 1]) / times.size
-        expected = -0.75 * np.divide(
-            amplitude**2, t0, out=np.zeros_like(t0), where=t0 > 0.0
+        expected = -1.5 * np.divide(
+            temperatures.var(axis=1), t0,
+            out=np.zeros_like(t0), where=t0 > 0.0,
         )
 
     assert shift.shape == (facet_count,)
@@ -63,13 +67,15 @@ def test_temperature_shift_uses_first_harmonic_amplitude(
         assert_array_equal(temperatures[2], np.zeros(times.size))
 
 
-def test_temperature_shift_does_not_include_higher_harmonics(thermal_scenes):
+def test_higher_harmonics_lower_the_mean_temperature(thermal_scenes):
     scene, _ = thermal_scenes
-    shift = replace(scene, expansion_order=1).temperature_shift
-    coeff, _ = scene._fourier_parameters()
+    first_harmonic = replace(scene, expansion_order=1)
 
-    assert np.any(np.abs(coeff[:, 2:]) > 0.0)
-    assert_allclose(scene.temperature_shift, shift)
+    assert_allclose(
+        scene.equilibrium_temperature, first_harmonic.equilibrium_temperature
+    )
+    assert np.all(scene.temperature_shift <= first_harmonic.temperature_shift)
+    assert np.any(scene.temperature_shift < first_harmonic.temperature_shift)
 
 
 def test_temperature_shift_lowers_mean_at_every_depth(thermal_scenes):

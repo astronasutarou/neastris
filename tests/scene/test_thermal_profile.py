@@ -13,10 +13,7 @@ def test_normalized_thermal_profile_matches_hyperbolic_formula():
     L = ds * u
     z = L * np.array([0.0, 0.25, 0.75, 1.0])
     v = (L - z) / ds
-    expected = (
-        2 * np.cosh(u) * np.cos(u) * np.cosh(v) * np.cos(v)
-        + 2 * np.sinh(u) * np.sin(u) * np.sinh(v) * np.sin(v)
-    ) / (np.cosh(2 * u) + np.cos(2 * u))
+    expected = np.cosh((1.0 + 1.0j) * v) / np.cosh((1.0 + 1.0j) * u)
 
     with np.errstate(all='raise'):
         actual = _normalized_thermal_profile(z, ds, L)
@@ -30,7 +27,7 @@ def test_normalized_thermal_profile_matches_hyperbolic_formula():
 def test_normalized_thermal_profile_retains_large_u_depth_decay(u):
     depths = np.array([0.0, 0.1, 1.0, 10.0, 500.0, 1000.0])
     with np.errstate(under='ignore'):
-        expected = np.exp(-depths) * np.cos(depths)
+        expected = np.exp(-(1.0 + 1.0j) * depths)
 
     with np.errstate(all='raise'):
         actual = _normalized_thermal_profile(depths, 1.0, u)

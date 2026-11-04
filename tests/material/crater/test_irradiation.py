@@ -91,6 +91,39 @@ def test_unilluminated_crater_has_no_instantaneous_thermal_field(mu_sun):
     assert np.all(crater.visibility(theta, phi, 1.0, 0.0) > 0.0)
 
 
+def test_unilluminated_crater_perturbations_satisfy_heat_bath_balance():
+    crater = SphericalCrater(
+        0.0,
+        np.pi / 2,
+        albedo=0.2,
+        emissivity=0.8,
+        normalized_thermal_parameter=0.5,
+        subsurface_temperature_ratio=0.8,
+    )
+    theta = np.array([0.0, np.pi / 3])
+    phi = np.array([0.0, np.pi / 2])
+    d1 = crater.d1(theta, phi)
+    d2 = crater.d2(theta, phi)
+    u_b = crater.subsurface_temperature_ratio
+    radiative_escape = 1.0 - crater.crater_thermal_coupling
+    linear_response = (
+        4.0 * radiative_escape * u_b**3
+        + 4.0 * crater.normalized_thermal_parameter
+    )
+
+    # Taylor coefficients of the uniform wall's radiative/conductive balance.
+    assert_allclose(
+        linear_response * d1 + radiative_escape * u_b**4,
+        0.0,
+        atol=1e-14,
+    )
+    assert_allclose(
+        linear_response * d2 + 6.0 * radiative_escape * u_b**2 * d1**2,
+        0.0,
+        atol=1e-14,
+    )
+
+
 @pytest.mark.parametrize(
     ('name', 'value'),
     [
