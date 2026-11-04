@@ -48,15 +48,15 @@ def _normalize_pole(pole: ArrayLike) -> tuple[float, float]:
 
 @dataclass(frozen=True, eq=False)
 class BaseScene(ABC):
-    """Abstract scene for a spinning model in an external observation frame.
+    """Abstract scene for a rotating model in an external observation frame.
 
     The external Sun direction is +x. The observer lies in the external
     xy plane, whose normal is +z. All angles are radians. Ecliptic positions
     can be converted to this frame with coordinate.ecliptic_to_scene_angles.
 
     Model +z is aligned with pole using the fixed active rotation
-    Q = Rz(longitude) @ Ry(pi / 2 - latitude). At time t, the model spins
-    first, so the full transform is Q @ Rz(body.angular_frequency * t).
+    Q = Rz(longitude) @ Ry(pi / 2 - latitude). The full transform at
+    time t is Q @ R(t), where the body supplies its rotation R(t).
     At the north pole, longitude still sets the initial orientation of
     model +x and +y.
 
@@ -74,8 +74,9 @@ class BaseScene(ABC):
             Finite observation phase angle in [-pi, pi] radians.
             Defaults to +π/2.
         pole (tuple[float, float]):
-            Finite spin-axis longitude and latitude in the external frame.
-            Latitude must lie in [-pi / 2, pi / 2].
+            Finite longitude and latitude of model reference +z in the
+            external frame: the spin axis for Body, or angular momentum
+            for TumblingBody. Latitude must lie in [-pi / 2, pi / 2].
             Defaults to (0.0, np.pi / 2.0).
         subsurface_depth (float):
             Bottom depth of the thermal profile in meters.
@@ -147,7 +148,7 @@ class BaseScene(ABC):
             phase_angle (float or None):
                 Finite observer phase angle in [-pi, pi] radians.
             pole (ArrayLike or None):
-                Finite spin-axis longitude and latitude in radians.
+                Finite model-reference +z longitude and latitude in radians.
                 Latitude must lie in [-pi/2, pi/2].
             body (Body or None):
                 Body used as the starting point for the update. Its
@@ -216,7 +217,7 @@ class BaseScene(ABC):
 
     @property
     def pole_vector(self) -> NDArray:
-        """Return the spin-axis unit direction in the external frame.
+        """Return the model-reference +z unit direction in the external frame.
 
         Returns:
             NDArray:
@@ -259,12 +260,12 @@ class BaseScene(ABC):
         Arguments:
             t (float):
                 Finite scalar time in seconds from the initial model
-                geometry. Negative times rotate in the opposite direction.
+                geometry. Negative times follow the rotation backwards.
 
         Returns:
             NDArray:
                 External-frame unit normals with shape (N, 3), in facet
-                order, using Q @ Rz(body.angular_frequency * t).
+                order, using the body rotation followed by placement Q.
         """
 
         return self.body.normals(t) @ self._rotation_matrix.T
@@ -275,12 +276,12 @@ class BaseScene(ABC):
         Arguments:
             t (float):
                 Finite scalar time in seconds from the initial model
-                geometry. Negative times rotate in the opposite direction.
+                geometry. Negative times follow the rotation backwards.
 
         Returns:
             NDArray:
                 External-frame vertices with shape (N, 3, 3), in facet
-                order, using Q @ Rz(body.angular_frequency * t).
+                order, using the body rotation followed by placement Q.
         """
 
         return self.body.vertices(t) @ self._rotation_matrix.T
@@ -332,25 +333,6 @@ class BaseScene(ABC):
             **options,
         )
 
-    def _incidence_coefficients(
-        self, direction: NDArray
-    ) -> tuple[NDArray, NDArray, NDArray]:
-        """Return cosine, sine, and constant terms for signed incidence.
-
-        Arguments:
-            direction (NDArray):
-                External-frame unit direction with shape (3,).
-
-        Returns:
-            tuple[NDArray, NDArray, NDArray]:
-                Cosine coefficient, sine coefficient, and offset, each
-                with shape (N,), for C*cos(omega*t) + S*sin(omega*t) + B.
-        """
-
-        dx, dy, dz = self._rotation_matrix.T @ direction
-        vx, vy, vz = self.body._normals.T
-        return vx * dx + vy * dy, vx * dy - vy * dx, vz * dz
-
     @abstractmethod
     def _harmonic_parameters(self, order: int) -> tuple[NDArray, NDArray]:
         """Return a heating harmonic's dimensionless coefficient and phase."""
@@ -388,7 +370,7 @@ class BaseScene(ABC):
                 Finite sampling times in seconds as a scalar or
                 one-dimensional array, measured from the initial model
                 geometry. Scalar input is evaluated as one sampling time.
-                Negative times rotate in the opposite direction.
+                Negative times follow the rotation backwards.
 
         Returns:
             NDArray:
@@ -411,7 +393,7 @@ class BaseScene(ABC):
                 Finite sampling times in seconds as a scalar or
                 one-dimensional array, measured from the initial model
                 geometry. Scalar input is evaluated as one sampling time.
-                Negative times rotate in the opposite direction.
+                Negative times follow the rotation backwards.
 
         Returns:
             NDArray:
@@ -462,36 +444,9 @@ class BaseScene(ABC):
         )
         return np.where(parallel, 0.0, angle)
 
+    @abstractmethod
     def _direction_mu(self, t: float | NDArray, direction: NDArray) -> NDArray:
-        """Return signed incidence cosines toward an external-frame direction.
-
-        Arguments:
-            t (float or NDArray):
-                Finite sampling times in seconds as a scalar or
-                one-dimensional array, measured from the initial geometry.
-                Scalar input is evaluated as one sampling time.
-            direction (NDArray):
-                External-frame unit direction with shape (3,).
-
-        Returns:
-            NDArray:
-                Signed cosines with shape (N, T) for T sampling times, in
-                facet and time order, including singleton and empty time
-                axes. Scalar input gives shape (N, 1).
-        """
-
-        t = np.atleast_1d(np.asarray(t, dtype=np.float64))
-        if t.ndim != 1:
-            raise ValueError('t must be a scalar or one-dimensional array')
-        if not np.all(np.isfinite(t)):
-            raise ValueError('t must contain only finite times in seconds')
-        cos_coeff, sin_coeff, offset = self._incidence_coefficients(direction)
-        phase = self.body.angular_frequency * t[np.newaxis, ...]
-        return (
-            cos_coeff[..., np.newaxis] * np.cos(phase)
-            + sin_coeff[..., np.newaxis] * np.sin(phase)
-            + offset[..., np.newaxis]
-        )
+        """Return signed incidence cosines toward an external direction."""
 
     @property
     def solar_flux(self) -> float:
@@ -530,20 +485,17 @@ class BaseScene(ABC):
 
     @property
     def temperature_shift(self) -> NDArray:
-        """Return the second-order mean-temperature shift from harmonic n=1.
+        """Return the second-order mean-temperature shift from all harmonics.
 
-        The shift is -3 * A**2 / (4 * T0), where A is the first-order
-        surface-temperature amplitude at body.angular_frequency and
-        T0 is equilibrium_temperature.
+        The shift is -3 * sum(A_n**2) / (4 * T0), where A_n is the
+        first-order surface-temperature amplitude of harmonic n and
+        T0 is equilibrium_temperature. The sum includes orders 1
+        through expansion_order.
 
         Returns:
             NDArray:
                 Nonpositive shifts in kelvin with shape (N,), in facet
                 order. Zero for T0 = 0 or expansion_order = 0.
-
-        Notes:
-            This formula gives an approximate shift using only the n=1
-            harmonic; contributions from higher harmonics are omitted.
         """
 
         t0 = self.equilibrium_temperature
@@ -552,7 +504,10 @@ class BaseScene(ABC):
 
         amplitude, _ = self._thermal_response_parameters()
         return -0.75 * np.divide(
-            amplitude[:, 0] ** 2, t0, out=np.zeros_like(t0), where=t0 > 0.0
+            np.sum(amplitude**2, axis=1),
+            t0,
+            out=np.zeros_like(t0),
+            where=t0 > 0.0,
         )
 
     def projected_area(self, t: float | NDArray) -> NDArray:
@@ -616,8 +571,9 @@ class BaseScene(ABC):
         The baseline is equilibrium_temperature + temperature_shift.
         Harmonic n has response amplitude and delay at
         n * body.angular_frequency, evaluated at equilibrium_temperature,
-        with cosine argument
+        with surface phase
         ``n * angular_frequency * t - harmonic_phase - delay``.
+        The depth transfer includes attenuation and a phase delay.
 
         Arguments:
             t (NDArray):
@@ -657,12 +613,13 @@ class BaseScene(ABC):
             δ = delay[..., n - 1, np.newaxis, np.newaxis]
             sn = np.sqrt(n * ω / 2 / α)
 
-            temp += (
-                amplitude[..., n - 1, np.newaxis, np.newaxis]
-                * _normalized_thermal_profile(
-                    z, 1.0 / sn, self.subsurface_depth
-                )
-                * np.cos(n * ω * t - φ - δ)
+            profile = _normalized_thermal_profile(
+                z, 1.0 / sn, self.subsurface_depth
+            )
+            argument = n * ω * t - φ - δ
+            temp += amplitude[..., n - 1, np.newaxis, np.newaxis] * (
+                profile.real * np.cos(argument)
+                - profile.imag * np.sin(argument)
             )
 
         return temp

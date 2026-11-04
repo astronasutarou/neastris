@@ -177,11 +177,14 @@ class Body:
             (0.0, 1.0, 0.0),
             (0.0, 0.0, 1.0),
         ),
+        *,
+        format: str | None = None,
     ) -> Self:
-        """Load a triangular body from a DAMIT shape file.
+        """Load a triangular body from DAMIT text or Wavefront OBJ.
 
-        The first record gives vertex and facet counts, followed by xyz
-        vertex coordinates and three one-based vertex indices per facet.
+        Text meshes contain vertex/facet counts followed by xyz vertices
+        and triangular indices. OBJ meshes use v and triangular f records.
+        Blank lines and full-line comments beginning with # or % are ignored.
         Coordinates retain the file's scale; transform_matrix can scale
         them to meters. Facet order and surface-normal orientation are
         preserved, including under reflections.
@@ -199,6 +202,11 @@ class Body:
                 Finite, nonsingular matrix M with shape (3, 3), mapping
                 file coordinates v to M @ v in the initial model frame.
                 Defaults to the identity matrix.
+            format (str or None):
+                'txt' or 'obj', case-insensitive, optionally prefixed by
+                a dot. Keyword-only; None infers the format from the first
+                nonblank, noncomment line, independently of the filename.
+                Specify 'obj' for files starting with OBJ metadata records.
 
         Returns:
             Body:
@@ -215,7 +223,7 @@ class Body:
         if orientation == 0:
             raise ValueError('transform_matrix must be nonsingular')
 
-        vertices, indices = _read_damit(source)
+        vertices, indices = _read_damit(source, format=format)
         triangles = (vertices @ matrix.T)[indices]
         if orientation < 0:
             triangles = triangles[:, ::-1, :]
@@ -239,13 +247,13 @@ class Body:
 
     @property
     def rotation_frequency(self) -> float:
-        """The spin frequency in Hz, equal to 1 / rotation_period."""
+        """The fundamental frequency in Hz, equal to 1 / rotation_period."""
 
         return 1.0 / self.rotation_period
 
     @property
     def angular_frequency(self) -> float:
-        """The spin angular frequency in rad/s, equal to 2 pi / period."""
+        """The fundamental angular frequency, 2 pi / period, in rad/s."""
 
         return 2.0 * np.pi / self.rotation_period
 
@@ -271,10 +279,11 @@ class Body:
         return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
     def normals(self, t: float = 0.0) -> NDArray:
-        """Return normals rotated about +z in the model coordinate frame.
+        """Return rotated facet normals in the model reference frame.
 
-        Positive rotation takes model +x toward +y. The Scene pole is
-        applied by Scene.normals, which returns external-frame normals.
+        Body rotates about +z, taking +x toward +y. Subclasses can
+        provide other rotation laws. Scene.normals applies the Scene pole
+        and returns external-frame normals.
 
         Arguments:
             t (float):
@@ -291,7 +300,7 @@ class Body:
         return self._normals @ self._rotation_matrix(t).T
 
     def vertices(self, t: float = 0.0) -> NDArray:
-        """Return vertices rotated about +z in the model coordinate frame.
+        """Return rotated facet vertices in the model reference frame.
 
         Arguments:
             t (float):

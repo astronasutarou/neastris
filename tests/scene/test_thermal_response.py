@@ -9,7 +9,6 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from neastris import Body, ConvexScene, LambertMaterial, Scene
 from neastris.scene import convex
-from neastris.scene.thermal import _normalized_thermal_profile
 
 
 def _thermal_call_counts(amplitude, delay, solve):
@@ -91,36 +90,28 @@ def test_cached_response_preserves_harmonic_temperature_solution(
         coeff, phase = scene._harmonic_parameters(order)
         frequency = order * scene.body.angular_frequency
         conduction = material.thermal_inertia * np.sqrt(frequency / 2)
-        amplitude = np.where(
-            t0 > 0,
-            scene.thermal_input
-            * coeff
-            / np.hypot(radiative + conduction, conduction),
-            0.0,
-        )
-        delay = np.where(
-            t0 > 0, np.arctan2(conduction, radiative + conduction), 0.0
+        surface_response = np.divide(
+            scene.thermal_input * coeff * np.exp(-1.0j * phase),
+            radiative + (1.0 + 1.0j) * conduction,
+            out=np.zeros_like(t0, dtype=complex),
+            where=t0 > 0,
         )
         skin_depth = np.sqrt(2 * material.thermal_diffusivity / frequency)
-        if order == 1:
-            shift = -0.75 * np.divide(
-                amplitude**2,
-                t0,
-                out=np.zeros_like(t0),
-                where=t0 > 0,
-            )
-            expected += shift[..., np.newaxis, np.newaxis]
-        expected += (
-            amplitude[..., np.newaxis, np.newaxis]
-            * _normalized_thermal_profile(
-                depths,
-                skin_depth,
-                scene.subsurface_depth,
-            )[np.newaxis, np.newaxis, ...]
-            * np.cos(
-                frequency * times[np.newaxis, ..., np.newaxis]
-                - (phase + delay)[..., np.newaxis, np.newaxis]
-            )
+        beta = (1.0 + 1.0j) / skin_depth
+        depth_transfer = np.cosh(
+            beta * (scene.subsurface_depth - depths)
+        ) / np.cosh(beta * scene.subsurface_depth)
+        shift = -0.75 * np.divide(
+            np.abs(surface_response) ** 2,
+            t0,
+            out=np.zeros_like(t0),
+            where=t0 > 0,
+        )
+        expected += shift[..., np.newaxis, np.newaxis]
+        expected += np.real(
+            surface_response[..., np.newaxis, np.newaxis]
+            * depth_transfer[np.newaxis, np.newaxis, ...]
+            * np.exp(1.0j * frequency * times[np.newaxis, ..., np.newaxis])
         )
 
     assert_allclose(

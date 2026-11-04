@@ -7,12 +7,12 @@ from .material import (
     LSLMaterial,
 )
 from .facet import Facet
-from .body import Body
+from .body import Body, TumblingBody
 from .scene import ConvexScene, Scene
 
 from . import constants, coordinate, geometry
 
-__version__ = '0.6.8'
+__version__ = '0.6.10'
 
 __all__ = [
     'body',
@@ -22,6 +22,7 @@ __all__ = [
     'material',
     'scene',
     'Body',
+    'TumblingBody',
     'Facet',
     'LambertMaterial',
     'LommelSeeligerMaterial',

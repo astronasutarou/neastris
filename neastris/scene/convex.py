@@ -24,7 +24,8 @@ __all__ = ['ConvexScene']
 class ConvexScene(BaseScene):
     """Immutable scene with analytic illumination for a convex body.
 
-    Facets are assumed to have no mutual occultation. Heating uses the
+    The body is assumed to rotate uniformly about model +z, and facets
+    have no mutual occultation. Heating uses the
     Fourier series of max(solar_mu, 0), with harmonic k taking k times
     the fundamental phase. Arguments are the same as BaseScene.
     """
@@ -91,6 +92,56 @@ class ConvexScene(BaseScene):
         _ = updated.equilibrium_temperature
         updated._thermal_response_parameters()
         return updated
+
+    def _incidence_coefficients(
+        self, direction: NDArray
+    ) -> tuple[NDArray, NDArray, NDArray]:
+        """Return cosine, sine, and constant terms for signed incidence.
+
+        Arguments:
+            direction (NDArray):
+                External-frame unit direction with shape (3,).
+
+        Returns:
+            tuple[NDArray, NDArray, NDArray]:
+                Cosine coefficient, sine coefficient, and offset, each
+                with shape (N,), for C*cos(omega*t) + S*sin(omega*t) + B.
+        """
+
+        dx, dy, dz = self._rotation_matrix.T @ direction
+        vx, vy, vz = self.body._normals.T
+        return vx * dx + vy * dy, vx * dy - vy * dx, vz * dz
+
+    def _direction_mu(self, t: float | NDArray, direction: NDArray) -> NDArray:
+        """Return signed incidence cosines toward an external-frame direction.
+
+        Arguments:
+            t (float or NDArray):
+                Finite sampling times in seconds as a scalar or
+                one-dimensional array, measured from the initial geometry.
+                Scalar input is evaluated as one sampling time.
+            direction (NDArray):
+                External-frame unit direction with shape (3,).
+
+        Returns:
+            NDArray:
+                Signed cosines with shape (N, T) for T sampling times, in
+                facet and time order, including singleton and empty time
+                axes. Scalar input gives shape (N, 1).
+        """
+
+        t = np.atleast_1d(np.asarray(t, dtype=np.float64))
+        if t.ndim != 1:
+            raise ValueError('t must be a scalar or one-dimensional array')
+        if not np.all(np.isfinite(t)):
+            raise ValueError('t must contain only finite times in seconds')
+        cos_coeff, sin_coeff, offset = self._incidence_coefficients(direction)
+        phase = self.body.angular_frequency * t[np.newaxis, ...]
+        return (
+            cos_coeff[..., np.newaxis] * np.cos(phase)
+            + sin_coeff[..., np.newaxis] * np.sin(phase)
+            + offset[..., np.newaxis]
+        )
 
     def _solar_mu(self) -> tuple[NDArray, NDArray, NDArray]:
         """Return amplitude, phase, and offset for signed solar incidence.
