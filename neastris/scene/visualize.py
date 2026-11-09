@@ -25,6 +25,7 @@ def make_patches(
     cmap: str = 'inferno',
     wavelength: float = 5.0,
     percentile: tuple[float, float] = (2.0, 98.0),
+    scale: str = 'linear',
     **options,
 ) -> Poly3DCollection:
     """Return colored facet polygons in the external coordinate frame.
@@ -50,7 +51,7 @@ def make_patches(
               [temp, temperature]
             - Solar heating factor: visible fraction times the positive
               solar-incidence cosine.
-              [solar, irradiation, reflect, lambert]
+              [solar, irradiation, lambert]
             - Observer projection factor: visible fraction times the
               positive observer-incidence cosine.
               [observer, visibility]
@@ -62,10 +63,9 @@ def make_patches(
               [intensity]
             - Reflected radiant intensity: reflected solar power per
               unit solid angle, integrated over wavelength.
-              [visible]
+              [visible, reflected]
 
             Defaults to 'normal'.
-
         cmap (str):
             Matplotlib colormap name for scalar modes. Ignored for
             'normal'. Defaults to 'inferno'.
@@ -75,6 +75,9 @@ def make_patches(
         percentile (tuple[float, float]):
             Lower and upper percentiles for scalar color limits.
             Defaults to (2.0, 98.0).
+        scale (str):
+            Sclale of the color mapping funtion.
+            'linear', 'log', and 'asinh' are available.
         **options:
             vmin and vmax override the lower and upper color limits
             for 'temp' and 'temperature', in kelvin. They are ignored
@@ -93,6 +96,20 @@ def make_patches(
 
     vtx = scene.vertices(t)
 
+    if scale == 'linear':
+        func = lambda x, m, M: (x - m) / (M - m)
+    elif scale == 'log':
+        func = lambda x, m, M: (
+            np.log1p(np.maximum(x - m, 0.0)) / np.log1p(M - m)
+        )
+    elif scale == 'asinh':
+        func = lambda x, m, M: (
+            np.asinh(np.maximum(x - m, 0.0)) / np.asinh(M - m)
+        )
+    else:
+        # fallbck to the linear scaling
+        func = lambda x, m, M: (x - m) / (M - m)
+
     if mode == 'normal':
         nmr = scene.normals(t)
         fc = 1 / (1 + np.exp(-nmr))
@@ -102,16 +119,16 @@ def make_patches(
         tm = options.pop('vmin', tm)
         tM = options.pop('vmax', tM)
         if tM - tm > 0:
-            fc = get_cmap(cmap)((ts - tm) / (tM - tm))
+            fc = get_cmap(cmap)(func(ts, tm, tM))
         else:
             fc = get_cmap(cmap)(0.5 * np.ones_like(ts))
-    elif mode in ('solar', 'irradiation', 'reflect', 'lambert'):
+    elif mode in ('solar', 'irradiation', 'lambert'):
         lx = scene.thermal_input_factor(t)
         lm, lM = np.percentile(lx, percentile)
         lm = options.pop('vmin', lm)
         lM = options.pop('vmax', lM)
         if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            fc = get_cmap(cmap)(func(lx, lm, lM))
         else:
             fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
     elif mode in ('observer', 'visibility'):
@@ -120,7 +137,7 @@ def make_patches(
         lm = options.pop('vmin', lm)
         lM = options.pop('vmax', lM)
         if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            fc = get_cmap(cmap)(func(lx, lm, lM))
         else:
             fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
     elif mode in ('thermal', 'radiance'):
@@ -129,7 +146,7 @@ def make_patches(
         lm = options.pop('vmin', lm)
         lM = options.pop('vmax', lM)
         if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            fc = get_cmap(cmap)(func(lx, lm, lM))
         else:
             fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
     elif mode == 'intensity':
@@ -138,16 +155,16 @@ def make_patches(
         lm = options.pop('vmin', lm)
         lM = options.pop('vmax', lM)
         if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            fc = get_cmap(cmap)(func(lx, lm, lM))
         else:
             fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
-    elif mode == 'visible':
+    elif mode in ('visible', 'reflected'):
         lx = scene.reflected_intensity(t)
         lm, lM = np.percentile(lx, percentile)
         lm = options.pop('vmin', lm)
         lM = options.pop('vmax', lM)
         if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
+            fc = get_cmap(cmap)(func(lx, lm, lM))
         else:
             fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
     else:
