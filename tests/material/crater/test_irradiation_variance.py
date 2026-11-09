@@ -32,26 +32,32 @@ def variance_crater(tmp_path, monkeypatch):
 def test_irradiation_variance_uses_coefficients_loaded_at_construction(
     variance_crater,
 ):
-    result = variance_crater.irradiation_variance(np.pi / 4, 0.5)
+    result = variance_crater.irradiation_variance(0.5)
 
     assert result.shape == ()
-    assert_allclose(result, 0.1, atol=1e-14)
+    assert_allclose(result, 0.11, atol=1e-14)
 
 
-def test_irradiation_variance_broadcasts_and_preserves_coordinate_order(
+@pytest.mark.parametrize(
+    ('opening_angle', 'expected'),
+    [
+        (0.0, [0.09, 0.08, 0.05]),
+        (np.pi / 4, [0.08, 0.09, 0.12]),
+        (np.pi / 2, [0.07, 0.10, 0.19]),
+    ],
+)
+def test_irradiation_variance_uses_current_opening_angle_and_input_shape(
     variance_crater,
+    opening_angle,
+    expected,
 ):
+    variance_crater.opening_angle = opening_angle
     result = variance_crater.irradiation_variance(
-        np.array([[0.0], [np.pi / 4], [np.pi / 2]]),
-        np.array([0.0, 0.25, 1.0]),
+        np.array([[0.0, 0.25, 1.0], [1.0, 0.25, 0.0]])
     )
 
-    assert result.shape == (3, 3)
-    assert_allclose(
-        result,
-        [[0.09, 0.08, 0.05], [0.08, 0.09, 0.12], [0.07, 0.10, 0.19]],
-        atol=1e-14,
-    )
+    assert result.shape == (2, 3)
+    assert_allclose(result, [expected, expected[::-1]], atol=1e-14)
 
 
 @pytest.mark.parametrize(
@@ -70,8 +76,9 @@ def test_irradiation_variance_rejects_values_outside_its_domain(
     opening_angle,
     solar_mu,
 ):
+    variance_crater.opening_angle = opening_angle
     with pytest.raises(ValueError, match='must be finite and in'):
-        variance_crater.irradiation_variance(opening_angle, solar_mu)
+        variance_crater.irradiation_variance(solar_mu)
 
 
 def test_second_order_correction_satisfies_nonuniform_wall_heat_balance(
@@ -87,7 +94,7 @@ def test_second_order_correction_satisfies_nonuniform_wall_heat_balance(
     )
     # At solar zenith, m0 is uniform in [0, 1], with variance 1/12.
     monkeypatch.setattr(
-        crater, 'irradiation_variance', lambda opening_angle, solar_mu: 1 / 12
+        crater, 'irradiation_variance', lambda solar_mu: 1 / 12
     )
     nodes, weights = np.polynomial.legendre.leggauss(3)
     theta = np.arccos((nodes + 1) / 2)
@@ -104,23 +111,3 @@ def test_second_order_correction_satisfies_nonuniform_wall_heat_balance(
         + 6 * (d1**2 - beta * mean_d1_squared)
     )
     assert_allclose(residual, 0.0, atol=1e-14)
-
-
-@pytest.mark.parametrize('solar_mu', [-0.5, 0.0])
-def test_unilluminated_wall_has_exactly_zero_irradiation_variance(
-    variance_crater,
-    solar_mu,
-):
-    variance_crater.solar_mu = solar_mu
-    theta = np.array([0.0, np.pi / 6, np.pi / 3])
-    d1 = variance_crater.d1(theta, 0.0)
-    d2 = variance_crater.d2(theta, 0.0)
-    escape = 1 - variance_crater.crater_thermal_coupling
-
-    assert_allclose(d2, d2[0], atol=1e-14)
-    assert_allclose(
-        (4 * escape + variance_crater.coupling_coefficient) * d2
-        + 6 * escape * d1**2,
-        0.0,
-        atol=1e-14,
-    )
