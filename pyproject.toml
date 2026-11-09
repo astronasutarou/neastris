@@ -63,6 +63,7 @@ indent-width = 4
 
 [tool.ruff.lint]
 select = ['E', 'F', 'W']
+ignore = ['E731']
 
 [tool.ruff.format]
 quote-style = 'single'
