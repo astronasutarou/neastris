@@ -457,12 +457,12 @@ class SphericalCrater:
         β = self.crater_thermal_coupling
         ζ = self.coupling_coefficient
         u_b = self.subsurface_temperature_ratio
-        H0 = 4 * u_b**3 + ζ
-        H1 = 4 * (1 - β) * u_b**3 + ζ
+        H0 = 4 + ζ
+        H1 = 4 * (1 - β) + ζ
 
         m0bar = (1 - S) * np.maximum(self.solar_mu, 0.0)
         q0bar = m0bar + self.crater_reflection_coupling
-        d1bar = (q0bar - (1 - β) * u_b**4) / H1
+        d1bar = (q0bar - (1 - β) + ζ * (u_b - 1)) / H1
 
         return d1bar + (self.m0(theta, phi) - m0bar) / H0
 
@@ -490,17 +490,16 @@ class SphericalCrater:
         β = self.crater_thermal_coupling
         ζ = self.coupling_coefficient
         u_b = self.subsurface_temperature_ratio
-        H0 = 4 * u_b**3 + ζ
-        H1 = 4 * (1 - β) * u_b**3 + ζ
+        H0 = 4 + ζ
+        H1 = 4 * (1 - β) + ζ
 
         m0bar = (1 - S) * np.maximum(self.solar_mu, 0.0)
         q0bar = m0bar + self.crater_reflection_coupling
-        d1bar = (q0bar - (1 - β) * u_b**4) / H1
+        d1bar = (q0bar - (1 - β) + ζ * (u_b - 1)) / H1
 
         ## Last term lacks the contribution from <m0^2> - <m0>^2.
         return (
             -6.0
-            * u_b**2
             / H0
             * (self.d1(theta, phi) ** 2 - β * ζ / H1 * d1bar**2)
         )
@@ -526,7 +525,7 @@ class SphericalCrater:
         """
 
         return (
-            self.subsurface_temperature_ratio
+            1.0
             + self.d1(theta, phi)
             + self.d2(theta, phi)
         )
