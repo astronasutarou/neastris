@@ -8,9 +8,9 @@ cosine-basis coefficients. Coefficients are ordered by degree and then
 order. Separate datasets store all four coordinate grids. The
 log_coupling_coefficient dataset stores log10 of the model's
 coupling_coefficient, Gamma * sqrt(omega/2)
-/ (emissivity * SIGMA_SB * T_SS**3).
-The subsurface_temperature_ratio option specifies a fixed dimensionless
-model parameter, recorded as an HDF5 file attribute.
+/ (emissivity * SIGMA_SB * T_ss**3).
+The subsurface_temperature_ratio option specifies the fixed ratio
+T_sub / T_ss (default: pi**(-1/4)), recorded as an HDF5 file attribute.
 """
 
 from argparse import ArgumentTypeError
@@ -211,8 +211,11 @@ if __name__ == '__main__':
     parser.add_argument(
         '--subsurface_temperature_ratio',
         type=float,
-        default=1.0,
-        help='dimensionless subsurface-to-subsolar temperature ratio',
+        default=np.pi ** (-1 / 4),
+        help=(
+            'dimensionless subsurface-to-subsolar temperature ratio '
+            '(default: pi**(-1/4))'
+        ),
     )
 
     parser.add_argument(
@@ -293,7 +296,7 @@ if __name__ == '__main__':
         num=args.num_log_coupling_coefficient_grid,
     )
 
-    albedo, emissivity = 0.1, 0.9
+    albedo, emissivity = 0.15, 0.85
     subsurface_temperature_ratio = args.subsurface_temperature_ratio
     config = {
         'lambda_T': lambda_T,

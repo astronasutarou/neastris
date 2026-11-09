@@ -173,7 +173,8 @@ class Scene(BaseScene):
         """
 
         times = (
-            self.body.rotation_period * np.arange(self.n_sampling)
+            self.body.rotation_period
+            * np.arange(self.n_sampling)
             / self.n_sampling
         )
         directions = self._model_directions(

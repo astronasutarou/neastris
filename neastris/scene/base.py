@@ -467,7 +467,7 @@ class BaseScene(ABC):
         Returns:
             float:
                 Reference temperature in kelvin, common to all facets,
-                with T_SS**4 = thermal_input / (emissivity * SIGMA_SB).
+                with T_ss**4 = thermal_input / (emissivity * SIGMA_SB).
                 Uses the material's intrinsic emissivity.
         """
 

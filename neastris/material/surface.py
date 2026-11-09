@@ -90,7 +90,7 @@ def _compile_projected_beaming_factor(
                 defining the second database axis.
             *log_coupling_coefficient*:
                 Base-10 logarithms of crater coupling coefficients
-                Gamma * sqrt(omega/2) / (emissivity * SIGMA_SB * T_SS**3),
+                Gamma * sqrt(omega/2) / (emissivity * SIGMA_SB * T_ss**3),
                 including any applied beaming-strength scaling, with shape
                 (Nt,), defining the third database axis.
             *log_lambda_T*:
@@ -671,14 +671,14 @@ class CraterSurface:
         beaming_strength (float):
             Positive dimensionless parameter eta in the applied bath-coupling
             coefficient (Gamma / eta) * sqrt(omega / 2)
-            / (emissivity * SIGMA_SB * T_SS**3). Larger values weaken
+            / (emissivity * SIGMA_SB * T_ss**3). Larger values weaken
             conduction and increase crater temperature contrasts.
-            Defaults to 5.0. All arguments are keyword-only.
+            Defaults to 1.0. All arguments are keyword-only.
     """
 
     opening_angle: float = 0.0
     covering_factor: float = 0.0
-    beaming_strength: float = 5.0
+    beaming_strength: float = 1.0
     _projected_beaming_factor: (
         Callable[[NDArray, NDArray, NDArray, NDArray, NDArray, float], NDArray]
         | None
@@ -936,8 +936,8 @@ class CraterSurface:
                 scalar values are also accepted.
             coupling_coefficient (NDArray):
                 Dimensionless crater coupling coefficients
-                Gamma * sqrt(omega / 2) / (emissivity * SIGMA_SB * T_SS**3),
-                with shape (N,) or (N, T). T_SS is the common subsolar
+                Gamma * sqrt(omega / 2) / (emissivity * SIGMA_SB * T_ss**3),
+                with shape (N,) or (N, T). T_ss is the common subsolar
                 reference temperature. Nonpositive values suppress the
                 daytime crater contribution.
             wavelength (NDArray):

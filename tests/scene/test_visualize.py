@@ -32,6 +32,7 @@ def patch_axes():
         ('radiance', 3),
         ('intensity', 3),
         ('visible', 3),
+        ('reflected', 3),
         ('intensity', 1),
     ],
 )
@@ -139,8 +140,8 @@ def test_scene_patches_accept_collection_constructor_options(
         assert_allclose(patches.get_edgecolor(), [to_rgba('red')])
 
 
-@pytest.mark.parametrize('mode', ['int', 'vis', ''])
-def test_scene_patches_reject_incomplete_mode_names(axis_facets, mode):
+@pytest.mark.parametrize('mode', ['int', 'vis', 'reflect', ''])
+def test_scene_patches_reject_unsupported_mode_names(axis_facets, mode):
     scene = ConvexScene(Body(axis_facets, LambertMaterial(100.0), 4.0), 1.0)
 
     with pytest.raises(ValueError, match='Unsupported mode'):

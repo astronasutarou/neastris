@@ -67,12 +67,12 @@ def test_crater_bb_handles_scalar_inputs_and_spectral_limits(
 
 def test_crater_bb_is_zero_at_nonpositive_perturbative_temperature():
     crater = SphericalCrater(
-        1.0,
+        0.0,
         0.0,
         albedo=0.2,
         emissivity=0.85,
-        coupling_coefficient=0.001,
-        subsurface_temperature_ratio=0.2,
+        coupling_coefficient=10.0,
+        subsurface_temperature_ratio=0.01,
     )
     assert crater.t1(0.0, 0.0) <= 0.0
 

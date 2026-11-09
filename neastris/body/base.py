@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Self
 
+from matplotlib.cbook import normalize_kwargs
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import numpy as np
@@ -316,7 +317,7 @@ class Body:
 
         return self._vertices @ self._rotation_matrix(t).T
 
-    def patches(self, t: float = 0.0, ec='black', lw=0.1) -> Poly3DCollection:
+    def patches(self, t: float = 0.0, **options) -> Poly3DCollection:
         """Return colored facet polygons in the model coordinate frame.
 
         RGB channels encode the model-frame unit normal's x, y, and z
@@ -327,10 +328,11 @@ class Body:
                 Finite scalar time in seconds, measured from the initial
                 model geometry. Negative times rotate in the opposite
                 direction. Defaults to 0.0.
-            ec (str):
-                Facet edge color. Defaults to 'black'.
-            lw (float):
-                Facet edge linewidth in points. Defaults to 0.1.
+            **options:
+                Additional Poly3DCollection keyword arguments, including
+                Matplotlib property aliases. Edge color defaults to
+                'black' and linewidth to 0.1 points. Face color defaults
+                to the normal-based RGB values and can be overridden.
 
         Returns:
             Poly3DCollection:
@@ -342,4 +344,11 @@ class Body:
         nrm = self.normals(t)
         fc = 1 / (1 + np.exp(-nrm))
 
-        return Poly3DCollection(vtx, fc=fc, ec=ec, lw=lw)
+        options = normalize_kwargs(options, Poly3DCollection)
+        return Poly3DCollection(
+            vtx,
+            facecolors=options.pop('facecolor', fc),
+            edgecolors=options.pop('edgecolor', 'black'),
+            linewidth=options.pop('linewidth', 0.1),
+            **options,
+        )
