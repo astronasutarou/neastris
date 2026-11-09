@@ -102,7 +102,8 @@ def _calculate_period_ratio(inertia_tensor: NDArray) -> float:
 
 
 def _validate_period_search(
-    max_denominator: int, phase_tolerance: float,
+    max_denominator: int,
+    phase_tolerance: float,
 ) -> tuple[int, float]:
     """Return the bounded-search settings as an integer and scalar angle."""
 
@@ -244,13 +245,9 @@ def _compile_rotation(
         )
         a2 = np.sqrt((q - 1.0) / (r2 * (1.0 - r2)))
         a3 = np.copysign(a3, initial_omega[2])
-        parameter = (r2 - r1) * (q - 1.0) / (
-            (1.0 - r2) * (1.0 - r1 * q)
-        )
+        parameter = (r2 - r1) * (q - 1.0) / ((1.0 - r2) * (1.0 - r1 * q))
         characteristic = -(r2 - r1) / (r1 * (1.0 - r2))
-        amplitude = np.arctan2(
-            initial_omega[1] / a2, initial_omega[0] / a1
-        )
+        amplitude = np.arctan2(initial_omega[1] / a2, initial_omega[0] / a1)
     else:
         frequency = np.copysign(
             np.sqrt((r2 - r1) * (q - 1.0) / (r1 * r2)),
@@ -258,13 +255,9 @@ def _compile_rotation(
         )
         a1 = np.copysign(a1, initial_omega[0])
         a2 = np.sqrt((1.0 - r1 * q) / (r2 * (r2 - r1)))
-        parameter = (1.0 - r2) * (1.0 - r1 * q) / (
-            (r2 - r1) * (q - 1.0)
-        )
+        parameter = (1.0 - r2) * (1.0 - r1 * q) / ((r2 - r1) * (q - 1.0))
         characteristic = -(1.0 - r1 * q) / (r1 * (q - 1.0))
-        amplitude = np.arctan2(
-            initial_omega[1] / a2, initial_omega[2] / a3
-        )
+        amplitude = np.arctan2(initial_omega[1] / a2, initial_omega[2] / a3)
     if not 0.0 <= parameter < 1.0 or frequency == 0.0:
         raise ValueError('inertia_tensor is at or too close to the separatrix')
 
@@ -292,9 +285,7 @@ def _compile_rotation(
         """Return d(phi)/d(tau) in the S-convention."""
 
         sn = ellipj(argument, parameter)[0]
-        return 1.0 + (1.0 - r1) / (
-            r1 * (1.0 - characteristic * sn * sn)
-        )
+        return 1.0 + (1.0 - r1) / (r1 * (1.0 - characteristic * sn * sn))
 
     def phase_integral(argument: float) -> float:
         """Integrate precession rate over a reduced Jacobi interval."""
@@ -312,9 +303,7 @@ def _compile_rotation(
         if remainder <= quarter:
             partial = phase_integral(remainder)
         else:
-            partial = cycle_integral - phase_integral(
-                half_period - remainder
-            )
+            partial = cycle_integral - phase_integral(half_period - remainder)
         return cycles, partial
 
     initial_cycles, initial_partial = phase_parts(initial_argument)
@@ -329,7 +318,8 @@ def _compile_rotation(
         cycles, partial = phase_parts(argument)
         angle = (
             (cycles - initial_cycles) * cycle_integral
-            + partial - initial_partial
+            + partial
+            - initial_partial
         ) / frequency
         frame = _momentum_frame(momentum(argument))
         return left @ _z_rotation(angle) @ frame @ axes.T
@@ -375,12 +365,14 @@ class TumblingBody(Body):
     max_denominator: int = field(default=5, kw_only=True)
     phase_tolerance: float = field(default=1e-2, kw_only=True)
     _attitude_function: Callable[[float], NDArray] = field(
-        init=False, repr=False,
+        init=False,
+        repr=False,
     )
     _dimensionless_period: float = field(init=False, repr=False)
     _period_ratio: float | None = field(init=False, repr=False)
     _period_ratio_fraction: tuple[int, int] | None = field(
-        init=False, repr=False,
+        init=False,
+        repr=False,
     )
 
     def __post_init__(self) -> None:
@@ -400,8 +392,10 @@ class TumblingBody(Body):
             32.0 * np.finfo(float).eps * np.linalg.norm(tensor[:, 2])
         )
         ratio = None if principal else _calculate_period_ratio(tensor)
-        fraction = None if principal else approximate_period_ratio(
-            ratio, maximum, tolerance
+        fraction = (
+            None
+            if principal
+            else approximate_period_ratio(ratio, maximum, tolerance)
         )
         object.__setattr__(self, '_period_ratio', ratio)
         object.__setattr__(self, '_period_ratio_fraction', fraction)
@@ -433,7 +427,6 @@ class TumblingBody(Body):
             return 0.0
         numerator, denominator = self._period_ratio_fraction
         return 2.0 * np.pi * abs(denominator * self._period_ratio - numerator)
-
 
     def _rotation_matrix(self, t: float) -> NDArray:
         """Return the material-to-model attitude with angular momentum +z.
