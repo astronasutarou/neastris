@@ -8,9 +8,9 @@ cosine-basis coefficients. Coefficients are ordered by degree and then
 order. Separate datasets store all four coordinate grids. The
 log_coupling_coefficient dataset stores log10 of the model's
 coupling_coefficient, Gamma * sqrt(omega/2)
-/ (emissivity * SIGMA_SB * T_SS**3).
+/ (emissivity * SIGMA_SB * T_ss**3).
 The subsurface_temperature_ratio option specifies the fixed ratio
-T_sub / T_SS (default: pi**(-1/4)), recorded as an HDF5 file attribute.
+T_sub / T_ss (default: pi**(-1/4)), recorded as an HDF5 file attribute.
 """
 
 from argparse import ArgumentTypeError

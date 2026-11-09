@@ -2,16 +2,20 @@
 # -*- coding: utf-8 -*-
 """Spherical-crater illumination, reflection, and thermal emission.
 
-The temperature perturbation model uses normalized temperatures and
-wavelength-temperature products. The u4 method provides the separate
-instantaneous radiative-equilibrium model of Lagerros (1998).
+The temperature perturbation model uses u = T / T_ss, expanded as
+u = 1 + d1 + d2 through second order about u = 1. Wavelengths enter
+through wavelength-temperature products. The u4 method provides the
+separate instantaneous radiative-equilibrium model of Lagerros (1998).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from importlib.resources import as_file, files
 
+import h5py
 import numpy as np
+from numpy.polynomial.legendre import legval2d
 from numpy.typing import NDArray
 from scipy.special import sph_legendre_p
 
@@ -337,9 +341,10 @@ def _shadowing_pattern(
 class SphericalCrater:
     """Mutable spherical-crater illumination, reflection, and thermal fields.
 
-    Normalized temperature corrections are expanded about
-    subsurface_temperature_ratio and are intended to be small relative
-    to that reference ratio.
+    Wall temperatures are normalized as u = T / T_ss and approximated
+    by u = 1 + d1 + d2. The first- and second-order corrections d1 and d2
+    are expanded about the subsolar reference temperature u = 1, assuming
+    abs(d1) << 1.
 
     Arguments:
         solar_mu (float):
@@ -355,12 +360,13 @@ class SphericalCrater:
             in (0, 1].
         coupling_coefficient (float):
             Positive dimensionless bath-coupling coefficient
-            Gamma * sqrt(omega/2) / (emissivity * SIGMA_SB * T_SS**3).
-            It multiplies the normalized temperature difference between
-            the bath and crater wall.
+            Gamma * sqrt(omega/2) / (emissivity * SIGMA_SB * T_ss**3).
+            The normalized conductive input is
+            coupling_coefficient * (u_b - u), where
+            u_b = subsurface_temperature_ratio.
         subsurface_temperature_ratio (float):
-            Positive dimensionless subsurface temperature T_b / T_SS,
-            about which the normalized surface temperature is expanded.
+            Positive dimensionless temperature u_b = T_b / T_ss of
+            the prescribed subsurface heat bath.
 
     Notes:
         All arguments become mutable attributes. Wall coordinates theta
@@ -387,11 +393,22 @@ class SphericalCrater:
     emissivity: float
     coupling_coefficient: float
     subsurface_temperature_ratio: float
+    _irradiation_variance_coefficients: NDArray = field(
+        init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
-        """Validate the crater's illumination and material parameters."""
+        """Initialize the crater and its irradiation-variance expansion."""
 
         self._validate_parameters()
+        resource = files('neastris.material').joinpath(
+            'data', 'irradiation_variance.h5'
+        )
+        with as_file(resource) as path:
+            with h5py.File(path, 'r') as source:
+                self._irradiation_variance_coefficients = source[
+                    'coefficients'
+                ][...]
 
     @property
     def shape_parameter(self) -> float:
@@ -404,6 +421,35 @@ class SphericalCrater:
         """
 
         return np.sin(self.opening_angle / 2.0) ** 2
+
+    def irradiation_variance(self, solar_mu: float | NDArray) -> NDArray:
+        """Return the m0 variance for this crater's opening half-angle.
+
+        Arguments:
+            solar_mu (float | NDArray):
+                Solar-incidence cosine in [0, 1].
+
+        Returns:
+            NDArray:
+                Dimensionless approximation to mean(m0**2) - mean(m0)**2,
+                with the same shape as solar_mu. Scalar input gives a
+                zero-dimensional array.
+        """
+
+        opening_angle, solar_mu = np.broadcast_arrays(
+            self.opening_angle,
+            np.asarray(solar_mu, dtype=np.float64),
+        )
+        _check_limits(opening_angle, 0.0, np.pi / 2.0)
+        _check_limits(solar_mu, 0.0, 1.0)
+
+        return np.asarray(
+            legval2d(
+                4 * opening_angle / np.pi - 1,
+                2 * solar_mu - 1,
+                self._irradiation_variance_coefficients,
+            )
+        )
 
     @property
     def crater_reflection_coupling(self):
@@ -437,7 +483,7 @@ class SphericalCrater:
         return ε * S / (1 - (1 - ε) * S)
 
     def d1(self, theta: NDArray, phi: NDArray) -> NDArray:
-        """Return the first-order normalized temperature correction.
+        """Return the first-order temperature correction about u = 1.
 
         Arguments:
             theta (NDArray):
@@ -449,7 +495,7 @@ class SphericalCrater:
 
         Returns:
             NDArray:
-                Dimensionless first-order correction DeltaT_1 / T_SS,
+                Dimensionless d1 = DeltaT_1 / T_ss in u = 1 + d1 + d2,
                 with the broadcast shape of theta and phi.
         """
 
@@ -467,10 +513,10 @@ class SphericalCrater:
         return d1bar + (self.m0(theta, phi) - m0bar) / H0
 
     def d2(self, theta: NDArray, phi: NDArray) -> NDArray:
-        """Return the approximate second-order temperature correction.
+        """Return the second-order temperature correction about u = 1.
 
-        The uniform coupling correction neglects the wall-area variance of
-        direct solar heating.
+        Includes the wall-area mean square of d1. The opening half-angle
+        must be in [0, pi/2], and solar_mu must be in [0, 1].
 
         Arguments:
             theta (NDArray):
@@ -482,7 +528,7 @@ class SphericalCrater:
 
         Returns:
             NDArray:
-                Dimensionless second-order correction DeltaT_2 / T_SS,
+                Dimensionless d2 = DeltaT_2 / T_ss in u = 1 + d1 + d2,
                 with the broadcast shape of theta and phi.
         """
 
@@ -497,15 +543,12 @@ class SphericalCrater:
         q0bar = m0bar + self.crater_reflection_coupling
         d1bar = (q0bar - (1 - β) + ζ * (u_b - 1)) / H1
 
-        ## Last term lacks the contribution from <m0^2> - <m0>^2.
-        return (
-            -6.0
-            / H0
-            * (self.d1(theta, phi) ** 2 - β * ζ / H1 * d1bar**2)
-        )
+        m0var = self.irradiation_variance(self.solar_mu)
+        d1sqbar = d1bar**2 + m0var / H0**2
+        return -6.0 / H0 * (self.d1(theta, phi) ** 2 - β * ζ / H1 * d1sqbar)
 
     def t1(self, theta: NDArray, phi: NDArray) -> NDArray:
-        """Return the normalized wall temperature through second order.
+        """Return u = 1 + d1 + d2 through second order about u = 1.
 
         Arguments:
             theta (NDArray):
@@ -517,18 +560,14 @@ class SphericalCrater:
 
         Returns:
             NDArray:
-                Normalized temperature u = T / T_SS, equal to
-                subsurface_temperature_ratio + d1 + d2, with the broadcast
-                shape of theta and phi. Multiplication by T_SS gives kelvin.
+                Normalized temperature u = T / T_ss = 1 + d1 + d2,
+                with the broadcast shape of theta and phi. Multiplication
+                by T_ss gives the wall temperature in kelvin.
                 The perturbative approximation can produce nonpositive
                 temperatures when corrections are too large.
         """
 
-        return (
-            1.0
-            + self.d1(theta, phi)
-            + self.d2(theta, phi)
-        )
+        return 1.0 + self.d1(theta, phi) + self.d2(theta, phi)
 
     def _validate_parameters(self) -> None:
         """Validate the current values of the mutable crater parameters."""
@@ -639,10 +678,10 @@ class SphericalCrater:
         return self.visibility(theta, phi, self.solar_mu, 0.0)
 
     def u4(self, theta: NDArray, phi: NDArray) -> NDArray:
-        """Return the instantaneous radiative-equilibrium field (T / T_SS)**4.
+        """Return the instantaneous radiative-equilibrium field (T / T_ss)**4.
 
         This separate equilibrium model neglects conduction and stored heat.
-        T_SS**4 = (1 - albedo) * F_sun / (emissivity * SIGMA_SB).
+        T_ss**4 = (1 - albedo) * F_sun / (emissivity * SIGMA_SB).
         The field includes scattered sunlight and wall self-heating, and
         vanishes for solar_mu <= 0.
 
@@ -685,7 +724,8 @@ class SphericalCrater:
 
         The factor is 1 / (exp(X / u) - 1), where
         X = h * c / (k_B * wavelength_temperature) and
-        u = t1(theta, phi) is the normalized wall temperature T / T_SS.
+        u = t1(theta, phi) = 1 + d1 + d2 is the normalized wall
+        temperature T / T_ss.
         The spectral radiance per meter of wavelength is this factor times
         2 * h * c**2 / wavelength**5, using the physical wavelength in meters.
 
@@ -698,7 +738,7 @@ class SphericalCrater:
                 with theta; scalar values are also accepted.
             wavelength_temperature (float | NDArray):
                 Finite, positive wavelength-temperature products
-                wavelength * T_SS in m K. Must broadcast with the wall
+                wavelength * T_ss in m K. Must broadcast with the wall
                 coordinates.
 
         Returns:
@@ -758,7 +798,7 @@ class SphericalCrater:
                 must match unless one contains a single value.
             wavelength_temperature (float | NDArray):
                 Finite, positive wavelength-temperature products
-                wavelength * T_SS in m K. Scalar input represents one
+                wavelength * T_ss in m K. Scalar input represents one
                 wavelength-temperature product.
             n_sample (int):
                 Positive number of wall samples used for the area average.

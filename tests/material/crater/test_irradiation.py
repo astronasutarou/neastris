@@ -109,19 +109,18 @@ def test_unilluminated_crater_perturbations_satisfy_heat_bath_balance():
     radiative_escape = (1.0 - shape) / (
         1.0 - (1.0 - crater.emissivity) * shape
     )
-    linear_response = (
-        4.0 * radiative_escape * u_b**3
-        + crater.coupling_coefficient
-    )
+    linear_response = 4.0 * radiative_escape + crater.coupling_coefficient
 
-    # Expand (1 - beta) * u**4 + C * (u - u_b) = 0 about u_b.
+    # Expand (1 - beta) * u**4 + C * (u - u_b) = 0 about u = 1.
     assert_allclose(
-        linear_response * d1 + radiative_escape * u_b**4,
+        linear_response * d1
+        + radiative_escape
+        + crater.coupling_coefficient * (1.0 - u_b),
         0.0,
         atol=1e-14,
     )
     assert_allclose(
-        linear_response * d2 + 6.0 * radiative_escape * u_b**2 * d1**2,
+        linear_response * d2 + 6.0 * radiative_escape * d1**2,
         0.0,
         atol=1e-14,
     )
