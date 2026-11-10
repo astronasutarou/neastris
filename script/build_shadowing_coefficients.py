@@ -2,17 +2,22 @@
 # -*- coding: utf-8 -*-
 """Generate spherical-crater shadowing coefficients in HDF5 format.
 
-The database dataset has shape (Ng, Ne, Ns, B), with axes corresponding
-to opening_angle, emissivity, solar_mu, and real cosine hemisphere basis
-coefficients. Separate datasets store the three coordinate grids.
-Coefficients are ordered by degree and then order.
+Format version 3 stores a tensor-product Legendre approximation of each
+real cosine hemisphere coefficient F_nm. The database dataset has shape
+(Dg, De, Ds, B), with Legendre degree axes for opening_angle, emissivity,
+and solar_mu. Dg = De = Ds = legendre_degree + 1; the final B coefficients
+are ordered by hemisphere degree and then order. Separate coordinate
+datasets record the physical sampling grids. Their endpoints define the
+maps x = 2 * (parameter - lower) / (upper - lower) - 1 to [-1, 1].
+The hemisphere degree and the parameter-polynomial degree are independent.
 
-Format version 2 stores coefficients F_nm for projected direct
+At each parameter grid point, coefficients describe projected direct
 reflection: observer_mu * R_direct = p_gamma * sum(F_nm * H_nm).
 Here p_gamma = sqrt(cos(gamma)**2 + sin(gamma)**2 * h**2), with gamma
 being opening_angle and h the common illuminated, visible wall-area
-fraction for a hemispherical crater. All coefficients are fitted by
-least squares with p_gamma * H_nm as the design matrix.
+fraction for a hemispherical crater. The angular fit uses least squares
+with p_gamma * H_nm as the design matrix; its coefficients are then fitted
+over the three parameter grids by tensor-product least squares.
 
 Multiple scattering is reconstructed analytically as
 K = a * S * (1 - S) / (1 - a * S), where a = 1 - emissivity and
@@ -32,6 +37,7 @@ import numpy as np
 from tqdm import tqdm
 
 from neastris import __version__
+from neastris.material.legendre import _fit_legendre_grid
 from neastris.material.crater import (
     SphericalCrater,
     _hemispherical_indices,
@@ -214,6 +220,12 @@ def main() -> None:
         help='maximum degree of the hemisphere expansion',
     )
     parser.add_argument(
+        '--legendre_degree',
+        type=int,
+        default=4,
+        help='maximum Legendre degree along every parameter axis',
+    )
+    parser.add_argument(
         '--seed',
         type=int,
         default=42,
@@ -275,6 +287,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.maximum_degree < 0:
         parser.error('maximum_degree must be nonnegative.')
+    if args.legendre_degree < 0:
+        parser.error('legendre_degree must be nonnegative.')
     if Path(args.output).exists() and not args.overwrite:
         raise FileExistsError(f'Output file already exists: {args.output}')
 
@@ -291,7 +305,14 @@ def main() -> None:
         'maximum_degree': args.maximum_degree,
         'seed': args.seed,
     }
-    database = _build_database(grids, config, args.workers)
+    # Check fit dimensions before the Monte Carlo calculation.
+    _fit_legendre_grid(
+        np.zeros(tuple(grid.size for grid in grids)),
+        grids,
+        args.legendre_degree,
+    )
+    sampled = _build_database(grids, config, args.workers)
+    database = _fit_legendre_grid(sampled, grids, args.legendre_degree)
 
     with h5py.File(args.output, 'w' if args.overwrite else 'x') as output:
         data = output.create_dataset(
@@ -303,6 +324,10 @@ def main() -> None:
         data.attrs['axes'] = (*_AXIS_NAMES, 'coefficients')
         data.attrs['quantity'] = 'patterned_direct_reflection'
         data.attrs['basis'] = 'real_cosine_hemispherical'
+        data.attrs['parameter_basis'] = 'legendre'
+        data.attrs['coordinate_mapping'] = (
+            '2 * (x - lower) / (upper - lower) - 1'
+        )
         data.attrs['coefficient_order'] = 'degree_then_order'
         data.attrs['normalization'] = (
             'observer_mu * R_direct = pattern * hemisphere_expansion'
@@ -323,7 +348,8 @@ def main() -> None:
                 compression='gzip',
                 shuffle=True,
             ).attrs['units'] = unit
-        output.attrs['format_version'] = 2
+        output.attrs['format_version'] = 3
+        output.attrs['legendre_degree'] = args.legendre_degree
         output.attrs['neastris_version'] = __version__
         output.attrs['maximum_degree'] = args.maximum_degree
         output.attrs['num_integration_sample'] = args.num_integration_sample

@@ -8,10 +8,12 @@ from importlib.resources import as_file, files
 
 import h5py
 import numpy as np
+from numpy.polynomial.legendre import legval, legvander
 from numpy.typing import NDArray
 from scipy.interpolate import RegularGridInterpolator
 
 from ..constants import SIGMA_SB
+from .legendre import _legendre_coordinate
 
 from .crater import (
     _hemispherical_degree,
@@ -24,7 +26,7 @@ from .crater import (
 __all__ = ['SmoothSurface', 'CraterSurface']
 
 _PROJECTED_BEAMING_FACTOR_GRID = 'thermal-coeff-n6-11x11x11x21.h5'
-_SHADOWING_FACTOR_GRID = 'shadow-coeff-n6-11x11x11.h5'
+_SHADOWING_FACTOR_GRID = 'shadow-legendre-n6-d4.h5'
 
 
 def _broadcast_beaming_inputs(
@@ -278,124 +280,128 @@ def _compile_projected_beaming_factor(
     return _projected_beaming_factor
 
 
+def _read_legendre_coefficients(
+    srcfile: str, axis_names: tuple[str, ...], quantity: str,
+) -> tuple[NDArray, tuple[NDArray, ...]]:
+    """Load a tensor Legendre expansion and its physical parameter domains.
+
+    Arguments:
+        srcfile (str):
+            HDF5 filename in neastris.material/data.
+        axis_names (tuple[str, ...]):
+            Ordered names of the physical sampling grids.
+        quantity (str):
+            Required angular-response quantity recorded by the file.
+
+    Returns:
+        tuple[NDArray, tuple[NDArray, ...]]:
+            Legendre coefficients, followed by the physical sampling grids.
+    """
+
+    resource = files('neastris.material').joinpath('data', srcfile)
+    with as_file(resource) as path:
+        with h5py.File(path, 'r') as fp:
+            data = fp['database']
+            if data.ndim != len(axis_names) + 1:
+                raise ValueError(
+                    'database must have shape (degree axes..., B).',
+                )
+            if tuple(data.attrs.get('axes', ())) != (
+                *axis_names, 'coefficients',
+            ):
+                raise ValueError(f'database axes must be {axis_names}.')
+            if (
+                fp.attrs.get('format_version') != 3
+                or data.attrs.get('parameter_basis') != 'legendre'
+                or data.attrs.get('quantity') != quantity
+            ):
+                raise ValueError(
+                    'coefficients must use Legendre format_version 3; '
+                    'regenerate the coefficient file with its build script',
+                )
+            coefficients = data[...]
+            axes = tuple(fp[name][...] for name in axis_names)
+    for axis in axes:
+        if (
+            axis.ndim != 1 or axis.size < 2
+            or not np.all(np.isfinite(axis))
+            or not (np.all(np.diff(axis) > 0) or np.all(np.diff(axis) < 0))
+        ):
+            raise ValueError('coefficient grids must be strictly monotonic')
+    return coefficients, axes
+
+
 def _compile_shadowing_factor(
     opening_angle: float,
     emissivity: float,
     srcfile: str = _SHADOWING_FACTOR_GRID,
 ) -> Callable[[NDArray, NDArray, NDArray], NDArray]:
-    """Compile crater reflection ratios at fixed angle and emissivity.
+    """Compile crater reflection from a three-dimensional Legendre expansion.
 
     Arguments:
         opening_angle (float):
             Fixed crater opening half-angle in radians.
         emissivity (float):
-            Fixed intrinsic wall emissivity. The coefficient model
-            assumes albedo = 1 - emissivity.
+            Fixed intrinsic wall emissivity. The model assumes
+            albedo = 1 - emissivity.
         srcfile (str):
-            HDF5 filename in neastris.material/data. The file must contain
-            the following datasets:
+            HDF5 filename in neastris.material/data, with format_version 3.
+            The database dataset has shape (Dg, De, Ds, B), containing
+            Legendre coefficients for opening_angle, emissivity, solar_mu,
+            and then the real cosine hemisphere modes. Dg, De, and Ds
+            count polynomial degrees, including degree zero. The physical
+            sampling grids are stored in datasets named opening_angle,
+            emissivity, and solar_mu. Their minimum and maximum define the
+            map to [-1, 1]; their lengths need not match the degree axes.
 
-            *opening_angle*:
-                Crater opening half-angles in radians with shape (Ng,),
-                defining the first database axis.
-            *emissivity*:
-                Dimensionless wall emissivities with shape (Ne,),
-                defining the second database axis.
-            *solar_mu*:
-                Dimensionless solar incidence cosines with shape (Ns,),
-                defining the third database axis.
-            *database*:
-                Real cosine hemispherical expansion coefficients F_nm of
-                patterned projected direct reflection, with shape
-                (Ng, Ne, Ns, B). They define observer_mu * R_direct
-                = p_gamma * sum(F_nm * H_nm), where
-                p_gamma = sqrt(cos(gamma)**2 + sin(gamma)**2 * h**2),
-                gamma is opening_angle, and h is the common illuminated,
-                visible wall-area fraction for a hemispherical crater.
-                Each database[i, j, k, :] corresponds to opening_angle[i],
-                emissivity[j], and solar_mu[k]. The last axis is ordered by
-                degree n and then order m, with 0 <= m <= n <= L and
-                B = (L + 1) * (L + 2) / 2. All coefficients, including the
-                zeroth, describe direct reflection; multiple scattering
-                is added analytically as K = a*S*(1-S)/(1-a*S), with
-                a = 1 - emissivity and S = sin(gamma/2)**2. The complete
-                ratio is R = K + p_gamma * max(sum(F_nm*H_nm), 0)
-                / observer_mu.
-                Observer directions enter through the basis functions of
-                observer_mu and relative_azimuth. The axes attribute lists
-                the coordinate names in this order, then coefficients.
-
-            Coordinate grids must be strictly ascending or descending
-            and match the lengths of the database axes. File attributes
-            record the albedo relation and coefficient-generation settings.
-            format_version must be 2, and database.quantity must be
-            patterned_direct_reflection. Earlier coefficient files must
-            be regenerated with script/build_shadowing_coefficients.py.
+            database.parameter_basis is legendre, and database.axes lists
+            those three parameter names followed by coefficients.
+            database.quantity is patterned_direct_reflection. The B modes
+            are ordered by degree n and order m, with 0 <= m <= n <= L
+            and B = (L + 1) * (L + 2) / 2. They represent coefficients
+            F_nm in observer_mu * R_direct = p_gamma * sum(F_nm * H_nm).
+            The pattern is p_gamma = sqrt(cos(gamma)**2
+            + sin(gamma)**2 * h**2), where h is the common illuminated,
+            visible wall-area fraction for a hemispherical crater.
+            Multiple scattering is added analytically as
+            a*S*(1-S)/(1-a*S), with a = 1 - emissivity and
+            S = sin(opening_angle/2)**2. Earlier files must be regenerated
+            with script/build_shadowing_coefficients.py.
 
     Returns:
         Callable:
             A function of solar_mu, observer_mu, and relative_azimuth,
-            returning reflection ratios with their broadcast shape.
+            returning nonnegative crater-to-flat Lambert reflection
+            ratios with the broadcast direction shape.
     """
 
     axis_names = ('opening_angle', 'emissivity', 'solar_mu')
-    resource = files('neastris.material').joinpath('data', srcfile)
-    with as_file(resource) as path:
-        with h5py.File(path, 'r') as fp:
-            data = fp['database']
-            grid = data[...]
-            if grid.ndim != 4:
-                raise ValueError('database must have shape (Ng, Ne, Ns, B).')
-            if 'axes' in data.attrs and tuple(data.attrs['axes']) != (
-                axis_names + ('coefficients',)
-            ):
-                raise ValueError(
-                    'database axes must be opening_angle, emissivity, '
-                    'solar_mu, coefficients.',
-                )
-            if (
-                fp.attrs.get('format_version') != 2
-                or data.attrs.get('quantity') != 'patterned_direct_reflection'
-            ):
-                raise ValueError(
-                    'shadowing coefficients must use format_version 2 and '
-                    'patterned_direct_reflection; regenerate with '
-                    'script/build_shadowing_coefficients.py',
-                )
-            axes = tuple(fp[name][...] for name in axis_names)
-
+    grid, axes = _read_legendre_coefficients(
+        srcfile, axis_names, 'patterned_direct_reflection',
+    )
     parameters_in_grid = all(
         np.min(axis) <= value <= np.max(axis)
         for axis, value in zip(axes[:2], (opening_angle, emissivity))
     )
     solar_min, solar_max = np.min(axes[2]), np.max(axes[2])
     multiple_scattering = 0.0
+    n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
     if parameters_in_grid:
         s = np.sin(opening_angle / 2.0) ** 2
         albedo = 1.0 - emissivity
         multiple_scattering = albedo * s * (1.0 - s) / (1.0 - albedo * s)
-
-    n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
-    fixed_interp = RegularGridInterpolator(
-        axes[:2],
-        grid,
-        bounds_error=False,
-        fill_value=0.0,
-    )
-    grid = fixed_interp([[opening_angle, emissivity]])[0]
-    solar_interp = RegularGridInterpolator(
-        (axes[2],),
-        grid,
-        bounds_error=False,
-        fill_value=0.0,
-    )
+        for value, axis in zip((opening_angle, emissivity), axes[:2]):
+            weights = legvander(
+                _legendre_coordinate(value, axis), grid.shape[0] - 1,
+            ).ravel()
+            grid = np.tensordot(weights, grid, axes=(0, 0))
 
     def _shadowing_factor(
         solar_mu: float | NDArray,
         observer_mu: float | NDArray,
         relative_azimuth: float | NDArray,
     ) -> NDArray:
-        """Return interpolated crater-to-flat Lambert reflection ratios.
+        """Return the crater-to-flat Lambert reflection ratio.
 
         Arguments:
             solar_mu (float | NDArray):
@@ -403,19 +409,15 @@ def _compile_shadowing_factor(
             observer_mu (float | NDArray):
                 Emergence cosines in [-1, 1].
             relative_azimuth (float | NDArray):
-                Signed Sun-to-observer azimuth differences around the
-                facet normal, in radians. All inputs must broadcast.
+                Signed relative azimuths in radians. All inputs broadcast.
 
         Returns:
             NDArray:
-                Nonnegative reflection ratios with the broadcast input
-                shape. Scalar inputs retain a length-one axis. Zero when
-                solar_mu <= 0 or observer_mu <= 0, or when opening_angle,
-                emissivity, or solar_mu is outside its coefficient grid.
-                The direct contribution is clipped to zero before adding
-                the analytic multiple-scattering ratio. Where the pattern
-                vanishes, only multiple scattering remains. Values above
-                one are retained.
+                Nonnegative reflection ratios with the broadcast shape.
+                Scalars retain a length-one axis. Zero for hidden or
+                unilluminated apertures and parameters outside the fit
+                domain. Direct reflection is clipped before adding the
+                analytic multiple-scattering term; values above one remain.
         """
 
         solar_mu, observer_mu, relative_azimuth = np.broadcast_arrays(
@@ -425,10 +427,8 @@ def _compile_shadowing_factor(
         )
         result = np.zeros(solar_mu.shape)
         active = (
-            (solar_mu > 0.0)
-            & (observer_mu > 0.0)
-            & (solar_mu >= solar_min)
-            & (solar_mu <= solar_max)
+            (solar_mu > 0.0) & (observer_mu > 0.0)
+            & (solar_mu >= solar_min) & (solar_mu <= solar_max)
         )
         if not parameters_in_grid or not np.any(active):
             return result
@@ -440,22 +440,15 @@ def _compile_shadowing_factor(
         direct = np.zeros_like(observer, dtype=float)
         contributing = pattern > 0.0
         if np.any(contributing):
-            coefficients = solar_interp(
-                solar[contributing][..., np.newaxis],
-            )
+            coefficients = legval(
+                _legendre_coordinate(solar[contributing], axes[2]), grid,
+            ).T
             basis = hemispherical_basis(
-                n,
-                m,
-                observer[contributing],
-                azimuth[contributing],
+                n, m, observer[contributing], azimuth[contributing],
             )
             direct[contributing] = (
-                pattern[contributing]
-                / observer[contributing]
-                * np.maximum(
-                    np.einsum('pb,pb->p', coefficients, basis),
-                    0.0,
-                )
+                pattern[contributing] / observer[contributing]
+                * np.maximum(np.einsum('pb,pb->p', coefficients, basis), 0.0)
             )
         result[active] = multiple_scattering + direct
         return result

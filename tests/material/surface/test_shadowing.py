@@ -82,7 +82,8 @@ def test_shadowing_clips_direct_reflection_and_preservesmultiple_scattering(
 ):
     filename, path, _, original = shadowing_coefficients
     grid = np.zeros_like(original)
-    grid[..., 0] = np.sqrt(2.0 * np.pi) * np.array([-1.0, 2.0, 3.0])
+    grid[0, 0, 0, 0] = np.sqrt(2.0 * np.pi)
+    grid[0, 0, 1, 0] = 2.0 * np.sqrt(2.0 * np.pi)
     with h5py.File(path, 'r+') as fp:
         fp['database'][...] = grid
     factor = surface._compile_shadowing_factor(0.4, emissivity, filename)
@@ -90,7 +91,7 @@ def test_shadowing_clips_direct_reflection_and_preservesmultiple_scattering(
     baseline = multiple_scattering(0.4, emissivity)
     expected = baseline + (
         _shadowing_pattern(0.4, solar, 0.7, 0.3)
-        * np.array([0.0, 0.5, 2.0, 2.5])
+        * np.maximum(4.0 * solar - 1.0, 0.0)
         / 0.7
     )
 
@@ -122,7 +123,7 @@ def test_shadowing_zeroes_unilluminated_hidden_and_outside_grid_directions(
         (0.5, np.array([-0.2, 0.0])),
     ],
 )
-def test_shadowing_skips_interpolation_and_basis_for_inactive_directions(
+def test_shadowing_skips_expansion_for_inactive_directions(
     shadowing_factor,
     monkeypatch,
     solar,
@@ -132,11 +133,6 @@ def test_shadowing_skips_interpolation_and_basis_for_inactive_directions(
         pytest.fail('inactive directions must not interpolate or expand')
 
     monkeypatch.setattr(surface, 'hemispherical_basis', reject_calculation)
-    monkeypatch.setattr(
-        surface.RegularGridInterpolator,
-        '__call__',
-        reject_calculation,
-    )
 
     actual = shadowing_factor(solar, observer, 0.3)
 
@@ -159,11 +155,6 @@ def test_hemisphere_preserves_constant_shadowed_wall_reflection(
         pytest.fail('zero-pattern directions must use the analytic baseline')
 
     monkeypatch.setattr(surface, 'hemispherical_basis', reject_calculation)
-    monkeypatch.setattr(
-        surface.RegularGridInterpolator,
-        '__call__',
-        reject_calculation,
-    )
 
     actual = factor(np.cos(phase), np.sin(phase), azimuth)
 

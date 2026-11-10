@@ -16,6 +16,7 @@ from neastris import (
 from neastris.geometry import Raycaster
 from neastris.material import BaseMaterial, SmoothSurface
 from neastris.material import surface
+from neastris.material.legendre import _fit_legendre_grid
 
 
 @pytest.fixture
@@ -59,9 +60,18 @@ def crater_coefficients(tmp_path, monkeypatch):
         fp['opening_angle'] = opening
         fp['emissivity'] = emissivity
         fp['solar_mu'] = solar
-        data = fp.create_dataset('database', data=shadowing)
+        data = fp.create_dataset(
+            'database', data=_fit_legendre_grid(
+                shadowing, (opening, emissivity, solar), 2,
+            ),
+        )
+        data.attrs['parameter_basis'] = 'legendre'
+        data.attrs['axes'] = (
+            'opening_angle', 'emissivity', 'solar_mu', 'coefficients',
+        )
         data.attrs['quantity'] = 'patterned_direct_reflection'
-        fp.attrs['format_version'] = 2
+        fp.attrs['format_version'] = 3
+        fp.attrs['legendre_degree'] = 2
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
 
 

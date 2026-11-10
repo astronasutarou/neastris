@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from neastris.material import surface
+from neastris.material.legendre import _fit_legendre_grid
 
 
 @pytest.fixture
@@ -82,7 +83,10 @@ def shadowing_coefficients(tmp_path, monkeypatch):
             axes,
         ):
             fp[name] = values
-        data = fp.create_dataset('database', data=grid)
+        data = fp.create_dataset(
+            'database', data=_fit_legendre_grid(grid, axes, 2)
+        )
+        data.attrs['parameter_basis'] = 'legendre'
         data.attrs['axes'] = (
             'opening_angle',
             'emissivity',
@@ -90,9 +94,10 @@ def shadowing_coefficients(tmp_path, monkeypatch):
             'coefficients',
         )
         data.attrs['quantity'] = 'patterned_direct_reflection'
-        fp.attrs['format_version'] = 2
+        fp.attrs['format_version'] = 3
+        fp.attrs['legendre_degree'] = 2
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
-    return filename, path, axes, grid
+    return filename, path, axes, _fit_legendre_grid(grid, axes, 2)
 
 
 @pytest.fixture
