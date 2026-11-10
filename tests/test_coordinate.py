@@ -33,7 +33,7 @@ def test_ecliptic_to_scene_angles_for_rotated_ecliptic_plane(azimuth, angle):
     phase_angle, pole = coordinate.ecliptic_to_scene_angles(
         observer_location=observer_location,
         object_location=object_location,
-        pole=(0.4, -0.2),
+        spin_ecliptic=(0.4, -0.2),
     )
 
     expected_angle = np.pi if angle == -np.pi else angle
@@ -180,16 +180,16 @@ def test_ecliptic_to_scene_angles_resolve_nearly_collinear_phase_angles(
         ('object_location', np.array([np.nan, 0.0, 0.0])),
         ('object_location', np.zeros(3)),
         ('observer_location', np.array([-1.0, 0.0, 0.0])),
-        ('pole', (0.0,)),
-        ('pole', (np.nan, 0.0)),
-        ('pole', (0.0, np.pi)),
+        ('spin_ecliptic', (0.0,)),
+        ('spin_ecliptic', (np.nan, 0.0)),
+        ('spin_ecliptic', (0.0, np.pi)),
     ],
 )
 def test_ecliptic_to_scene_angles_reject_invalid_geometry(argument, value):
     arguments = {
         'observer_location': np.array([-1.0, 1.0, 0.0]),
         'object_location': np.array([-1.0, 0.0, 0.0]),
-        'pole': (0.0, np.pi / 2),
+        'spin_ecliptic': (0.0, np.pi / 2),
     }
     arguments[argument] = value
 
