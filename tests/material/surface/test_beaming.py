@@ -44,6 +44,7 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(monkeypatch):
             observer_mu,
             azimuth,
             coupling_coefficient=coupling_coefficient,
+            subsurface_temperature_ratio=0.8,
             wavelength=wavelength,
             subsolar_temperature=subsolar_temperature,
         )
@@ -59,6 +60,7 @@ def test_crater_projected_beaming_weights_smooth_and_crater_areas(monkeypatch):
             observer_mu,
             azimuth,
             coupling_coefficient / 2.5,
+            np.full(3, 0.8),
             wavelength,
             subsolar_temperature,
         ),
@@ -80,6 +82,7 @@ def test_night_beaming_is_smooth_independently_of_crater_coverage():
         observer,
         0.3,
         np.array([1.0]),
+        0.8,
         wavelength,
         300.0,
     )
@@ -118,6 +121,7 @@ def test_flat_or_uncovered_surface_skips_crater_calculation(
         np.array([-0.2, 0.3, 0.8]),
         np.array([-0.4, 0.0, 1.2]),
         np.array([1.0]),
+        0.8,
         np.array([5e-6, 10e-6]),
         300.0,
     )
@@ -144,6 +148,7 @@ def test_replacing_roughness_with_zero_returns_smooth(
         np.array([0.7]),
         np.array([0.3]),
         np.array([1.0]),
+        0.8,
         np.array([5e-6]),
         300.0,
     )
@@ -169,6 +174,7 @@ def test_replacing_crater_angle_rebuilds_projected_beaming():
         np.array([0.7]),
         np.array([0.3]),
         np.array([1.0]),
+        0.8,
         wavelength,
         300.0,
     )
@@ -213,6 +219,7 @@ def test_smooth_beaming_preserves_direction_and_parameter_axes(
         observer,
         0.3,
         coupling_coefficient,
+        0.8,
         np.array([5e-6, 10e-6]),
         300.0,
     )
@@ -253,6 +260,7 @@ def test_crater_strength_scales_each_facet_and_time(
         obs.ravel(),
         0.3,
         (coupling_coefficient / strength).ravel(),
+        0.8,
         wavelength,
         300.0,
     ).reshape(2, 3, 2)
@@ -263,6 +271,7 @@ def test_crater_strength_scales_each_facet_and_time(
         observer,
         0.3,
         coupling_coefficient,
+        0.8,
         wavelength,
         300.0,
     )

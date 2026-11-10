@@ -100,6 +100,7 @@ def test_unilluminated_crater_has_no_instantaneous_thermal_field(mu_sun):
         ('emissivity', 0.65),
         ('coupling_coefficient', 2.0),
         ('subsurface_temperature_ratio', 0.95),
+        ('subsurface_temperature_ratio', 0.0),
     ],
 )
 def test_changing_crater_attributes_updates_the_fields(name, value):
@@ -149,7 +150,6 @@ def test_changing_crater_attributes_updates_the_fields(name, value):
         ('coupling_coefficient', np.nan),
         ('coupling_coefficient', np.inf),
         ('coupling_coefficient', np.array([0.5])),
-        ('subsurface_temperature_ratio', 0.0),
         ('subsurface_temperature_ratio', -0.1),
         ('subsurface_temperature_ratio', np.nan),
         ('subsurface_temperature_ratio', np.inf),

@@ -365,7 +365,7 @@ class SphericalCrater:
             coupling_coefficient * (u_b - u), where
             u_b = subsurface_temperature_ratio.
         subsurface_temperature_ratio (float):
-            Positive dimensionless temperature u_b = T_b / T_ss of
+            Nonnegative dimensionless temperature u_b = T_b / T_ss of
             the prescribed subsurface heat bath.
 
     Notes:
@@ -578,7 +578,7 @@ class SphericalCrater:
             ('albedo', (0.0, 1.0, True, False)),
             ('emissivity', (0.0, 1.0, False, True)),
             ('coupling_coefficient', (0.0, np.inf, False, True)),
-            ('subsurface_temperature_ratio', (0.0, np.inf, False, True)),
+            ('subsurface_temperature_ratio', (0.0, np.inf, True, True)),
         ):
             value = np.asarray(getattr(self, name))
             if value.ndim != 0:
