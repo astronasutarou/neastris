@@ -14,7 +14,7 @@ __all__ = ['ecliptic_to_scene_angles', 'sun_direction', 'observer_direction']
 def ecliptic_to_scene_angles(
     observer_location: NDArray,
     object_location: NDArray,
-    pole: tuple[float, float],
+    spin_ecliptic: tuple[float, float],
 ) -> tuple[float, tuple[float, float]]:
     """Return the observer phase angle and spin pole in the scene frame.
 
@@ -38,7 +38,7 @@ def ecliptic_to_scene_angles(
             Finite heliocentric ecliptic Cartesian body position in au,
             with shape (3,). The Sun is at the origin; object_location
             must be nonzero.
-        pole (tuple[float, float]):
+        spin_ecliptic (tuple[float, float]):
             Finite ecliptic spin-axis longitude and latitude (lambda,
             beta) in radians. Latitude must lie in [-pi / 2, pi / 2].
 
@@ -58,11 +58,18 @@ def ecliptic_to_scene_angles(
     ):
         if position.shape != (3,) or not np.all(np.isfinite(position)):
             raise ValueError(f'{name} must contain three finite coordinates')
-    pole = np.asarray(pole, dtype=np.float64)
-    if pole.shape != (2,) or not np.all(np.isfinite(pole)):
-        raise ValueError('pole must contain a finite longitude and latitude')
-    if not -np.pi / 2 <= pole[1] <= np.pi / 2:
-        raise ValueError('pole latitude must lie in [-pi/2, pi/2] radians')
+    spin_ecliptic = np.asarray(spin_ecliptic, dtype=np.float64)
+    if (
+        spin_ecliptic.shape != (2,)
+        or not np.all(np.isfinite(spin_ecliptic))
+    ):
+        raise ValueError(
+            'spin_ecliptic must contain a finite longitude and latitude'
+        )
+    if not -np.pi / 2 <= spin_ecliptic[1] <= np.pi / 2:
+        raise ValueError(
+            'spin_ecliptic latitude must lie in [-pi/2, pi/2] radians'
+        )
 
     sun = -object_location
     observer = observer_location - object_location
@@ -99,7 +106,7 @@ def ecliptic_to_scene_angles(
     z_axis = normal / np.linalg.norm(normal)
     y_axis = np.cross(z_axis, sun)
 
-    longitude, latitude = pole
+    longitude, latitude = spin_ecliptic
     pole_vector = np.array([
         np.cos(latitude) * np.cos(longitude),
         np.cos(latitude) * np.sin(longitude),
