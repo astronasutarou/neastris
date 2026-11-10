@@ -164,7 +164,8 @@ def _compile_projected_beaming_factor(
                 (N,) or (N, T), evaluated in log10 space.
             subsurface_temperature_ratio (NDArray):
                 Bath temperatures divided by the common T_ss, with
-                shape (N,) or (N, T). Scalars are also accepted.
+                shape (N,) or (N, T). Scalars are also accepted. Values
+                above the upper fit bound use the endpoint response.
             wavelength (float | NDArray):
                 Shared wavelengths in meters, with shape (L,).
                 A scalar is evaluated as one wavelength.
@@ -177,7 +178,8 @@ def _compile_projected_beaming_factor(
                 shape followed by L wavelengths. For solar_mu < 0,
                 returns max(observer_mu, 0) at positive wavelengths and
                 temperatures. Daytime contributions are zero for hidden
-                directions and parameters outside the coefficient domain.
+                directions and parameters outside the coefficient domain,
+                except for bath ratios clipped to their upper bound.
         """
 
         (
@@ -197,6 +199,9 @@ def _compile_projected_beaming_factor(
             wavelength > 0.0,
             np.maximum(observer_mu[night], 0.0)[..., np.newaxis],
             0.0,
+        )
+        subsurface_temperature_ratio = np.minimum(
+            subsurface_temperature_ratio, np.max(axes[3]),
         )
         log_coupling = np.zeros_like(coupling_coefficient, dtype=np.float64)
         np.log10(
@@ -931,8 +936,9 @@ class CraterSurface:
             subsurface_temperature_ratio (NDArray):
                 Bath-to-subsolar temperature ratios with shape (N,) or
                 (N, T), taken from the smooth-facet surface temperature.
-                Daytime crater contributions are zero outside the fit
-                domain [0, 1].
+                Values above the upper fit bound use the endpoint
+                response. Values below the fit domain suppress the
+                daytime crater contribution.
             wavelength (NDArray):
                 Shared observation wavelengths in meters, with shape
                 (L,). Scalar input is evaluated as one wavelength.

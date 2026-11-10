@@ -205,7 +205,7 @@ def test_compiler_rejects_mismatched_database_axis_metadata(
     [
         (np.array([0.01, 100.0]), 0.7),
         (np.array([0.0, -0.1]), 0.7),
-        (1.0, np.array([-0.1, 1.1])),
+        (1.0, np.array([-0.1, -0.2])),
     ],
 )
 def test_outside_parameters_preserve_nighttime_smooth_pattern(
@@ -259,3 +259,23 @@ def test_expansion_pairs_facet_and_time_thermal_coordinates(
 
     assert actual.shape == (2, 3, 2)
     assert_allclose(actual, expected, atol=1e-14)
+
+
+def test_bath_ratios_above_one_use_upper_endpoint_response(
+    thermal_coefficient_file,
+):
+    filename, _, _, _ = thermal_coefficient_file
+    factor = surface._compile_projected_beaming_factor(0.43, filename)
+    solar = np.array([[0.4, 0.6, -0.2], [0.8, 0.2, 0.5]])
+    ratio = np.array([[0.4, 1.04, 1.0], [1.2, 0.0, 0.7]])
+    coupling = np.array([0.7, 2.0])
+    wavelength = np.array([2e-6, 1e-5])
+    expected = factor(
+        solar, 0.7, 0.3, coupling, np.minimum(ratio, 1.0), wavelength, 500.0,
+    )
+
+    actual = factor(solar, 0.7, 0.3, coupling, ratio, wavelength, 500.0)
+
+    assert actual.shape == (2, 3, 2)
+    assert_allclose(actual, expected, atol=1e-14)
+    assert np.all(np.any(actual[ratio > 1.0] != 0.0, axis=-1))
