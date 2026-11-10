@@ -25,7 +25,7 @@ from .crater import (
 __all__ = ['SmoothSurface', 'CraterSurface']
 
 _PROJECTED_BEAMING_FACTOR_GRID = 'thermal-coeff-n6-d6.h5'
-_SHADOWING_FACTOR_GRID = 'shadow-coeff-n6-d4.h5'
+_SHADOWING_FACTOR_GRID = 'shadow-coeff-n6-d6.h5'
 
 
 def _broadcast_beaming_inputs(
