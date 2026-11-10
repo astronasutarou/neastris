@@ -16,6 +16,7 @@ from neastris import (
 from neastris.geometry import Raycaster
 from neastris.material import BaseMaterial, SmoothSurface
 from neastris.material import surface
+from neastris.material.legendre import _fit_legendre_grid
 
 
 @pytest.fixture
@@ -28,18 +29,22 @@ def crater_coefficients(tmp_path, monkeypatch):
     thermal = np.array([-4.0, 0.0, 4.0])
     solar = np.array([0.0, 0.5, 1.0])
     spectral = np.array([-5.0, -3.0, -1.0])
-    angle, mu, theta, log_lambda = np.meshgrid(
+    bath_ratio = np.array([0.0, 0.5, 1.0])
+    axes = (opening, solar, thermal, bath_ratio, spectral)
+    angle, mu, theta, ratio, log_lambda = np.meshgrid(
         opening,
         solar,
         thermal,
+        bath_ratio,
         spectral,
         indexing='ij',
     )
     grid = np.stack(
         (
             np.full_like(angle, np.sqrt(np.pi / 2.0)),
-            0.03 * angle * mu * (1.0 + 0.02 * theta),
-            0.02 * angle * mu * (1.0 + 0.01 * log_lambda),
+            0.03 * angle * mu * (1.0 + 0.02 * theta) * (0.6 + 0.4 * ratio),
+            0.02 * angle * mu * (1.0 + 0.01 * log_lambda)
+            * (0.6 + 0.4 * ratio),
         ),
         axis=-1,
     )
@@ -49,7 +54,18 @@ def crater_coefficients(tmp_path, monkeypatch):
         fp['log_coupling_coefficient'] = thermal
         fp['solar_mu'] = solar
         fp['log_lambda_T'] = spectral
-        fp['database'] = grid
+        fp['subsurface_temperature_ratio'] = bath_ratio
+        data = fp.create_dataset(
+            'database', data=_fit_legendre_grid(grid, axes, 2),
+        )
+        data.attrs['axes'] = (
+            'opening_angle', 'solar_mu', 'log_coupling_coefficient',
+            'subsurface_temperature_ratio', 'log_lambda_T', 'coefficients',
+        )
+        data.attrs['parameter_basis'] = 'legendre'
+        data.attrs['quantity'] = 'projected_beaming_factor'
+        fp.attrs['format_version'] = 3
+        fp.attrs['legendre_degree'] = 2
     emissivity = np.array([0.1, 0.6, 1.0])
     shadowing = np.full(
         (opening.size, emissivity.size, solar.size, 1),
@@ -59,9 +75,18 @@ def crater_coefficients(tmp_path, monkeypatch):
         fp['opening_angle'] = opening
         fp['emissivity'] = emissivity
         fp['solar_mu'] = solar
-        data = fp.create_dataset('database', data=shadowing)
+        data = fp.create_dataset(
+            'database', data=_fit_legendre_grid(
+                shadowing, (opening, emissivity, solar), 2,
+            ),
+        )
+        data.attrs['parameter_basis'] = 'legendre'
+        data.attrs['axes'] = (
+            'opening_angle', 'emissivity', 'solar_mu', 'coefficients',
+        )
         data.attrs['quantity'] = 'patterned_direct_reflection'
-        fp.attrs['format_version'] = 2
+        fp.attrs['format_version'] = 3
+        fp.attrs['legendre_degree'] = 2
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
 
 

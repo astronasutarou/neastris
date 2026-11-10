@@ -11,45 +11,9 @@ import open3d as o3d
 from numpy.typing import NDArray
 
 from ..coordinate import sun_direction as _sun_direction
+from ..facet import _equal_area_subtriangles
 
 __all__ = ['Raycaster']
-
-
-def _equal_area_subtriangles(n: int) -> NDArray:
-    """Partition a barycentric reference triangle into equal-area triangles.
-
-    Each edge is divided into n equal intervals, producing n² triangles.
-
-    Arguments:
-        n (int):
-            Positive number of divisions per edge.
-
-    Returns:
-        NDArray:
-            Barycentric vertex coordinates with shape (n², 3, 3).
-            Each subtriangle has 1 / n² of the reference triangle's area.
-    """
-
-    if not isinstance(n, (int, np.integer)) or isinstance(n, (bool, np.bool_)):
-        raise TypeError('n must be an integer')
-    if n < 1:
-        raise ValueError('n must be positive')
-    triangles = []
-    for i in range(n):
-        for j in range(n - i):
-            k = n - i - j
-            triangles.append([
-                (k, j, i),
-                (k - 1, j + 1, i),
-                (k - 1, j, i + 1),
-            ])
-            if k > 1:
-                triangles.append([
-                    (k - 1, j + 1, i),
-                    (k - 2, j + 1, i + 1),
-                    (k - 1, j, i + 1),
-                ])
-    return np.asarray(triangles, dtype=np.float64) / n
 
 
 _FACET_CENTROID_WEIGHTS = _equal_area_subtriangles(8).mean(axis=1)

@@ -186,10 +186,12 @@ def test_crater_radiance_recovers_projected_pattern_without_double_projection(
         observer_mu,
         relative_azimuth,
         coupling_coefficient,
+        subsurface_temperature_ratio,
         wavelengths,
         subsolar_temperature,
     ):
         recorded['coupling_coefficient'] = coupling_coefficient.copy()
+        recorded['bath_ratio'] = subsurface_temperature_ratio.copy()
         recorded['subsolar_temperature'] = subsolar_temperature
         return np.maximum(observer_mu, 0.0)[..., np.newaxis] * np.array(
             [1.5, 0.7],
@@ -235,4 +237,5 @@ def test_crater_radiance_recovers_projected_pattern_without_double_projection(
         recorded['coupling_coefficient'], expected_coupling_coefficient
     )
     assert recorded['subsolar_temperature'] == 360.0
+    assert_allclose(recorded['bath_ratio'], temperature / 360.0)
     assert_array_equal(actual[1, 0], 0.0)
