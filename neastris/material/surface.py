@@ -654,12 +654,12 @@ class CraterSurface:
             coefficient (Gamma / eta) * sqrt(omega / 2)
             / (emissivity * SIGMA_SB * T_ss**3). Larger values weaken
             conduction and increase crater temperature contrasts.
-            Defaults to 1.0. All arguments are keyword-only.
+            Defaults to 0.5. All arguments are keyword-only.
     """
 
     opening_angle: float = 0.0
     covering_factor: float = 0.0
-    beaming_strength: float = 1.0
+    beaming_strength: float = 0.5
     _projected_beaming_factor: (
         Callable[
             [NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, float],

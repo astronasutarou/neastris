@@ -186,6 +186,48 @@ def test_random_convex_factory_preserves_transform_and_body_parameters():
     assert_allclose(body.vertices(), expected_vertices)
 
 
+@pytest.mark.parametrize('n_divide', [2, np.int64(3)])
+def test_random_convex_factory_subdivision_preserves_transformed_surface(
+    n_divide,
+):
+    factory = partial(
+        create_random_convex_body,
+        180.0,
+        720.0,
+        n_samples=12,
+        random_seed=17,
+        sigma=0.12,
+        transform_matrix=np.array([
+            [2.0, 0.5, 0.0], [0.0, 3.0, 0.2], [0.0, 0.0, 4.0],
+        ]),
+    )
+    reference = factory(n_divide=1)
+    subdivided = factory(n_divide=n_divide)
+    children_per_parent = n_divide**2
+
+    assert len(subdivided.facets) == (
+        len(reference.facets) * children_per_parent
+    )
+    assert_allclose(
+        subdivided.areas.reshape(-1, children_per_parent).sum(axis=1),
+        reference.areas,
+    )
+    assert_allclose(
+        subdivided.normals(),
+        np.repeat(reference.normals(), children_per_parent, axis=0),
+        atol=1e-14,
+    )
+    child_centroids = subdivided.vertices().mean(axis=1).reshape(
+        -1, children_per_parent, 3,
+    )
+    assert_allclose(
+        child_centroids.mean(axis=1), reference.vertices().mean(axis=1),
+        atol=1e-15,
+    )
+    assert subdivided.material.thermal_inertia == 180.0
+    assert subdivided.rotation_period == 720.0
+
+
 @pytest.mark.parametrize(
     ('factory', 'reference_volume'),
     [

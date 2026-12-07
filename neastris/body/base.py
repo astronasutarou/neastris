@@ -18,6 +18,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..facet import Facet
 from ..material import BaseMaterial, LambertMaterial
+from .export import _write_mesh
 from .loader import _read_damit
 
 __all__ = ['Body']
@@ -233,6 +234,35 @@ class Body:
             material=LambertMaterial(thermal_inertia=thermal_inertia),
             rotation_period=rotation_period,
         )
+
+    def export(
+        self,
+        filename: str | Path,
+        format: str = 'obj',
+        *,
+        overwrite: bool = False,
+    ) -> None:
+        """Write the initial model geometry as DAMIT text or Wavefront OBJ.
+
+        Coordinates retain their model-frame scale. Facet order and vertex
+        winding are preserved. Material and rotation parameters are not
+        included in the file.
+
+        Arguments:
+            filename (str or Path):
+                Destination filename. Its extension does not select the
+                format.
+            format (str):
+                'txt' for counted DAMIT text or 'obj' for Wavefront OBJ.
+                Case-insensitive, optionally prefixed by a dot; defaults
+                to 'obj'.
+            overwrite (bool):
+                Allow replacing an existing file. If False, an existing
+                file raises FileExistsError and remains unchanged.
+                Keyword-only; defaults to False.
+        """
+
+        _write_mesh(filename, format, self._vertices, overwrite=overwrite)
 
     @property
     def areas(self) -> NDArray:
