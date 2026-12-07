@@ -12,7 +12,7 @@ from typing import ParamSpec
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ..facet import Facet
+from ..facet import Facet, subdivide_facets
 from ..geometry import fibonacci_sphere, random_convex_shape, tessellation
 from ..material import BaseMaterial, LambertMaterial
 from .base import Body
@@ -65,6 +65,9 @@ def _body_builder(builder: Callable[_P, NDArray]) -> Callable[_P, Body]:
             Facet(vertices)
             for vertices in builder(*bound.args, **bound.kwargs)
         ]
+        n_divide = arguments.get('n_divide', 1)
+        if n_divide > 1:
+            facets = subdivide_facets(facets, n_divide)
         return Body(
             facets=facets,
             material=arguments['material'](
@@ -507,6 +510,7 @@ def create_random_convex_body(
     random_seed: int = 42,
     n_samples: int = 200,
     sigma: float = 0.05,
+    n_divide: int = 1,
     material: type[BaseMaterial] = LambertMaterial,
     transform_matrix: ArrayLike = (
         (1.0, 0.0, 0.0),
@@ -536,6 +540,11 @@ def create_random_convex_body(
         sigma (float):
             Finite, nonnegative standard deviation of the sampled radii.
             Keyword-only; defaults to 0.05.
+        n_divide (int):
+            Number of divisions per facet edge. Values greater than one
+            divide each hull facet into n_divide**2 equal-area facets;
+            otherwise no subdivision is performed. Keyword-only;
+            defaults to 1.
         material (type[BaseMaterial]):
             Material class instantiated with thermal_inertia. Keyword-only;
             defaults to LambertMaterial.
@@ -549,6 +558,11 @@ def create_random_convex_body(
             A body with a triangulated convex hull. With the identity
             matrix, its facet centroids have mean position [0, 0, 0].
     """
+
+    if not isinstance(n_divide, (int, np.integer)) or isinstance(
+        n_divide, (bool, np.bool_)
+    ):
+        raise TypeError('n_divide must be an integer')
 
     vertices = random_convex_shape(n_samples, random_seed, sigma)
     return vertices @ np.asarray(transform_matrix).T
