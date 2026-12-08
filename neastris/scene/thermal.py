@@ -266,21 +266,36 @@ def _coupled_thermal_response(
             Phase is undefined when the amplitude is zero.
     """
 
-    N = t0.size
-    t0 = t0[..., np.newaxis]
-    frequency = frequency[..., np.newaxis, np.newaxis]
-    hr = 4 * emissivity * SIGMA_SB * t0**3
-    λ = (np.eye(N) - emissivity * coupling) * hr.T
-    Φ = inertia * np.sqrt(frequency / 2) * np.eye(N)
-    Σ = Φ + λ
-    b = forcing.T[..., np.newaxis]
-    φ = phase.T[..., np.newaxis]
+    n = t0.size
+    radiative_coefficient = 4 * emissivity * SIGMA_SB * t0**3
+    conduction = inertia * np.sqrt(frequency / 2)
+    amplitude = np.empty(forcing.shape, dtype=np.float64)
+    delay = np.empty_like(amplitude)
 
-    q = np.linalg.solve(
-        np.block([[Σ, -Φ], [Φ, Σ]]),
-        np.concatenate([b * np.cos(φ), -b * np.sin(φ)], axis=1),
-    )
-    qx, qy = np.split(q, 2, axis=1)
-    amplitude = np.hypot(qx, qy).T.reshape(N, -1)
-    delay = np.arctan2(-qy, qx).T.reshape(N, -1) - φ[..., 0].T
+    matrix = np.zeros((2 * n, 2 * n))
+    upper_block = matrix[:n, :n]
+    diagonal = np.arange(n)
+    lower_diagonal = diagonal + n
+    np.multiply(-emissivity, coupling, out=upper_block)
+    upper_block[diagonal, diagonal] += 1.0
+    upper_block *= radiative_coefficient
+    matrix[n:, n:] = upper_block
+    radiative_diagonal = upper_block[diagonal, diagonal]
+
+    # Each harmonic changes only the four block diagonals.
+    rhs = np.empty(2 * n)
+    for k, coefficient in enumerate(conduction):
+        main_diagonal = radiative_diagonal + coefficient
+        matrix[diagonal, diagonal] = main_diagonal
+        matrix[lower_diagonal, lower_diagonal] = main_diagonal
+        matrix[diagonal, lower_diagonal] = -coefficient
+        matrix[lower_diagonal, diagonal] = coefficient
+
+        heating_phase = phase[:, k]
+        rhs[:n] = forcing[:, k] * np.cos(heating_phase)
+        rhs[n:] = -forcing[:, k] * np.sin(heating_phase)
+        qx, qy = np.split(np.linalg.solve(matrix, rhs), 2)
+        amplitude[:, k] = np.hypot(qx, qy)
+        delay[:, k] = np.arctan2(-qy, qx) - heating_phase
+
     return amplitude, delay
