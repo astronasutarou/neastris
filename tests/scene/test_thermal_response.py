@@ -8,16 +8,16 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from neastris import Body, ConvexScene, LambertMaterial, Scene
-from neastris.scene import convex
+from neastris.scene import convex, thermal
 
 
-def _thermal_call_counts(amplitude, delay, solve):
-    """Count scalar-response evaluations and coupled harmonic batches."""
+def _thermal_call_counts(amplitude, delay, coupled):
+    """Count scalar-response evaluations and coupled-response evaluations."""
 
     return (
         amplitude.call_count,
         delay.call_count,
-        sum(call.args[0].ndim == 3 for call in solve.call_args_list),
+        coupled.call_count,
     )
 
 
@@ -48,10 +48,10 @@ def test_response_matrices_are_ready_at_initialization(
 ):
     amplitude = Mock(wraps=convex._thermal_amplitude)
     delay = Mock(wraps=convex._thermal_delay)
-    solve = Mock(wraps=np.linalg.solve)
+    coupled = Mock(wraps=thermal._coupled_thermal_response)
     monkeypatch.setattr(convex, '_thermal_amplitude', amplitude)
     monkeypatch.setattr(convex, '_thermal_delay', delay)
-    monkeypatch.setattr(np.linalg, 'solve', solve)
+    monkeypatch.setattr(thermal, '_coupled_thermal_response', coupled)
 
     scene = scene_factory(facet_count, order)
     cache = scene._thermal_response_cache
@@ -59,7 +59,7 @@ def test_response_matrices_are_ready_at_initialization(
     assert cache[0].shape == cache[1].shape == (facet_count, order)
     for matrix in cache:
         assert not matrix.flags.writeable
-    initial_counts = _thermal_call_counts(amplitude, delay, solve)
+    initial_counts = _thermal_call_counts(amplitude, delay, coupled)
     expected_counts = (0, 0, 1) if isinstance(scene, Scene) else (1, 1, 0)
     assert initial_counts == (expected_counts if order else (0, 0, 0))
 
@@ -69,7 +69,7 @@ def test_response_matrices_are_ready_at_initialization(
     scene.temperature_profile([], [0.0])
     scene.temperature_profile([0.0], [])
 
-    assert _thermal_call_counts(amplitude, delay, solve) == initial_counts
+    assert _thermal_call_counts(amplitude, delay, coupled) == initial_counts
     assert scene._thermal_response_cache is cache
 
 
@@ -139,10 +139,10 @@ def test_material_change_refreshes_response_once(
     coefficients, phase = scene._fourier_parameters()
     amplitude = Mock(wraps=convex._thermal_amplitude)
     delay = Mock(wraps=convex._thermal_delay)
-    solve = Mock(wraps=np.linalg.solve)
+    coupled = Mock(wraps=thermal._coupled_thermal_response)
     monkeypatch.setattr(convex, '_thermal_amplitude', amplitude)
     monkeypatch.setattr(convex, '_thermal_delay', delay)
-    monkeypatch.setattr(np.linalg, 'solve', solve)
+    monkeypatch.setattr(thermal, '_coupled_thermal_response', coupled)
 
     updated = scene.with_updated_params(
         material=replace(scene.body.material, **{name: value})
@@ -151,7 +151,7 @@ def test_material_change_refreshes_response_once(
     updated.temperature_shift
     assert_allclose(updated.temperature_profile(times, depths), after)
     expected_counts = (0, 0, 1) if isinstance(scene, Scene) else (1, 1, 0)
-    assert _thermal_call_counts(amplitude, delay, solve) == expected_counts
+    assert _thermal_call_counts(amplitude, delay, coupled) == expected_counts
     assert not np.allclose(after, before)
     assert_allclose(after, replace(updated).temperature_profile(times, depths))
     assert_allclose(scene.temperature_profile(times, depths), before)

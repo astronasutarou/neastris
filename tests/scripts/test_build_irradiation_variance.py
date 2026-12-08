@@ -9,7 +9,7 @@ import pytest
 from numpy.polynomial.legendre import leggrid2d
 from numpy.testing import assert_allclose, assert_array_equal
 
-from script.build_irradiation_variance import _legendre_coefficients, main
+from scripts.build_irradiation_variance import _legendre_coefficients, main
 
 
 def test_coefficients_and_dump_preserve_physical_values_and_axis_order(
