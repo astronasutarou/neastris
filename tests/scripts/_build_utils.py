@@ -14,7 +14,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 def run_build(script, output, options, monkeypatch, *extra_options):
     """Exercise argument parsing and HDF5 output in the current process."""
 
-    path = _ROOT / 'script' / script
+    path = _ROOT / 'scripts' / script
     with monkeypatch.context() as patch:
         patch.setattr(
             sys,
@@ -28,7 +28,7 @@ def run_build(script, output, options, monkeypatch, *extra_options):
                 *extra_options,
             ],
         )
-        module = import_module(f'script.{path.stem}')
+        module = import_module(f'scripts.{path.stem}')
         main = getattr(module, 'main', None)
         if main is None:
             runpy.run_path(str(path), run_name='__main__')
@@ -60,7 +60,7 @@ def run_parallel_build(script, output, options):
     result = subprocess.run(
         [
             sys.executable,
-            str(_ROOT / 'script' / script),
+            str(_ROOT / 'scripts' / script),
             str(output),
             '--workers',
             '2',

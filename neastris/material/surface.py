@@ -116,7 +116,7 @@ def _compile_projected_beaming_factor(
             pi. Its constant angular mode is sqrt(pi/2). File attributes
             record the fixed albedo, emissivity, and sampling settings.
             Earlier files must be regenerated with
-            script/build_thermal_coefficients.py.
+            scripts/build_thermal_coefficients.py.
 
     Returns:
         Callable:
@@ -349,7 +349,7 @@ def _compile_shadowing_factor(
             Multiple scattering is added analytically as
             a*S*(1-S)/(1-a*S), with a = 1 - emissivity and
             S = sin(opening_angle/2)**2. Earlier files must be regenerated
-            with script/build_shadowing_coefficients.py.
+            with scripts/build_shadowing_coefficients.py.
 
     Returns:
         Callable:

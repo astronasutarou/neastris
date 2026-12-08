@@ -48,7 +48,7 @@ version = {attr = 'neastris.__version__'}
 
 [tool.setuptools.packages.find]
 include = ['neastris', 'neastris.*']
-exclude = ['tests', 'script']
+exclude = ['tests', 'scripts']
 
 [tool.setuptools.package-data]
 'neastris.material' = ['data/*.h5']
