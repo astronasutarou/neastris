@@ -4,6 +4,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from hashlib import sha256
 from importlib.resources import as_file, files
 
 import h5py
@@ -76,6 +77,18 @@ def _broadcast_beaming_inputs(
     )
 
 
+def _coefficient_fingerprint(
+    grid: NDArray, axes: tuple[NDArray, ...]
+) -> str:
+    """Hash the coefficients and parameter grids used by the compiler."""
+
+    digest = sha256()
+    for array in (grid, *axes):
+        digest.update(repr((array.shape, array.dtype.str)).encode('ascii'))
+        digest.update(np.ascontiguousarray(array))
+    return digest.hexdigest()
+
+
 def _compile_projected_beaming_factor(
     opening_angle: float,
     srcfile: str = _PROJECTED_BEAMING_FACTOR_GRID,
@@ -133,6 +146,7 @@ def _compile_projected_beaming_factor(
     grid, axes = _read_legendre_coefficients(
         srcfile, axis_names, 'projected_beaming_factor',
     )
+    source = (str(srcfile), _coefficient_fingerprint(grid, axes))
     n, m = _hemispherical_indices(_hemispherical_degree(grid.shape[-1]))
     angle_in_grid = np.min(axes[0]) <= opening_angle <= np.max(axes[0])
     if angle_in_grid:
@@ -260,6 +274,7 @@ def _compile_projected_beaming_factor(
         result[active] = values
         return result
 
+    _projected_beaming_factor._coefficient_source = source
     return _projected_beaming_factor
 
 
@@ -362,6 +377,7 @@ def _compile_shadowing_factor(
     grid, axes = _read_legendre_coefficients(
         srcfile, axis_names, 'patterned_direct_reflection',
     )
+    source = (str(srcfile), _coefficient_fingerprint(grid, axes))
     parameters_in_grid = all(
         np.min(axis) <= value <= np.max(axis)
         for axis, value in zip(axes[:2], (opening_angle, emissivity))
@@ -436,6 +452,7 @@ def _compile_shadowing_factor(
         result[active] = multiple_scattering + direct
         return result
 
+    _shadowing_factor._coefficient_source = source
     return _shadowing_factor
 
 
@@ -987,3 +1004,23 @@ class CraterSurface:
         return (
             1.0 - self.covering_factor
         ) * smooth + self.covering_factor * crater
+
+
+def _crater_coefficient_sources(
+    material: CraterSurface,
+) -> tuple[tuple[str, str], ...]:
+    """Identify the coefficient tables used by the active crater factors."""
+
+    if material.opening_angle == 0.0 or material.covering_factor == 0.0:
+        return ()
+
+    sources = []
+    for factor in (
+        material._projected_beaming_factor,
+        material._shadowing_factor,
+    ):
+        source = getattr(factor, '_coefficient_source', None)
+        if not isinstance(source, tuple):
+            raise ValueError('unknown source for active crater coefficients')
+        sources.append(source)
+    return tuple(sources)

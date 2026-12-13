@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Self
 
 from matplotlib.colors import Normalize
@@ -133,6 +134,39 @@ class BaseScene(ABC):
         ])
         rotation_matrix.setflags(write=False)
         object.__setattr__(self, '_rotation_matrix', rotation_matrix)
+
+    def save(self, filename: str | Path, *, overwrite: bool = False) -> None:
+        """Save this prepared scene as a versioned pickle snapshot.
+
+        Arguments:
+            filename (str or Path):
+                Destination for the calculation settings and cached results.
+            overwrite (bool):
+                Allow replacing an existing file. Keyword-only.
+        """
+
+        from .serialization import _save_scene
+
+        _save_scene(self, filename, overwrite=overwrite)
+
+    @classmethod
+    def load(cls, filename: str | Path) -> Self:
+        """Restore a prepared scene saved by this class.
+
+        Only load pickle files from trusted sources.
+
+        Arguments:
+            filename (str or Path):
+                Path to a saved snapshot of this scene type.
+
+        Returns:
+            BaseScene:
+                The saved scene with its calculation results restored.
+        """
+
+        from .serialization import _load_scene
+
+        return _load_scene(filename, cls)
 
     def with_updated_params(
         self,
