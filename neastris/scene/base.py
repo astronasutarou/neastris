@@ -6,8 +6,10 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Self
 
+from matplotlib.colors import Normalize
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 import numpy as np
@@ -132,6 +134,39 @@ class BaseScene(ABC):
         ])
         rotation_matrix.setflags(write=False)
         object.__setattr__(self, '_rotation_matrix', rotation_matrix)
+
+    def save(self, filename: str | Path, *, overwrite: bool = False) -> None:
+        """Save this prepared scene as a versioned pickle snapshot.
+
+        Arguments:
+            filename (str or Path):
+                Destination for the calculation settings and cached results.
+            overwrite (bool):
+                Allow replacing an existing file. Keyword-only.
+        """
+
+        from .serialization import _save_scene
+
+        _save_scene(self, filename, overwrite=overwrite)
+
+    @classmethod
+    def load(cls, filename: str | Path) -> Self:
+        """Restore a prepared scene saved by this class.
+
+        Only load pickle files from trusted sources.
+
+        Arguments:
+            filename (str or Path):
+                Path to a saved snapshot of this scene type.
+
+        Returns:
+            BaseScene:
+                The saved scene with its calculation results restored.
+        """
+
+        from .serialization import _load_scene
+
+        return _load_scene(filename, cls)
 
     def with_updated_params(
         self,
@@ -292,7 +327,8 @@ class BaseScene(ABC):
         mode: str = 'normal',
         cmap: str = 'inferno',
         wavelength: float = 5.0,
-        percentile: tuple[float, float] = (2.0, 98.0),
+        percentile: tuple[float, float] = (0.0, 98.0),
+        norm: Normalize | None = None,
         **options,
     ) -> Poly3DCollection:
         """Return colored facet polygons in the external coordinate frame.
@@ -311,16 +347,22 @@ class BaseScene(ABC):
                 Wavelength in micrometers for spectral modes.
                 Defaults to 5.0.
             percentile (tuple[float, float]):
-                Lower and upper percentiles for scalar color limits.
-                Defaults to (2.0, 98.0).
+                Lower and upper percentiles used to fill unspecified
+                scalar color limits. Defaults to (0.0, 98.0).
+            norm (Normalize or None):
+                Matplotlib normalization object for scalar modes.
+                Unspecified limits use the percentile limits. If None,
+                use linear normalization. Supply explicit color limits
+                through this object. Ignored for 'normal'. Defaults to None.
             **options:
-                Poly3DCollection options and temperature color limits
-                vmin and vmax. See make_patches for details.
+                Poly3DCollection options. See make_patches for details.
 
         Returns:
             Poly3DCollection:
                 A Matplotlib 3D polygon collection with one polygon per
                 facet, in facet order, using external-frame coordinates.
+                Scalar modes support direct use with Figure.colorbar
+                unless face colors are explicitly overridden.
         """
 
         return make_patches(
@@ -330,6 +372,7 @@ class BaseScene(ABC):
             cmap=cmap,
             wavelength=wavelength,
             percentile=percentile,
+            norm=norm,
             **options,
         )
 
@@ -467,7 +510,7 @@ class BaseScene(ABC):
         Returns:
             float:
                 Reference temperature in kelvin, common to all facets,
-                with T_SS**4 = thermal_input / (emissivity * SIGMA_SB).
+                with T_ss**4 = thermal_input / (emissivity * SIGMA_SB).
                 Uses the material's intrinsic emissivity.
         """
 

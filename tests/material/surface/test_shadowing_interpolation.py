@@ -1,10 +1,10 @@
-"""Checks for fixed crater shadowing interpolation and coefficient formats."""
+"""Checks for crater shadowing polynomial evaluation and file formats."""
 
 import h5py
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
-from scipy.interpolate import RegularGridInterpolator
+from numpy.polynomial.legendre import legval3d
 
 from neastris.material import surface
 from neastris.material.crater import (
@@ -28,7 +28,7 @@ from ._shadowing_reference import multiple_scattering
         (np.pi / 2.0, 1.0, ()),
     ],
 )
-def test_fixed_parameter_interpolation_matches_full_grid(
+def test_fixed_parameter_contraction_matches_full_polynomial(
     shadowing_coefficients,
     reversed_axes,
     angle,
@@ -40,7 +40,6 @@ def test_fixed_parameter_interpolation_matches_full_grid(
     names = ('opening_angle', 'emissivity', 'solar_mu')
     for axis in reversed_axes:
         axes[axis] = axes[axis][::-1]
-        grid = np.flip(grid, axis=axis)
     with h5py.File(path, 'r+') as fp:
         for name, values in zip(names, axes):
             fp[name][...] = values
@@ -49,8 +48,15 @@ def test_fixed_parameter_interpolation_matches_full_grid(
     solar = np.array([0.0, 0.15, 0.5, 0.9, 1.0])
     observer = np.array([0.3, 0.4, 0.7, 0.8, 1.0])
     azimuth = np.array([-0.3, 0.1, 0.7, 1.2, 1.8])
-    points = np.stack(np.broadcast_arrays(angle, emissivity, solar), axis=-1)
-    coefficients = RegularGridInterpolator(tuple(axes), grid)(points)
+    coordinates = [
+        2.0 * (value - np.min(axis)) / np.ptp(axis) - 1.0
+        for value, axis in zip((angle, emissivity, solar), axes)
+    ]
+    coordinates = np.broadcast_arrays(*coordinates)
+    coefficients = np.stack(
+        [legval3d(*coordinates, grid[..., i]) for i in range(3)],
+        axis=-1,
+    )
     n, m = _hemispherical_indices(1)
     amplitude = np.maximum(
         np.sum(
@@ -120,7 +126,7 @@ def test_shadowing_rejects_wrong_database_dimensions(shadowing_coefficients):
 
 @pytest.mark.parametrize(
     ('version', 'quantity'),
-    [(1, 'shadowing'), (1, 'patterned_direct_reflection'), (2, 'shadowing')],
+    [(2, 'patterned_direct_reflection'), (3, 'shadowing')],
 )
 def test_shadowing_rejects_incompatible_coefficient_normalization(
     shadowing_coefficients,

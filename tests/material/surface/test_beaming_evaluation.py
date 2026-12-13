@@ -33,6 +33,7 @@ def test_projected_beaming_preserves_direction_and_wavelength_axes(
         observer_mu,
         azimuth,
         np.array([1.0]),
+        0.8,
         wavelength,
         500.0,
     )
@@ -41,7 +42,7 @@ def test_projected_beaming_preserves_direction_and_wavelength_axes(
     z = np.log10(wavelength * 500.0)[np.newaxis, ...]
     c0 = 1 + s + opening_angle + 0.05 * z
     c1 = 0.2 * s - 0.05 * opening_angle + 0.03 * z
-    c2 = 0.3 * opening_angle + 0.04 * z
+    c2 = 0.3 * opening_angle + 0.04 * z + 0.1 * 0.8
     polar = (2 * observer_mu - 1)[..., np.newaxis]
     expected = (
         c0 / np.sqrt(2 * np.pi)
@@ -64,6 +65,7 @@ def test_projected_beaming_broadcasts_scalar_directions(projected_beaming):
         observer_mu,
         0.3,
         np.array([1.0]),
+        0.8,
         wavelength,
         500.0,
     )
@@ -72,6 +74,7 @@ def test_projected_beaming_broadcasts_scalar_directions(projected_beaming):
         observer_mu,
         np.full(3, 0.3),
         np.array([1.0]),
+        0.8,
         wavelength,
         500.0,
     )
@@ -83,6 +86,7 @@ def test_projected_beaming_broadcasts_scalar_directions(projected_beaming):
         0.5,
         0.3,
         np.array([1.0]),
+        0.8,
         5e-6,
         500.0,
     ).shape == (1, 1)
@@ -98,6 +102,7 @@ def test_projected_beaming_broadcasts_direction_axes(projected_beaming):
         observer_mu,
         azimuth,
         np.array([1.0]),
+        0.8,
         wavelength,
         500.0,
     )
@@ -107,6 +112,7 @@ def test_projected_beaming_broadcasts_direction_axes(projected_beaming):
             observer_mu,
             azimuth,
             np.array([1.0]),
+            0.8,
             wavelength,
             500.0,
         )
@@ -128,6 +134,7 @@ def test_projected_beaming_depends_on_wavelength_subsolar_temperature_product(
         observer,
         0.3,
         np.array([1.0]),
+        0.8,
         wavelength * subsolar_temperature / 500.0,
         500.0,
     )
@@ -137,6 +144,7 @@ def test_projected_beaming_depends_on_wavelength_subsolar_temperature_product(
         observer,
         0.3,
         np.array([1.0]),
+        0.8,
         wavelength,
         subsolar_temperature,
     )

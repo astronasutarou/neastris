@@ -5,40 +5,45 @@ import numpy as np
 import pytest
 
 from neastris.material import surface
+from neastris.material.legendre import _fit_legendre_grid
 
 
 @pytest.fixture
 def coefficient_file(tmp_path, monkeypatch):
-    """Create an affine coefficient grid with three analytic basis modes."""
+    """Create affine Legendre coefficients with three analytic basis modes."""
 
     directory = tmp_path / 'data'
     directory.mkdir()
     filename = 'affine.h5'
-    solar = np.array([0.1, 1.0])
-    opening = np.array([0.0, np.pi / 2])
-    spectral = np.array([-4.0, -1.0])
-    thermal = np.array([-1.0, 1.0])
-    g, s, _, z = np.meshgrid(
-        opening,
-        solar,
-        thermal,
-        spectral,
-        indexing='ij',
+    names = (
+        'opening_angle', 'solar_mu', 'log_coupling_coefficient',
+        'subsurface_temperature_ratio', 'log_lambda_T',
     )
+    axes = (
+        np.array([0.0, np.pi / 2]), np.array([0.1, 1.0]),
+        np.array([-1.0, 1.0]), np.array([0.0, 1.0]),
+        np.array([-4.0, -1.0]),
+    )
+    g, s, _, u, z = np.meshgrid(*axes, indexing='ij')
     grid = np.stack(
         (
             1 + s + g + 0.05 * z,
             0.2 * s - 0.05 * g + 0.03 * z,
-            0.3 * g + 0.04 * z,
+            0.3 * g + 0.04 * z + 0.1 * u,
         ),
         axis=-1,
     )
     with h5py.File(directory / filename, 'w') as fp:
-        fp['solar_mu'] = solar
-        fp['opening_angle'] = opening
-        fp['log_thermal_parameter'] = thermal
-        fp['log_lambda_T'] = spectral
-        fp['database'] = grid
+        for name, axis in zip(names, axes):
+            fp[name] = axis
+        data = fp.create_dataset(
+            'database', data=_fit_legendre_grid(grid, axes, 1),
+        )
+        data.attrs['axes'] = names + ('coefficients',)
+        data.attrs['parameter_basis'] = 'legendre'
+        data.attrs['quantity'] = 'projected_beaming_factor'
+        fp.attrs['format_version'] = 3
+        fp.attrs['legendre_degree'] = 1
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
     return filename
 
@@ -82,7 +87,10 @@ def shadowing_coefficients(tmp_path, monkeypatch):
             axes,
         ):
             fp[name] = values
-        data = fp.create_dataset('database', data=grid)
+        data = fp.create_dataset(
+            'database', data=_fit_legendre_grid(grid, axes, 2)
+        )
+        data.attrs['parameter_basis'] = 'legendre'
         data.attrs['axes'] = (
             'opening_angle',
             'emissivity',
@@ -90,9 +98,10 @@ def shadowing_coefficients(tmp_path, monkeypatch):
             'coefficients',
         )
         data.attrs['quantity'] = 'patterned_direct_reflection'
-        fp.attrs['format_version'] = 2
+        fp.attrs['format_version'] = 3
+        fp.attrs['legendre_degree'] = 2
     monkeypatch.setattr(surface, 'files', lambda package: tmp_path)
-    return filename, path, axes, grid
+    return filename, path, axes, _fit_legendre_grid(grid, axes, 2)
 
 
 @pytest.fixture

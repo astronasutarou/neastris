@@ -14,7 +14,7 @@ def test_crater_bb_recovers_planck_radiance_with_broadcast_inputs():
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
     theta = np.array([[0.0], [np.pi / 6], [np.pi / 3]])
@@ -50,7 +50,7 @@ def test_crater_bb_handles_scalar_inputs_and_spectral_limits(
         0.0,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=1.0,
     )
     wavelength_temperature = (
@@ -67,12 +67,12 @@ def test_crater_bb_handles_scalar_inputs_and_spectral_limits(
 
 def test_crater_bb_is_zero_at_nonpositive_perturbative_temperature():
     crater = SphericalCrater(
-        1.0,
+        0.0,
         0.0,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.001,
-        subsurface_temperature_ratio=0.2,
+        coupling_coefficient=10.0,
+        subsurface_temperature_ratio=0.01,
     )
     assert crater.t1(0.0, 0.0) <= 0.0
 
@@ -88,7 +88,7 @@ def test_crater_bb_preserves_empty_broadcast_dimensions():
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
 
@@ -113,7 +113,7 @@ def test_crater_bb_rejects_invalid_wavelength_temperature_products(
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
 

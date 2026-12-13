@@ -13,7 +13,7 @@ def test_hemispherical_crater_matches_reference_thermal_field():
         np.pi / 2,
         albedo=0.1,
         emissivity=0.9,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
 
@@ -36,7 +36,7 @@ def test_flat_crater_fields_have_the_broadcast_shape(theta, phi):
         0.0,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
     shape = np.broadcast_shapes(theta.shape, phi.shape)
@@ -57,7 +57,7 @@ def test_visibility_includes_rim_shadowing_and_observer_azimuth():
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
     theta = np.array([0.0, np.pi / 3, np.pi / 3, 2 * np.pi / 3])
@@ -80,7 +80,7 @@ def test_unilluminated_crater_has_no_instantaneous_thermal_field(mu_sun):
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
     theta = np.array([0.0, np.pi / 6, np.pi / 3])
@@ -91,39 +91,6 @@ def test_unilluminated_crater_has_no_instantaneous_thermal_field(mu_sun):
     assert np.all(crater.visibility(theta, phi, 1.0, 0.0) > 0.0)
 
 
-def test_unilluminated_crater_perturbations_satisfy_heat_bath_balance():
-    crater = SphericalCrater(
-        0.0,
-        np.pi / 2,
-        albedo=0.2,
-        emissivity=0.8,
-        normalized_thermal_parameter=0.5,
-        subsurface_temperature_ratio=0.8,
-    )
-    theta = np.array([0.0, np.pi / 3])
-    phi = np.array([0.0, np.pi / 2])
-    d1 = crater.d1(theta, phi)
-    d2 = crater.d2(theta, phi)
-    u_b = crater.subsurface_temperature_ratio
-    radiative_escape = 1.0 - crater.crater_thermal_coupling
-    linear_response = (
-        4.0 * radiative_escape * u_b**3
-        + 4.0 * crater.normalized_thermal_parameter
-    )
-
-    # Taylor coefficients of the uniform wall's radiative/conductive balance.
-    assert_allclose(
-        linear_response * d1 + radiative_escape * u_b**4,
-        0.0,
-        atol=1e-14,
-    )
-    assert_allclose(
-        linear_response * d2 + 6.0 * radiative_escape * u_b**2 * d1**2,
-        0.0,
-        atol=1e-14,
-    )
-
-
 @pytest.mark.parametrize(
     ('name', 'value'),
     [
@@ -131,8 +98,9 @@ def test_unilluminated_crater_perturbations_satisfy_heat_bath_balance():
         ('opening_angle', np.pi / 3),
         ('albedo', 0.25),
         ('emissivity', 0.65),
-        ('normalized_thermal_parameter', 2.0),
+        ('coupling_coefficient', 2.0),
         ('subsurface_temperature_ratio', 0.95),
+        ('subsurface_temperature_ratio', 0.0),
     ],
 )
 def test_changing_crater_attributes_updates_the_fields(name, value):
@@ -141,7 +109,7 @@ def test_changing_crater_attributes_updates_the_fields(name, value):
         'opening_angle': np.pi / 2,
         'albedo': 0.1,
         'emissivity': 0.9,
-        'normalized_thermal_parameter': 0.5,
+        'coupling_coefficient': 0.5,
         'subsurface_temperature_ratio': 0.8,
     }
     crater = SphericalCrater(**parameters)
@@ -177,12 +145,11 @@ def test_changing_crater_attributes_updates_the_fields(name, value):
         ('emissivity', 0.0),
         ('emissivity', 1.1),
         ('emissivity', np.inf),
-        ('normalized_thermal_parameter', 0.0),
-        ('normalized_thermal_parameter', -0.1),
-        ('normalized_thermal_parameter', np.nan),
-        ('normalized_thermal_parameter', np.inf),
-        ('normalized_thermal_parameter', np.array([0.5])),
-        ('subsurface_temperature_ratio', 0.0),
+        ('coupling_coefficient', 0.0),
+        ('coupling_coefficient', -0.1),
+        ('coupling_coefficient', np.nan),
+        ('coupling_coefficient', np.inf),
+        ('coupling_coefficient', np.array([0.5])),
         ('subsurface_temperature_ratio', -0.1),
         ('subsurface_temperature_ratio', np.nan),
         ('subsurface_temperature_ratio', np.inf),
@@ -198,7 +165,7 @@ def test_crater_rejects_invalid_parameters_at_construction_and_evaluation(
         'opening_angle': np.pi / 2,
         'albedo': 0.2,
         'emissivity': 0.85,
-        'normalized_thermal_parameter': 0.5,
+        'coupling_coefficient': 0.5,
         'subsurface_temperature_ratio': 0.8,
     }
     with pytest.raises(ValueError):
@@ -230,7 +197,7 @@ def test_visibility_rejects_invalid_wall_coordinates_and_directions(
         np.pi / 2,
         albedo=0.2,
         emissivity=0.85,
-        normalized_thermal_parameter=0.5,
+        coupling_coefficient=0.5,
         subsurface_temperature_ratio=0.8,
     )
     parameters = {'theta': 0.0, 'phi': 0.0, 'mu0': 0.8, 'phi0': 0.0}

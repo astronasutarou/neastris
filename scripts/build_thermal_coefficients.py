@@ -1,15 +1,23 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Generate normalized crater intensity coefficients in HDF5 format.
+"""Generate tensor-Legendre coefficients of crater thermal beaming.
 
-The database dataset has shape (Ng, Ns, Nt, Nw, B), with axes corresponding
-to opening_angle, solar_mu, log_thermal_parameter, log_lambda_T, and the
-cosine-basis coefficients. Coefficients are ordered by degree and then
-order. Separate datasets store all four coordinate grids. The
-log_thermal_parameter dataset stores log10 of the model's
-normalized_thermal_parameter.
-The subsurface_temperature_ratio option specifies a fixed dimensionless
-model parameter, recorded as an HDF5 file attribute.
+Format version 3 stores a database of shape (Dg, Ds, Dt, Du, Dw, B).
+The first five axes are Legendre degrees for opening_angle, solar_mu,
+log_coupling_coefficient, subsurface_temperature_ratio, and log_lambda_T,
+in that order. Each degree axis has legendre_degree + 1 entries. The
+last axis contains real cosine hemispherical coefficients, ordered by
+degree and then order, with B = (maximum_degree + 1) *
+(maximum_degree + 2) / 2. These two expansion degrees are independent.
+
+Separate datasets store the physical grids used for the least-squares
+fit. Their endpoints map each coordinate to [-1, 1]; their lengths do
+not describe the database's degree-axis lengths. The bath-temperature
+ratio T_sub / T_ss is sampled on the full interval [0, 1]. The coupling
+coordinate is log10 of Gamma * sqrt(omega/2)
+/ (emissivity * SIGMA_SB * T_ss**3), and log_lambda_T is log10 of the
+wavelength-temperature product in m K. Each angular expansion has
+hemisphere integral pi; its zeroth coefficient is fixed analytically.
 """
 
 from argparse import ArgumentTypeError
@@ -26,6 +34,16 @@ from neastris import __version__
 from neastris.material.crater import (
     SphericalCrater,
     estimate_hemispherical_coefficients,
+)
+from neastris.material.legendre import _fit_legendre_grid
+
+
+_AXIS_NAMES = (
+    'opening_angle',
+    'solar_mu',
+    'log_coupling_coefficient',
+    'subsurface_temperature_ratio',
+    'log_lambda_T',
 )
 
 
@@ -44,8 +62,8 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
     Arguments:
         task (tuple):
             Grid indices, (opening_angle, solar_mu,
-            normalized_thermal_parameter), and sampled observer cosines
-            and azimuths.
+            coupling_coefficient, subsurface_temperature_ratio), and
+            sampled observer cosines and azimuths.
         config (dict):
             Wavelength-temperature products, fixed material parameters,
             sampling settings, and the maximum expansion degree.
@@ -56,14 +74,19 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
     """
 
     index, parameters, mu, phi = task
-    opening_angle, solar_mu, normalized_thermal_parameter = parameters
+    (
+        opening_angle,
+        solar_mu,
+        coupling_coefficient,
+        subsurface_temperature_ratio,
+    ) = parameters
     crater = SphericalCrater(
         solar_mu,
         opening_angle,
         config['albedo'],
         config['emissivity'],
-        normalized_thermal_parameter,
-        config['subsurface_temperature_ratio'],
+        coupling_coefficient,
+        subsurface_temperature_ratio,
     )
     intensity = crater.intensity(
         mu,
@@ -86,20 +109,23 @@ def _estimate_grid_point(task: tuple, config: dict) -> tuple:
 
 
 def _build_database(grids: tuple, config: dict, workers: int) -> np.ndarray:
-    """Evaluate and merge the crater coefficients over three grids.
+    """Fit five-parameter Legendre series to crater angular coefficients.
 
     Arguments:
         grids (tuple):
-            Grids of opening angle, solar incidence cosine, and normalized
-            thermal parameter, in that order.
+            Grids of opening angle, solar incidence cosine, crater
+            coupling coefficient, and subsurface-temperature ratio,
+            in that order. Wavelength-temperature products are in config.
         config (dict):
-            Fixed model, wavelength, sampling, and expansion settings.
+            Fixed model, wavelength, sampling, and both expansion degrees.
         workers (int):
             Positive worker count. One evaluates grid points serially.
 
     Returns:
         np.ndarray:
-            Coefficients with shape (Ng, Ns, Nt, Nw, B).
+            Legendre coefficients with shape (D, D, D, D, D, B), where
+            D = legendre_degree + 1. The hemispherical zeroth coefficient
+            is sqrt(pi/2) independently of all five parameters.
     """
 
     shape = tuple(grid.size for grid in grids)
@@ -160,10 +186,24 @@ def _build_database(grids: tuple, config: dict, workers: int) -> np.ndarray:
                         future.cancel()
                     raise
 
-    return database
+    axes = (
+        grids[0],
+        grids[1],
+        np.log10(grids[2]),
+        grids[3],
+        np.log10(config['lambda_T']),
+    )
+    coefficients = _fit_legendre_grid(
+        database, axes, config['legendre_degree'],
+    )
+    coefficients[..., 0] = 0.0
+    coefficients[(0,) * 6] = np.sqrt(np.pi / 2.0)
+    return coefficients
 
 
-if __name__ == '__main__':
+def main() -> None:
+    """Sample crater responses and save five-dimensional Legendre fits."""
+
     from argparse import ArgumentParser as ap
 
     parser = ap(description='dump crater beaming function coefficients')
@@ -200,6 +240,12 @@ if __name__ == '__main__':
         help='maximum degree for Hemispherical expansion',
     )
     parser.add_argument(
+        '--legendre_degree',
+        type=int,
+        default=4,
+        help='maximum Legendre degree along each crater parameter axis',
+    )
+    parser.add_argument(
         '--seed',
         type=int,
         metavar='seed',
@@ -208,10 +254,10 @@ if __name__ == '__main__':
     )
 
     parser.add_argument(
-        '--subsurface_temperature_ratio',
-        type=float,
-        default=1.0,
-        help='dimensionless subsurface-to-subsolar temperature ratio',
+        '--num_subsurface_temperature_ratio_grid',
+        type=int,
+        default=11,
+        help='number of bath-to-subsolar temperature ratios over [0, 1]',
     )
 
     parser.add_argument(
@@ -254,19 +300,18 @@ if __name__ == '__main__':
         help='range of log10 λT term grid (min max)',
     )
     parser.add_argument(
-        '--num_log_thermal_parameter_grid',
+        '--num_log_coupling_coefficient_grid',
         type=int,
         default=11,
-        help='number of grid points for log10 thermal parameter',
+        help='number of grid points for log10 coupling coefficient',
     )
     parser.add_argument(
-        '--range_log_thermal_parameter_grid',
+        '--range_log_coupling_coefficient_grid',
         type=float,
         nargs=2,
         default=(-2.0, 2.0),
-        help='range of log10 thermal parameter grid (min max)',
+        help='range of log10 coupling coefficient grid (min max)',
     )
-
     parser.add_argument(
         '--workers',
         type=_positive_int,
@@ -275,6 +320,10 @@ if __name__ == '__main__':
     )
 
     args = parser.parse_args()
+    if args.maximum_degree < 0:
+        parser.error('maximum_degree must be nonnegative.')
+    if args.legendre_degree < 0:
+        parser.error('legendre_degree must be nonnegative.')
     if Path(args.output).exists() and not args.overwrite:
         raise FileExistsError(f'Output file already exists: {args.output}')
 
@@ -287,25 +336,46 @@ if __name__ == '__main__':
     lambda_T = np.logspace(
         *args.range_wavelength_grid, num=args.num_wavelength_grid
     )
-    normalized_thermal_parameter = np.logspace(
-        *args.range_log_thermal_parameter_grid,
-        num=args.num_log_thermal_parameter_grid,
+    coupling_coefficient = np.logspace(
+        *args.range_log_coupling_coefficient_grid,
+        num=args.num_log_coupling_coefficient_grid,
     )
+    subsurface_temperature_ratio = np.linspace(
+        0.0, 1.0, num=args.num_subsurface_temperature_ratio_grid,
+    )
+    fit_axes = (
+        opening_angle,
+        solar_mu,
+        np.log10(coupling_coefficient),
+        subsurface_temperature_ratio,
+        np.log10(lambda_T),
+    )
+    if any(
+        grid.size < 2 or grid.size <= args.legendre_degree
+        for grid in fit_axes
+    ):
+        parser.error(
+            'legendre_degree must be below every grid size (at least 2).',
+        )
 
-    albedo, emissivity = 0.1, 0.9
-    subsurface_temperature_ratio = args.subsurface_temperature_ratio
+    albedo, emissivity = 0.15, 0.85
     config = {
         'lambda_T': lambda_T,
         'albedo': albedo,
         'emissivity': emissivity,
-        'subsurface_temperature_ratio': subsurface_temperature_ratio,
         'num_integration_sample': args.num_integration_sample,
         'num_estimate_sample': args.num_estimate_sample,
         'maximum_degree': args.maximum_degree,
+        'legendre_degree': args.legendre_degree,
         'seed': args.seed,
     }
     database = _build_database(
-        (opening_angle, solar_mu, normalized_thermal_parameter),
+        (
+            opening_angle,
+            solar_mu,
+            coupling_coefficient,
+            subsurface_temperature_ratio,
+        ),
         config,
         args.workers,
     )
@@ -317,41 +387,25 @@ if __name__ == '__main__':
             compression='gzip',
             shuffle=True,
         )
-        data.attrs['axes'] = (
-            'opening_angle',
-            'solar_mu',
-            'log_thermal_parameter',
-            'log_lambda_T',
-            'coefficients',
-        )
+        data.attrs['axes'] = (*_AXIS_NAMES, 'coefficients')
+        data.attrs['quantity'] = 'projected_beaming_factor'
         data.attrs['basis'] = 'real_cosine_hemispherical'
+        data.attrs['parameter_basis'] = 'legendre'
+        data.attrs['coordinate_mapping'] = (
+            '2 * (x - lower) / (upper - lower) - 1'
+        )
         data.attrs['coefficient_order'] = 'degree_then_order'
         data.attrs['normalization'] = (
             'integral(g dOmega) = pi; isotropic for zero mean intensity'
         )
-        output.create_dataset(
-            'solar_mu', data=solar_mu, compression='gzip', shuffle=True
-        ).attrs['units'] = '1'
-        output.create_dataset(
-            'opening_angle',
-            data=opening_angle,
-            compression='gzip',
-            shuffle=True,
-        ).attrs['units'] = 'rad'
-        output.create_dataset(
-            'log_thermal_parameter',
-            data=np.log10(normalized_thermal_parameter),
-            compression='gzip',
-            shuffle=True,
-        ).attrs['units'] = 'Log10 dimensionless'
-        output.create_dataset(
-            'log_lambda_T',
-            data=np.log10(lambda_T),
-            compression='gzip',
-            shuffle=True,
-        ).attrs['units'] = 'Log10 m K'
+        units = ('rad', '1', 'Log10 dimensionless', '1', 'Log10 m K')
+        for name, values, unit in zip(_AXIS_NAMES, fit_axes, units):
+            output.create_dataset(
+                name, data=values, compression='gzip', shuffle=True,
+            ).attrs['units'] = unit
 
-        output.attrs['format_version'] = 2
+        output.attrs['format_version'] = 3
+        output.attrs['legendre_degree'] = args.legendre_degree
         output.attrs['neastris_version'] = __version__
         output.attrs['maximum_degree'] = args.maximum_degree
         output.attrs['num_integration_sample'] = args.num_integration_sample
@@ -359,8 +413,9 @@ if __name__ == '__main__':
         output.attrs['seed'] = args.seed
         output.attrs['albedo'] = albedo
         output.attrs['emissivity'] = emissivity
-        output.attrs['subsurface_temperature_ratio'] = (
-            subsurface_temperature_ratio
-        )
 
     print(f'Saved {args.output}: database shape {database.shape}')
+
+
+if __name__ == '__main__':
+    main()

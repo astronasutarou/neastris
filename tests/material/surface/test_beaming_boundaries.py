@@ -22,6 +22,7 @@ def test_projected_beaming_zeroes_nonpositive_subsolar_temperatures(
             observer,
             0.3,
             np.array([1.0]),
+            0.8,
             wavelength,
             subsolar_temperature,
         )
@@ -43,6 +44,7 @@ def test_projected_beaming_skips_only_nonpositive_wavelengths(
         observer,
         0.2,
         np.array([1.0]),
+        0.8,
         wavelength[positive],
         500.0,
     )
@@ -53,6 +55,7 @@ def test_projected_beaming_skips_only_nonpositive_wavelengths(
             observer,
             0.2,
             np.array([1.0]),
+            0.8,
             wavelength,
             500.0,
         )
@@ -69,6 +72,7 @@ def test_projected_beaming_zeroes_hidden_and_out_of_grid_values(
         np.array([0.5, -0.3, 0.7]),
         np.zeros(3),
         np.array([1.0]),
+        0.8,
         np.array([1e-9, 5e-6]),
         500.0,
     )
@@ -95,6 +99,7 @@ def test_projected_beaming_evaluates_only_active_directions(
             observer[i, j],
             azimuth[i, j],
             np.array([1.0]),
+            0.8,
             wavelength,
             500.0,
         )[0]
@@ -111,6 +116,7 @@ def test_projected_beaming_evaluates_only_active_directions(
         observer,
         azimuth,
         np.array([1.0]),
+        0.8,
         wavelength,
         500.0,
     )
@@ -118,8 +124,8 @@ def test_projected_beaming_evaluates_only_active_directions(
     assert actual.shape == (2, 3, 2)
     assert_allclose(actual, expected)
     assert len(evaluated) == 1
-    assert_array_equal(evaluated[0][0], [0.4, 0.0, 0.5, 0.9])
-    assert_array_equal(evaluated[0][1], [0.0, 0.2, 0.6, 1.0])
+    assert_array_equal(evaluated[0][0], [0.0, 0.5, 0.9])
+    assert_array_equal(evaluated[0][1], [0.2, 0.6, 1.0])
     assert np.any(actual[0, 1] != 0.0)
 
 
@@ -150,12 +156,12 @@ def test_projected_beaming_skips_empty_or_inactive_calculations(
         pytest.fail('inactive inputs must not calculate basis or interpolate')
 
     monkeypatch.setattr(surface, 'hemispherical_basis', reject_calculation)
-    monkeypatch.setattr(surface, 'RegularGridInterpolator', reject_calculation)
     actual = projected_beaming(
         solar,
         observer,
         0.3,
         np.array([1.0]),
+        0.8,
         wavelength,
         500.0,
     )
@@ -180,6 +186,7 @@ def test_night_beaming_handles_nonpositive_wavelengths(
             observer,
             0.7,
             np.array([1.0]),
+            0.8,
             wavelength,
             500.0,
         )

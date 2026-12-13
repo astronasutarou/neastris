@@ -4,5 +4,4 @@ indent-width = 2
 [lint]
 extend-ignore = [
   "E402", # module-import-not-at-top-of-file
-  "E731", # lambda-assignment
 ]

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from matplotlib.cbook import normalize_kwargs
+from matplotlib.colors import Normalize
 from matplotlib.pyplot import get_cmap
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
@@ -24,15 +25,18 @@ def make_patches(
     mode: str = 'normal',
     cmap: str = 'inferno',
     wavelength: float = 5.0,
-    percentile: tuple[float, float] = (2.0, 98.0),
+    percentile: tuple[float, float] = (0.0, 98.0),
+    norm: Normalize | None = None,
     **options,
 ) -> Poly3DCollection:
     """Return colored facet polygons in the external coordinate frame.
 
     In normal mode, RGB channels encode external-frame unit normal
-    components n as 1 / (1 + exp(-n)). Scalar modes use the specified
-    percentiles across facets at time t as color limits. Temperature
-    modes also accept explicit limits through vmin and vmax.
+    components n as 1 / (1 + exp(-n)). Scalar modes use linear
+    normalization with the specified percentile limits unless a Matplotlib
+    normalization object is supplied. Radiation modes color
+    facets by radiance per unit visible projected area; facets with zero
+    visible projected area receive a value of zero.
 
     Arguments:
         scene (BaseScene):
@@ -50,35 +54,36 @@ def make_patches(
               [temp, temperature]
             - Solar heating factor: visible fraction times the positive
               solar-incidence cosine.
-              [solar, irradiation, reflect, lambert]
+              [solar, irradiation, lambert]
             - Observer projection factor: visible fraction times the
               positive observer-incidence cosine.
               [observer, visibility]
-            - Isotropic spectral radiance: direction-independent thermal
-              emission per unit area, solid angle, and wavelength.
+            - Thermal spectral radiance: thermal emission toward the
+              observer per unit projected area, solid angle, and wavelength,
+              in W/(m²·sr·μm), including surface angular effects.
               [thermal, radiance]
-            - Spectral radiant intensity: directional thermal radiance
-              times the visible projected area.
-              [intensity]
-            - Reflected radiant intensity: reflected solar power per
-              unit solid angle, integrated over wavelength.
-              [visible]
+            - Reflected radiance: reflected sunlight toward the observer
+              per unit projected area and solid angle, in W/(m²·sr),
+              integrated over wavelength.
+              [visible, reflected]
 
             Defaults to 'normal'.
-
         cmap (str):
             Matplotlib colormap name for scalar modes. Ignored for
             'normal'. Defaults to 'inferno'.
         wavelength (float):
-            Wavelength in micrometers, used only by 'thermal',
-            'radiance', and 'intensity'. Defaults to 5.0.
+            Wavelength in micrometers, used only by 'thermal' and
+            'radiance'. Defaults to 5.0.
         percentile (tuple[float, float]):
-            Lower and upper percentiles for scalar color limits.
-            Defaults to (2.0, 98.0).
+            Lower and upper percentiles used to fill unspecified scalar
+            color limits. Defaults to (0.0, 98.0).
+        norm (Normalize or None):
+            Matplotlib normalization object for scalar modes, such as
+            Normalize, LogNorm, or AsinhNorm. Unspecified limits use the
+            percentile limits. If None, use linear normalization.
+            Supply explicit color limits through
+            this object. Ignored for 'normal'. Defaults to None.
         **options:
-            vmin and vmax override the lower and upper color limits
-            for 'temp' and 'temperature', in kelvin. They are ignored
-            for other modes.
             Additional Poly3DCollection keyword arguments, including
             Matplotlib property aliases. Edge color defaults to
             'black' and linewidth to 0.0. Face color defaults to
@@ -89,75 +94,61 @@ def make_patches(
             A Matplotlib 3D polygon collection with one polygon per
             facet, in facet order, using external-frame coordinates
             after model spin and placement according to the Scene pole.
+            Scalar modes support direct use with Figure.colorbar unless
+            face colors are explicitly overridden.
     """
 
     vtx = scene.vertices(t)
+    values = None
 
     if mode == 'normal':
         nmr = scene.normals(t)
         fc = 1 / (1 + np.exp(-nmr))
     elif mode in ('temp', 'temperature'):
-        ts = scene.surface_temperature(t)
-        tm, tM = np.percentile(ts, percentile)
-        tm = options.pop('vmin', tm)
-        tM = options.pop('vmax', tM)
-        if tM - tm > 0:
-            fc = get_cmap(cmap)((ts - tm) / (tM - tm))
-        else:
-            fc = get_cmap(cmap)(0.5 * np.ones_like(ts))
-    elif mode in ('solar', 'irradiation', 'reflect', 'lambert'):
-        lx = scene.thermal_input_factor(t)
-        lm, lM = np.percentile(lx, percentile)
-        lm = options.pop('vmin', lm)
-        lM = options.pop('vmax', lM)
-        if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
-        else:
-            fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
+        values = scene.surface_temperature(t)
+    elif mode in ('solar', 'irradiation', 'lambert'):
+        values = scene.thermal_input_factor(t)
     elif mode in ('observer', 'visibility'):
-        lx = scene.observer_visibility(t)
-        lm, lM = np.percentile(lx, percentile)
-        lm = options.pop('vmin', lm)
-        lM = options.pop('vmax', lM)
-        if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
-        else:
-            fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
+        values = scene.observer_visibility(t)
     elif mode in ('thermal', 'radiance'):
-        lx = scene.isotropic_thermal_radiance(t, wavelength * 1e-6)[:, 0]
-        lm, lM = np.percentile(lx, percentile)
-        lm = options.pop('vmin', lm)
-        lM = options.pop('vmax', lM)
-        if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
-        else:
-            fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
-    elif mode == 'intensity':
-        lx = scene.thermal_intensity(t, wavelength * 1e-6)[:, 0]
-        lm, lM = np.percentile(lx, percentile)
-        lm = options.pop('vmin', lm)
-        lM = options.pop('vmax', lM)
-        if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
-        else:
-            fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
-    elif mode == 'visible':
-        lx = scene.reflected_intensity(t)
-        lm, lM = np.percentile(lx, percentile)
-        lm = options.pop('vmin', lm)
-        lM = options.pop('vmax', lM)
-        if lM - lm > 0:
-            fc = get_cmap(cmap)((lx - lm) / (lM - lm))
-        else:
-            fc = get_cmap(cmap)(0.5 * np.ones_like(lx))
+        ax = scene.projected_area(t)
+        values = np.divide(
+            scene.thermal_intensity(t, wavelength * 1e-6)[:, 0],
+            ax,
+            out=np.zeros_like(ax),
+            where=ax != 0,
+        )
+    elif mode in ('visible', 'reflected'):
+        ax = scene.projected_area(t)
+        values = np.divide(
+            scene.reflected_intensity(t),
+            ax,
+            out=np.zeros_like(ax),
+            where=ax != 0,
+        )
     else:
         raise ValueError(f'Unsupported mode: {mode}')
 
     options = normalize_kwargs(options, Poly3DCollection)
-    return Poly3DCollection(
+    mapping = {}
+    if values is not None:
+        values = np.asarray(values).ravel()
+        lower, upper = np.percentile(values, percentile)
+        if norm is None:
+            norm = Normalize()
+        norm.autoscale_None([lower, upper])
+        fc = get_cmap(cmap)(norm(values))
+        mapping = {'norm': norm, 'cmap': cmap}
+
+    explicit_colors = 'facecolor' in options or 'color' in options
+    patches = Poly3DCollection(
         vtx,
         facecolors=options.pop('facecolor', fc),
         edgecolors=options.pop('edgecolor', 'black'),
         linewidths=options.pop('linewidth', 0.0),
+        **mapping,
         **options,
     )
+    if values is not None and not explicit_colors:
+        patches.set_array(values)
+    return patches
