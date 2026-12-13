@@ -173,8 +173,11 @@ def test_profile_creation_restores_patches_after_thermal_failure(
 @pytest.mark.parametrize(
     ('model', 'facet_count'), [('sphere', 6), ('local-file', 4)]
 )
+@pytest.mark.parametrize(
+    ('warmup_args', 'warmups'), [([], 0), (['--warmup'], 1)]
+)
 def test_performance_cli_builds_model_and_reports_stages(
-    tmp_path, monkeypatch, capsys, model, facet_count
+    tmp_path, monkeypatch, capsys, model, facet_count, warmup_args, warmups
 ):
     if model == 'sphere':
         model_arguments = ['2']
@@ -196,7 +199,7 @@ def test_performance_cli_builds_model_and_reports_stages(
     performance_evaluation.main([
         *model_arguments,
         '--repeat', '1',
-        '--no-warmup',
+        *warmup_args,
         '--expansion_order', '2',
         '--n_sampling', '9',
     ])
@@ -219,7 +222,7 @@ def test_performance_cli_builds_model_and_reports_stages(
         assert label in output
     lines = output.splitlines()
     assert f'# Facets: {facet_count}' in lines
-    assert '# Repeats: 1; warmups per class: 0' in lines
+    assert f'# Repeats: 1; warmups per class: {warmups}' in lines
 
 
 @pytest.mark.parametrize('arguments', [[], ['2', '--source', 'unused.txt']])

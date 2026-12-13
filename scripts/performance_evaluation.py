@@ -238,7 +238,7 @@ def evaluate_performance(
     body: Body,
     *,
     repeat: int = 5,
-    warmup: int = 1,
+    warmup: int = 0,
     distance: float = 1.0,
     phase_angle: float = np.pi / 2,
     pole: tuple[float, float] = (0.0, np.pi / 2),
@@ -255,7 +255,7 @@ def evaluate_performance(
             Positive number of measured pairs. Defaults to 5.
         warmup (int):
             Nonnegative number of ordinary warmup constructions per class.
-            Defaults to 1.
+            Defaults to 0.
         distance (float):
             Heliocentric distance in au. Defaults to 1.0.
         phase_angle (float):
@@ -382,7 +382,7 @@ def _positive_int(value: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Parse arguments, measure scene preparation, and print results."""
+    """Run the scene construction benchmark."""
 
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -410,9 +410,9 @@ def main(argv: list[str] | None = None) -> None:
         help='number of iterations (defaults to 5)',
     )
     parser.add_argument(
-        '--no-warmup',
+        '--warmup',
         action='store_true',
-        help='disable warmup iterations',
+        help='construct each scene class once before timing',
     )
     parser.add_argument(
         '--expansion_order',
@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None) -> None:
 
     settings = dict(
         repeat=args.repeat,
-        warmup=(0 if args.no_warmup else 1),
+        warmup=int(args.warmup),
         expansion_order=args.expansion_order,
         n_sampling=args.n_sampling,
     )
