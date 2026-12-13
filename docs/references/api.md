@@ -1,35 +1,39 @@
 # API reference
 
-> Reference outline. Detailed signatures, arguments, return values, and
-> exceptions will be added for each public interface.
+The interface described here is for **neastris 0.7.5**. Import the
+common classes from `neastris`. Shape factories, the general scene
+loader and numerical tools live in their respective submodules.
 
-## Bodies and facets
+## Model construction
 
-| Module | Interfaces to document |
+| Import from | Names and purpose |
 | --- | --- |
-| `neastris.facet` | `Facet`: triangular geometry, area, and normal. |
-| `neastris.body` | `Body`, shape factories such as `create_spherical_body`, and `Body.from_DAMIT`. |
+| `neastris` | [`Facet`, `Body`, `TumblingBody`](bodies.md) define the surface and its motion. |
+| `neastris.facet` | [`subdivide_facets`](bodies.md#facet-geometry) refines triangles at fixed area and orientation. |
+| `neastris.body` | [Shape factories](bodies.md#shape-factories) and [`approximate_period_ratio`](bodies.md#tumblingbody) for closing a tumbling cycle. |
+| `neastris` | [`LambertMaterial`, `LommelSeeligerMaterial`, `LSLMaterial`](materials.md) combine thermal properties with a reflection law and optional craters. |
+| `neastris.material` | [`BaseMaterial` and mixins](materials.md#custom-materials) define the material interface. |
+| `neastris.material.crater` | [`SphericalCrater`](materials.md#spherical-craters) and [hemispherical expansions](materials.md#hemispherical-expansions) evaluate or approximate directional emission. |
 
-## Materials
+## Simulation and output
 
-Document `neastris.material`: `BaseMaterial`, `LambertMaterial`,
-`LommelSeeligerMaterial`, `LSLMaterial`, reflection models, and smooth and
-cratered surface models.
-
-## Scenes and thermal calculations
-
-Document `neastris.scene`: `BaseScene`, `ConvexScene`, and `Scene`, including
-geometry, illumination, visibility, immutable parameter updates, temperatures,
-and emission methods.
-
-## Supporting modules
-
-| Module | Interfaces to document |
+| Import from | Names and purpose |
 | --- | --- |
-| `neastris.coordinate` | `ecliptic_to_scene_angles`, `sun_direction`, and `observer_direction`. |
-| `neastris.geometry` | `fibonacci_sphere`, `tessellation`, `random_convex_shape`, and `Raycaster`. |
-| `neastris.emission` | `Blackbody` and spectral radiance. |
-| `neastris.constants` | Physical constants and their units. |
+| `neastris` | [`ConvexScene` and `Scene`](scenes.md) implement geometry, illumination, thermal response and observables. |
+| `neastris.scene` | `BaseScene` defines the shared interface. [`load_scene`](scenes.md#saving-and-loading) restores either type. |
+| `neastris.scene.visualize` | [`make_patches`](scenes.md#facet-maps) returns a Matplotlib collection with per-facet color mapping. |
+| `neastris.coordinate` | [`ecliptic_to_scene_angles`, `sun_direction`, `observer_direction`](utilities.md#coordinates) convert positions and directions between frames. |
+| `neastris.geometry` | [`fibonacci_sphere`, `tessellation`, `random_convex_shape`](utilities.md#mesh-geometry) and [`Raycaster`](utilities.md#raycaster) construct and inspect meshes. |
+| `neastris.emission` | [`Blackbody`](utilities.md#blackbody) evaluates the Planck function per micrometer. |
+| `neastris.constants` | [Physical constants](utilities.md#constants) used in the solar and thermal calculations. |
 
-For each numerical interface, include input units, output units, array shapes,
-and a short usage example. See [Units and conventions](conventions.md).
+## Which result should I save?
+
+- To reuse just the initial mesh, call [`body.export`](bodies.md#mesh-import-and-export).
+  Import it with `Body.from_DAMIT` and supply the scale, period and thermal
+  parameters for the next calculation.
+- To retain the material, observing geometry and prepared thermal response,
+  use [`scene.save`](scenes.md#saving-and-loading). Only open trusted snapshots.
+- To change one parameter during an experiment, use
+  [`scene.with_updated_params`](scenes.md#parameter-updates) and compare
+  the two immutable scenes in memory.

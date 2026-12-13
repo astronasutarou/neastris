@@ -1,43 +1,43 @@
 # neastris
 
-`neastris` (Near-Earth Asteroid Thermal Response and Irradiance Simulator)
-is a Python package for modeling the thermal response of rotating asteroids.
-It represents surfaces with triangular facets and calculates illumination,
-surface and subsurface temperatures, and thermal emission.
+**Near-Earth Asteroid Thermal Response and Irradiance Simulator** models
+the periodic heating of a rotating asteroid. It calculates temperatures
+at and below the surface, reflected sunlight and wavelength-dependent
+thermal emission. The heliocentric distance and viewing geometry stay
+fixed during a calculation.
 
-> This documentation is an initial scaffold. Installation and the quick start
-> provide starting points; the remaining pages outline content to be added.
+Start with [Installation](installation.md) and the [Quick start](quickstart.md)
+to calculate the 5 and 20 μm light curves of a spherical body.
 
-## Start here
+![Illumination and surface temperature of a rotating spheroid at the same instant.](assets/figures/t04-5.png)
 
-Follow [Installation](installation.md), then run the
-[Quick start](quickstart.md) to calculate temperatures over one rotation.
+The [elongated spheroid](tutorials/spheroidal-body.md) illustrates why
+the brightest part of an asteroid in the thermal infrared can be displaced
+from the most strongly illuminated region.
 
-## Documentation guide
+## Choose a scene
 
-| Section | Purpose |
-| --- | --- |
-| [Installation](installation.md) | Requirements, installation, and development setup. |
-| [Quick start](quickstart.md) | A minimal temperature calculation and its output. |
-| [Tutorials](tutorials/index.md) | Guided lessons on bodies, materials, scenes, temperatures, and emission. |
-| [Examples](examples/index.md) | Planned worked applications and parameter studies. |
-| [References](references/index.md) | API organization, units, conventions, and bibliography. |
+A `Body` combines a triangular mesh, a material and a rotation period.
+A scene places it relative to the Sun and observer and prepares the
+Fourier representation of its thermal response.
 
-## Model components
+| Model | Use | Start with |
+| --- | --- | --- |
+| Convex mesh rotating uniformly about model +z | `ConvexScene` computes the illumination analytically for independent facets. | [A single facet](tutorials/single-facet.md) or [a DAMIT shape](tutorials/physical-model.md) |
+| Concave mesh or co-rotating components | `Scene` traces rays and includes thermal exchange between visible facets. | [A recess](tutorials/concave-body.md) or [a binary system](tutorials/binary-system.md) |
+| Torque-free tumbling | `Scene` follows the attitude of a `TumblingBody` over a common cycle. | [A tumbling spheroid](examples/tumbling-body.md) |
 
-A `Body` combines surface facets, a material, and a rotation period. A scene
-places the body relative to the Sun and observer. Use `ConvexScene` for a
-convex body, or `Scene` for a general mesh with mutual facet occultation and
-radiative coupling in equilibrium temperatures.
+Either scene can include unresolved craters through the
+[material's roughness parameters](tutorials/surface-roughness.md).
 
-The [source repository](https://github.com/astronasutarou/neastris) contains
-the implementation and tests.
+## Explore the model
 
-## License
+- [Tutorials](tutorials/index.md) build from facet heating to parameter
+  scans and reuse of a computed scene.
+- [Examples](examples/index.md) investigate a resolved pit, a crater in
+  thermal contact with the subsurface and a tumbling body.
+- [API reference](references/api.md) lists constructors, methods,
+  array dimensions and [units](references/conventions.md).
 
-`neastris` is distributed under the
-[MIT License](https://github.com/astronasutarou/neastris/blob/master/LICENSE).
-You may use, copy, modify, and redistribute the software, including for
-commercial purposes, provided the copyright and permission notices are
-included in all copies or substantial portions of the software. The software
-is provided "as is", without warranty.
+The [source code](https://github.com/astronasutarou/neastris) is distributed
+under the [MIT License](https://github.com/astronasutarou/neastris/blob/master/LICENSE).
