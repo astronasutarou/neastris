@@ -1,5 +1,10 @@
 name: notebook
-description: Check if the notebooks are successfully executed.
+description: Execute one Jupyter notebook.
+
+inputs:
+  notebook:
+    description: Filename relative to the notebook directory.
+    required: true
 
 runs:
   using: composite
@@ -18,39 +23,12 @@ runs:
       shell: bash
 
     - name: Execute Jupyter notebook
+      shell: bash
+      working-directory: notebook
+      env:
+        NOTEBOOK: ${{ inputs.notebook }}
       run: |
-        set -u
-        shopt -s nullglob
-        cd notebook
-
-        failed=()
-
-        for notebook in *.ipynb
-        do
-          echo "Executing $notebook"
-
-          if jupyter nbconvert \
-            --to notebook \
-            --inplace \
-            --execute \
-            "$notebook"
-          then
-            echo "Passed: $notebook"
-          else
-            echo "::error file=notebook/$notebook::Notebook execution failed"
-            failed+=("$notebook")
-          fi
-        done
-
-        if (( ${#failed[@]} > 0 ))
-        then
-          {
-            echo "## Failed notebooks"
-            printf -- '- `%s`\n' "${failed[@]}"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          echo "Failed notebooks:"
-          printf '  %s\n' "${failed[@]}"
+        if ! jupyter nbconvert --to notebook --inplace --execute "./$NOTEBOOK"; then
+          echo "::error file=notebook/$NOTEBOOK::Notebook execution failed"
           exit 1
         fi
-      shell: bash

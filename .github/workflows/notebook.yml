@@ -9,8 +9,44 @@ on:
   workflow_dispatch:
 
 jobs:
-  notebook:
+  discover:
     runs-on: ubuntu-latest
+    outputs:
+      notebooks: ${{ steps.discover.outputs.notebooks }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select notebooks
+        id: discover
+        shell: python
+        env:
+          # Comma- or newline-separated filenames, e.g. tutorial_06_physical_model.ipynb.
+          DISABLED_NOTEBOOKS: ${{ vars.DISABLED_NOTEBOOKS }}
+        run: |
+          import json
+          import os
+          from pathlib import Path
+
+          notebooks = {p.name for p in Path('notebook').glob('*.ipynb') if p.is_file()}
+          names = os.environ.get('DISABLED_NOTEBOOKS', '').replace(',', '\n')
+          disabled = {name.strip() for name in names.splitlines() if name.strip()}
+          for name in sorted(disabled - notebooks):
+              print(f'::warning::Unknown notebook: {name}')
+          for name in sorted(disabled & notebooks):
+              print(f'Skipping {name}')
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print('notebooks=' + json.dumps(sorted(notebooks - disabled)), file=output)
+
+  notebook:
+    needs: discover
+    if: needs.discover.outputs.notebooks != '[]'
+    name: ${{ matrix.notebook }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        notebook: ${{ fromJSON(needs.discover.outputs.notebooks) }}
 
     steps:
       - uses: actions/checkout@v7
@@ -19,7 +55,11 @@ jobs:
       - name: Set up Python 3.11
         uses: actions/setup-python@v7
         with:
-          python-version: 3.11
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
-      - name: notebook
+      - name: Execute notebook
         uses: ./.github/actions/notebook
+        with:
+          notebook: ${{ matrix.notebook }}
