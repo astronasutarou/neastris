@@ -48,6 +48,8 @@ nav = [
 ]
 
 [project.theme]
+logo = "assets/logo.png"
+favicon = "assets/logo.png"
 language = "en"
 font = false
 features = [
