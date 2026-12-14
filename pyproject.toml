@@ -44,6 +44,10 @@ test = [
   'tqdm>=4.67',
 ]
 
+doc = [
+  'zensical>=0.0.70',
+]
+
 [tool.setuptools.dynamic]
 version = {attr = 'neastris.__version__'}
 

@@ -1,0 +1,65 @@
+[project]
+site_name = "neastris"
+site_description = "Near-Earth Asteroid Thermal Response and Irradiance Simulator"
+site_author = "Ryou Ohsawa"
+site_url = "https://neastris.readthedocs.io/en/latest/"
+repo_url = "https://github.com/astronasutarou/neastris"
+repo_name = "astronasutarou/neastris"
+docs_dir = "docs"
+site_dir = "site"
+
+# Paths are relative to docs_dir. Keep this navigation in sync with docs/.
+nav = [
+  { "Overview" = "index.md" },
+  { "Installation" = "installation.md" },
+  { "Quick start" = "quickstart.md" },
+  { "Tutorials" = [
+    { "Tutorials" = "tutorials/index.md" },
+    { "01 · A single facet" = "tutorials/single-facet.md" },
+    { "02 · Two opposite facets" = "tutorials/double-facet.md" },
+    { "03 · A tilted tetrahedron" = "tutorials/pyramid-body.md" },
+    { "04 · An elongated spheroid" = "tutorials/spheroidal-body.md" },
+    { "05 · An irregular convex body" = "tutorials/random-convex-body.md" },
+    { "06 · A DAMIT shape model" = "tutorials/physical-model.md" },
+    { "07 · A concave body" = "tutorials/concave-body.md" },
+    { "08 · A binary system" = "tutorials/binary-system.md" },
+    { "09 · Observing geometry" = "tutorials/geometric-configuration.md" },
+    { "10 · Thermal inertia" = "tutorials/thermal-inertia.md" },
+    { "11 · Reflection laws" = "tutorials/material-reflection-types.md" },
+    { "12 · Surface roughness" = "tutorials/surface-roughness.md" },
+    { "13 · Saving a scene" = "tutorials/scene-export.md" },
+  ] },
+  { "Examples" = [
+    { "Examples" = "examples/index.md" },
+    { "01 · A sphere with a pit" = "examples/sphere-with-pit.md" },
+    { "02 · A spherical crater" = "examples/spherical-crater-model.md" },
+    { "03 · A tumbling spheroid" = "examples/tumbling-body.md" },
+  ] },
+  { "References" = [
+    { "References" = "references/index.md" },
+    { "API reference" = "references/api.md" },
+    { "Bodies and facets" = "references/bodies.md" },
+    { "Materials and surface roughness" = "references/materials.md" },
+    { "Scenes" = "references/scenes.md" },
+    { "Coordinates, geometry and radiation" = "references/utilities.md" },
+    { "Units and conventions" = "references/conventions.md" },
+    { "Bibliography" = "references/bibliography.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+font = false
+features = [
+  "navigation.tabs",
+  "navigation.indexes",
+  "navigation.top",
+  "navigation.footer",
+  "content.code.copy",
+]
+
+[project.markdown_extensions]
+toc.permalink = true
+tables = {}
+pymdownx.highlight = {}
+pymdownx.superfences = {}
