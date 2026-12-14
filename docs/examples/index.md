@@ -1,13 +1,25 @@
 # Examples
 
-These pages reserve space for worked applications. Each example is currently
-an outline and will contain a complete script, inputs, and expected results.
+These three calculations use the [scene and material APIs](../references/api.md)
+to explore specific physical questions. Run each page independently after
+[installation](../installation.md). The linked notebooks contain the
+complete figures and plotting routines.
 
-| Example | Planned application |
-| --- | --- |
-| [Spherical asteroid](spherical-asteroid.md) | Surface temperature maps and rotational thermal emission. |
-| [Imported shape model](imported-shape.md) | Load a DAMIT mesh and choose the appropriate scene. |
-| [Parameter study](parameter-study.md) | Compare thermal inertia and observation geometry. |
+## 01 · A sphere with a pit
 
-Start with the [Quick start](../quickstart.md) for a runnable minimal example,
-or follow the [Tutorials](../tutorials/index.md) for explanations of each step.
+[Reconstruct a depression with Open3D](sphere-with-pit.md) and measure
+the light lost as the pit crosses the visible disk. Compare the thermal
+peaks with the nearly constant projected area.
+
+## 02 · A spherical crater
+
+[Compare two temperature models](spherical-crater-model.md) for the walls
+of a hemispherical crater. Evaluate the radiation in different directions
+and check the fitted beaming pattern. This example works directly with
+a crater, without constructing an asteroid mesh.
+
+## 03 · A tumbling spheroid
+
+[Compare two rotation laws](tumbling-body.md) for the same shape and
+material. Identify a common cycle for spin and precession, then examine
+the spacing of thermal peaks within that cycle.
