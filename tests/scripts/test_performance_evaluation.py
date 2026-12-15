@@ -65,9 +65,7 @@ def test_performance_samples_have_exclusive_stage_accounting(scene_options):
         'initialization_ms', 'thermal_input_ms', 'temperature_response_ms'
     )
     for measurements in results.values():
-        assert set(measurements) == {
-            'total_ms', 'profiled_total_ms', *stage_names
-        }
+        assert set(measurements) == {'profiled_total_ms', *stage_names}
         for values in measurements.values():
             assert values.shape == (2,)
             assert np.all(np.isfinite(values))
@@ -213,16 +211,60 @@ def test_performance_cli_builds_model_and_reports_stages(
         'Initialization / coordinates',
         'Thermal input environment',
         'Temperature response',
-        'Total (without mock)',
         'Total (with mock)',
         'Median',
         'Min',
         'Max',
     ):
         assert label in output
+    assert 'Total (without mock)' not in output
     lines = output.splitlines()
     assert f'# Facets: {facet_count}' in lines
     assert f'# Repeats: 1; warmups per class: {warmups}' in lines
+
+
+@pytest.mark.parametrize('whole', [False, True])
+def test_performance_constructs_each_scene_once_per_run(
+    scene_options, monkeypatch, whole
+):
+    constructions = []
+    original = BaseScene.__post_init__
+
+    def record_creation(self):
+        constructions.append(type(self))
+        original(self)
+
+    monkeypatch.setattr(BaseScene, '__post_init__', record_creation)
+    results = performance_evaluation.evaluate_performance(
+        **scene_options, repeat=2, warmup=1, whole=whole, n_sampling=17
+    )
+
+    for scene_class in (Scene, ConvexScene):
+        assert constructions.count(scene_class) == 3
+        if whole:
+            samples = results[scene_class.__name__]
+            assert set(samples) == {'total_ms'}
+            assert samples['total_ms'].shape == (2,)
+
+
+def test_performance_cli_whole_skips_profiling(monkeypatch, capsys):
+    def reject_profiling(*args):
+        pytest.fail('--whole must bypass the profiler')
+
+    monkeypatch.setattr(
+        performance_evaluation, '_profile_creation', reject_profiling
+    )
+    performance_evaluation.main([
+        '2', '--whole', '--warmup', '--repeat', '1',
+        '--expansion_order', '2', '--n_sampling', '9',
+    ])
+
+    output = capsys.readouterr().out
+    assert output.count('Total (without mock)') == 2
+    assert 'Total (with mock)' not in output
+    assert 'Initialization / coordinates' not in output
+    assert 'Thermal input environment' not in output
+    assert 'Temperature response' not in output
 
 
 @pytest.mark.parametrize('arguments', [[], ['2', '--source', 'unused.txt']])
