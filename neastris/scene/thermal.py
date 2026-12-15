@@ -141,7 +141,9 @@ def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
     )
 
 
-def _compute_thermal_coupling(body: Body, visibility: NDArray) -> NDArray:
+def _compute_thermal_coupling(
+    body: Body, visibility: NDArray, *, batch_size: int = 65536
+) -> NDArray:
     """Return centroid-approximated radiative coupling between facets.
 
     lambda[i, j] multiplies the outgoing flux density of facet j
@@ -159,6 +161,9 @@ def _compute_thermal_coupling(body: Body, visibility: NDArray) -> NDArray:
             as returned by Raycaster.facet_visibility. Visibility uses
             the centroid-to-centroid segment; partial occultation is
             not represented.
+        batch_size (int):
+            Target number of facet pairs per batch. Each batch covers
+            at least one row of the visibility matrix.
 
     Returns:
         NDArray:
@@ -172,19 +177,33 @@ def _compute_thermal_coupling(body: Body, visibility: NDArray) -> NDArray:
     centroids = body.vertices().mean(axis=1)
     normals = body.normals()
     areas = body.areas
-    i, j = np.nonzero(np.triu(visibility, k=1))
-    direction = centroids[j] - centroids[i]
-    distance = np.linalg.norm(direction, axis=1)
-    distinct = distance > 0.0
-    i, j = i[distinct], j[distinct]
-    direction = direction[distinct] / distance[distinct, np.newaxis]
-    mu_i = np.maximum(np.sum(normals[i] * direction, axis=1), 0.0)
-    mu_j = np.maximum(-np.sum(normals[j] * direction, axis=1), 0.0)
-    kernel = mu_i * mu_j / (np.pi * distance[distinct] ** 2)
+    n = areas.size
+    coupling = np.zeros((n, n), dtype=np.float64)
 
-    coupling = np.zeros((areas.size, areas.size), dtype=np.float64)
-    coupling[i, j] = areas[j] * kernel
-    coupling[j, i] = areas[i] * kernel
+    # Align each block with the diagonal to visit each pair only once.
+    rows = max(1, batch_size // n)
+    for start in range(0, n - 1, rows):
+        block = visibility[start : start + rows, start:]
+        i, j = np.nonzero(np.triu(block, k=1))
+        if i.size == 0:
+            continue
+        i += start
+        j += start
+
+        direction = centroids[j] - centroids[i]
+        distance = np.linalg.norm(direction, axis=1)
+        distinct = distance > 0.0
+        if not np.all(distinct):
+            i, j = i[distinct], j[distinct]
+            direction = direction[distinct]
+            distance = distance[distinct]
+        direction /= distance[..., np.newaxis]
+        mu_i = np.maximum(np.sum(normals[i] * direction, axis=1), 0.0)
+        mu_j = np.maximum(-np.sum(normals[j] * direction, axis=1), 0.0)
+        kernel = mu_i * mu_j / (np.pi * distance**2)
+
+        coupling[i, j] = areas[j] * kernel
+        coupling[j, i] = areas[i] * kernel
     return coupling
 
 
@@ -272,30 +291,19 @@ def _coupled_thermal_response(
     amplitude = np.empty(forcing.shape, dtype=np.float64)
     delay = np.empty_like(amplitude)
 
-    matrix = np.zeros((2 * n, 2 * n))
-    upper_block = matrix[:n, :n]
-    diagonal = np.arange(n)
-    lower_diagonal = diagonal + n
-    np.multiply(-emissivity, coupling, out=upper_block)
-    upper_block[diagonal, diagonal] += 1.0
-    upper_block *= radiative_coefficient
-    matrix[n:, n:] = upper_block
-    radiative_diagonal = upper_block[diagonal, diagonal]
+    matrix = np.empty((n, n), dtype=np.complex128)
+    diagonal = np.diag_indices(n)
+    np.multiply(-emissivity, coupling, out=matrix)
+    matrix[diagonal] += 1.0
+    matrix *= radiative_coefficient
+    radiative_diagonal = matrix[diagonal]
 
-    # Each harmonic changes only the four block diagonals.
-    rhs = np.empty(2 * n)
     for k, coefficient in enumerate(conduction):
-        main_diagonal = radiative_diagonal + coefficient
-        matrix[diagonal, diagonal] = main_diagonal
-        matrix[lower_diagonal, lower_diagonal] = main_diagonal
-        matrix[diagonal, lower_diagonal] = -coefficient
-        matrix[lower_diagonal, diagonal] = coefficient
-
+        matrix[diagonal] = radiative_diagonal + (1.0 + 1.0j) * coefficient
         heating_phase = phase[:, k]
-        rhs[:n] = forcing[:, k] * np.cos(heating_phase)
-        rhs[n:] = -forcing[:, k] * np.sin(heating_phase)
-        qx, qy = np.split(np.linalg.solve(matrix, rhs), 2)
-        amplitude[:, k] = np.hypot(qx, qy)
-        delay[:, k] = np.arctan2(-qy, qx) - heating_phase
+        rhs = forcing[:, k] * np.exp(-1.0j * heating_phase)
+        response = np.linalg.solve(matrix, rhs)
+        amplitude[:, k] = np.abs(response)
+        delay[:, k] = -np.angle(response) - heating_phase
 
     return amplitude, delay

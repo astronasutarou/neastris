@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Measure Scene and ConvexScene construction with shared timing categories.
+"""Measure Scene and ConvexScene construction in milliseconds.
 
-Body creation, imports, environment collection, and mock setup are outside
-measurement. Each sample constructs a fresh scene. Ordinary construction
-and instrumented construction are measured separately in milliseconds.
+Each repetition constructs one scene per class. By default, mocks measure
+each stage and the total time. Use --whole to measure only the total time
+without mocks. Timing excludes body creation, imports, environment
+collection, and mock setup. Progress goes to stderr and results to stdout.
 
 The exclusive categories are initialization/coordinate transformations,
 thermal-input environment (including Raycaster construction, illumination,
@@ -22,12 +23,14 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 from time import perf_counter_ns
 
 from unittest.mock import patch
 
 import numpy as np
 from numpy.typing import NDArray
+from tqdm import tqdm
 
 from neastris import Body, ConvexScene, Scene, __version__
 from neastris.body import create_spherical_body
@@ -174,6 +177,18 @@ class _CategoryTimer:
         return {key: elapsed / 1e6 for key, elapsed in self.elapsed.items()}
 
 
+def _time_creation(
+    scene_class: type[BaseScene],
+    arguments: dict,
+) -> tuple[BaseScene, dict[str, float]]:
+    """Time the entire constructor without installing any mocks."""
+
+    start = perf_counter_ns()
+    scene = scene_class(**arguments)
+    elapsed = perf_counter_ns() - start
+    return scene, {'total_ms': elapsed / 1e6}
+
+
 def _profile_creation(
     scene_class: type[BaseScene],
     arguments: dict,
@@ -239,6 +254,7 @@ def evaluate_performance(
     *,
     repeat: int = 5,
     warmup: int = 0,
+    whole: bool = False,
     distance: float = 1.0,
     phase_angle: float = np.pi / 2,
     pole: tuple[float, float] = (0.0, np.pi / 2),
@@ -252,10 +268,12 @@ def evaluate_performance(
         body (Body):
             Body constructed before timing. The same body is used in all runs.
         repeat (int):
-            Positive number of measured pairs. Defaults to 5.
+            Positive number of measured constructions per class.
         warmup (int):
-            Nonnegative number of ordinary warmup constructions per class.
-            Defaults to 0.
+            Warmup runs per class, excluded from the reported timings.
+        whole (bool):
+            Measure only the total construction time without mocks.
+            Otherwise, profile the individual stages and the total.
         distance (float):
             Heliocentric distance in au. Defaults to 1.0.
         phase_angle (float):
@@ -273,8 +291,8 @@ def evaluate_performance(
     Returns:
         dict:
             Class names mapped to timing arrays of length repeat in ms.
-            total_ms is uninstrumented. The three category arrays sum
-            to profiled_total_ms for each run, including wrapper overhead.
+            Whole runs return total_ms only. Profiled runs return three
+            category arrays and their sum, profiled_total_ms.
     """
 
     if repeat < 1 or warmup < 0:
@@ -289,26 +307,25 @@ def evaluate_performance(
         subsurface_depth=subsurface_depth,
         expansion_order=expansion_order,
     )
+    measure = _time_creation if whole else _profile_creation
     result = {}
     for scene_class in (Scene, ConvexScene):
         arguments = dict(common)
         if scene_class is Scene:
             arguments['n_sampling'] = n_sampling
-        for _ in range(warmup):
-            scene = scene_class(**arguments)
-            del scene
-        samples = {key: [] for key in _LABELS}
-        for _ in range(repeat):
-            start = perf_counter_ns()
-            scene = scene_class(**arguments)
-            end = perf_counter_ns()
-            samples['total_ms'].append((end - start) / 1e6)
-            del scene
-            scene, durations = _profile_creation(scene_class, arguments)
+        name = scene_class.__name__
+        if warmup:
+            for _ in tqdm(
+                range(warmup), desc=f'{name} warmup', file=sys.stderr
+            ):
+                measure(scene_class, arguments)
+        samples = {}
+        for _ in tqdm(range(repeat), desc=name, file=sys.stderr):
+            scene, durations = measure(scene_class, arguments)
             del scene
             for key, elapsed in durations.items():
-                samples[key].append(elapsed)
-        result[scene_class.__name__] = {
+                samples.setdefault(key, []).append(elapsed)
+        result[name] = {
             key: np.asarray(values, dtype=np.float64)
             for key, values in samples.items()
         }
@@ -336,26 +353,21 @@ def print_results(
     )
     print(f'# Repeats: {repeat}; warmups per class: {warmup}')
     print()
-    print(
-        '## Body creation, imports, mock setup and scene deletion'
-        ' are outside timing.'
-    )
-    print(
-        '# Thermal input includes Raycaster, '
-        'viewing visibility and coupling.',
-    )
-    print(
-        '## Categories are exclusive '
-        'within each instrumented construction.',
-    )
+    print('## Body creation, imports and scene deletion are outside timing.')
+    if any('profiled_total_ms' in samples for samples in results.values()):
+        print('## Mock setup is outside timing. Categories are exclusive.')
+        print(
+            '# Thermal input includes Raycaster, '
+            'viewing visibility and coupling.'
+        )
     print()
     print(
         f'{"Class":<12} {"Measurement":<31}'
         f' {"Median (ms)":>13} {"Min (ms)":>13} {"Max (ms)":>13}'
     )
     for name, samples in results.items():
-        for key, label in _LABELS.items():
-            values = samples[key]
+        for key, values in samples.items():
+            label = _LABELS[key]
             print(
                 f'{name:<12} {label:<31}'
                 f' {np.median(values):13.6f}'
@@ -410,6 +422,11 @@ def main(argv: list[str] | None = None) -> None:
         help='number of iterations (defaults to 5)',
     )
     parser.add_argument(
+        '--whole',
+        action='store_true',
+        help='measure only total construction time without mocks',
+    )
+    parser.add_argument(
         '--warmup',
         action='store_true',
         help='construct each scene class once before timing',
@@ -449,7 +466,7 @@ def main(argv: list[str] | None = None) -> None:
         n_sampling=args.n_sampling,
     )
 
-    results = evaluate_performance(body, **settings)
+    results = evaluate_performance(body, whole=args.whole, **settings)
     print_results(body, results, environment, **settings)
 
 
