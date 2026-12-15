@@ -141,7 +141,9 @@ def _thermal_delay(Γ: float, ε: float, T0: NDArray, ω: float | NDArray):
     )
 
 
-def _compute_thermal_coupling(body: Body, visibility: NDArray) -> NDArray:
+def _compute_thermal_coupling(
+    body: Body, visibility: NDArray, *, batch_size: int = 65536
+) -> NDArray:
     """Return centroid-approximated radiative coupling between facets.
 
     lambda[i, j] multiplies the outgoing flux density of facet j
@@ -159,6 +161,9 @@ def _compute_thermal_coupling(body: Body, visibility: NDArray) -> NDArray:
             as returned by Raycaster.facet_visibility. Visibility uses
             the centroid-to-centroid segment; partial occultation is
             not represented.
+        batch_size (int):
+            Target number of facet pairs per batch. Each batch covers
+            at least one row of the visibility matrix.
 
     Returns:
         NDArray:
@@ -172,19 +177,33 @@ def _compute_thermal_coupling(body: Body, visibility: NDArray) -> NDArray:
     centroids = body.vertices().mean(axis=1)
     normals = body.normals()
     areas = body.areas
-    i, j = np.nonzero(np.triu(visibility, k=1))
-    direction = centroids[j] - centroids[i]
-    distance = np.linalg.norm(direction, axis=1)
-    distinct = distance > 0.0
-    i, j = i[distinct], j[distinct]
-    direction = direction[distinct] / distance[distinct, np.newaxis]
-    mu_i = np.maximum(np.sum(normals[i] * direction, axis=1), 0.0)
-    mu_j = np.maximum(-np.sum(normals[j] * direction, axis=1), 0.0)
-    kernel = mu_i * mu_j / (np.pi * distance[distinct] ** 2)
+    n = areas.size
+    coupling = np.zeros((n, n), dtype=np.float64)
 
-    coupling = np.zeros((areas.size, areas.size), dtype=np.float64)
-    coupling[i, j] = areas[j] * kernel
-    coupling[j, i] = areas[i] * kernel
+    # Align each block with the diagonal to visit each pair only once.
+    rows = max(1, batch_size // n)
+    for start in range(0, n - 1, rows):
+        block = visibility[start : start + rows, start:]
+        i, j = np.nonzero(np.triu(block, k=1))
+        if i.size == 0:
+            continue
+        i += start
+        j += start
+
+        direction = centroids[j] - centroids[i]
+        distance = np.linalg.norm(direction, axis=1)
+        distinct = distance > 0.0
+        if not np.all(distinct):
+            i, j = i[distinct], j[distinct]
+            direction = direction[distinct]
+            distance = distance[distinct]
+        direction /= distance[..., np.newaxis]
+        mu_i = np.maximum(np.sum(normals[i] * direction, axis=1), 0.0)
+        mu_j = np.maximum(-np.sum(normals[j] * direction, axis=1), 0.0)
+        kernel = mu_i * mu_j / (np.pi * distance**2)
+
+        coupling[i, j] = areas[j] * kernel
+        coupling[j, i] = areas[i] * kernel
     return coupling
 
 

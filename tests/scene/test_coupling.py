@@ -43,6 +43,19 @@ def test_coupling_uses_emitting_area_and_inverse_square_distance(
     )
 
 
+def test_coupling_across_batches_skips_coincident_centroids(facing_vertices):
+    body = Body(facing_vertices[[0, 1, 0]], LambertMaterial(100.0), 100.0)
+    visibility = ~np.eye(3, dtype=bool)
+    expected = np.array([[0, 6, 0], [1.5, 0, 1.5], [0, 6, 0]]) / (16 * np.pi)
+
+    with np.errstate(all='raise'):
+        coupling = thermal._compute_thermal_coupling(
+            body, visibility, batch_size=3
+        )
+
+    assert_allclose(coupling, expected, rtol=1e-15)
+
+
 def test_coupling_uses_both_incidence_cosines(facing_vertices):
     facing_vertices[1] += [0.0, 3.0, 0.0]
     scene = CouplingScene(
