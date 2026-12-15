@@ -5,7 +5,7 @@
 Each repetition constructs one scene per class. By default, mocks measure
 each stage and the total time. Use --whole to measure only the total time
 without mocks. Timing excludes body creation, imports, environment
-collection, and mock setup.
+collection, and mock setup. Progress goes to stderr and results to stdout.
 
 The exclusive categories are initialization/coordinate transformations,
 thermal-input environment (including Raycaster construction, illumination,
@@ -23,12 +23,14 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 from time import perf_counter_ns
 
 from unittest.mock import patch
 
 import numpy as np
 from numpy.typing import NDArray
+from tqdm import tqdm
 
 from neastris import Body, ConvexScene, Scene, __version__
 from neastris.body import create_spherical_body
@@ -311,15 +313,19 @@ def evaluate_performance(
         arguments = dict(common)
         if scene_class is Scene:
             arguments['n_sampling'] = n_sampling
-        for _ in range(warmup):
-            measure(scene_class, arguments)
+        name = scene_class.__name__
+        if warmup:
+            for _ in tqdm(
+                range(warmup), desc=f'{name} warmup', file=sys.stderr
+            ):
+                measure(scene_class, arguments)
         samples = {}
-        for _ in range(repeat):
+        for _ in tqdm(range(repeat), desc=name, file=sys.stderr):
             scene, durations = measure(scene_class, arguments)
             del scene
             for key, elapsed in durations.items():
                 samples.setdefault(key, []).append(elapsed)
-        result[scene_class.__name__] = {
+        result[name] = {
             key: np.asarray(values, dtype=np.float64)
             for key, values in samples.items()
         }

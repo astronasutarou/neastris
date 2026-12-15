@@ -202,7 +202,12 @@ def test_performance_cli_builds_model_and_reports_stages(
         '--n_sampling', '9',
     ])
 
-    output = capsys.readouterr().out
+    output, progress = capsys.readouterr()
+    labels = {line.partition(':')[0] for line in progress.splitlines()}
+    for name in ('Scene', 'ConvexScene'):
+        assert name in labels
+        assert (f'{name} warmup' in labels) == bool(warmups)
+    assert '100%' not in output
     for label in (
         'test processor',
         'RAM (GiB)',
@@ -259,7 +264,9 @@ def test_performance_cli_whole_skips_profiling(monkeypatch, capsys):
         '--expansion_order', '2', '--n_sampling', '9',
     ])
 
-    output = capsys.readouterr().out
+    output, progress = capsys.readouterr()
+    assert '100%' in progress
+    assert '100%' not in output
     assert output.count('Total (without mock)') == 2
     assert 'Total (with mock)' not in output
     assert 'Initialization / coordinates' not in output
