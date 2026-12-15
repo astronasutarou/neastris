@@ -272,30 +272,19 @@ def _coupled_thermal_response(
     amplitude = np.empty(forcing.shape, dtype=np.float64)
     delay = np.empty_like(amplitude)
 
-    matrix = np.zeros((2 * n, 2 * n))
-    upper_block = matrix[:n, :n]
-    diagonal = np.arange(n)
-    lower_diagonal = diagonal + n
-    np.multiply(-emissivity, coupling, out=upper_block)
-    upper_block[diagonal, diagonal] += 1.0
-    upper_block *= radiative_coefficient
-    matrix[n:, n:] = upper_block
-    radiative_diagonal = upper_block[diagonal, diagonal]
+    matrix = np.empty((n, n), dtype=np.complex128)
+    diagonal = np.diag_indices(n)
+    np.multiply(-emissivity, coupling, out=matrix)
+    matrix[diagonal] += 1.0
+    matrix *= radiative_coefficient
+    radiative_diagonal = matrix[diagonal]
 
-    # Each harmonic changes only the four block diagonals.
-    rhs = np.empty(2 * n)
     for k, coefficient in enumerate(conduction):
-        main_diagonal = radiative_diagonal + coefficient
-        matrix[diagonal, diagonal] = main_diagonal
-        matrix[lower_diagonal, lower_diagonal] = main_diagonal
-        matrix[diagonal, lower_diagonal] = -coefficient
-        matrix[lower_diagonal, diagonal] = coefficient
-
+        matrix[diagonal] = radiative_diagonal + (1.0 + 1.0j) * coefficient
         heating_phase = phase[:, k]
-        rhs[:n] = forcing[:, k] * np.cos(heating_phase)
-        rhs[n:] = -forcing[:, k] * np.sin(heating_phase)
-        qx, qy = np.split(np.linalg.solve(matrix, rhs), 2)
-        amplitude[:, k] = np.hypot(qx, qy)
-        delay[:, k] = np.arctan2(-qy, qx) - heating_phase
+        rhs = forcing[:, k] * np.exp(-1.0j * heating_phase)
+        response = np.linalg.solve(matrix, rhs)
+        amplitude[:, k] = np.abs(response)
+        delay[:, k] = -np.angle(response) - heating_phase
 
     return amplitude, delay
