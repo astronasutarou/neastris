@@ -13,4 +13,4 @@ build:
         - zensical build
     post_build:
       - mkdir -p $READTHEDOCS_OUTPUT/html/
-      - rsync -ar site/ $READTHEDOCS_OUTPUT/html/
+      - cp -R site/* $READTHEDOCS_OUTPUT/html/
