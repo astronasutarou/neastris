@@ -11,6 +11,6 @@ build:
     build:
       html:
         - zensical build
-    post_buiid:
+    post_build:
       - mkdir -p $READTHEDOCS_OUTPUT/html/
       - rsync -ar site/ $READTHEDOCS_OUTPUT/html/
