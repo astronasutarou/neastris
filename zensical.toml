@@ -48,6 +48,7 @@ nav = [
 ]
 
 [project.theme]
+favicon = "assets/icons/favicon.svg"
 language = "en"
 font = false
 features = [
