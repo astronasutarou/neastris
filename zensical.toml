@@ -2,7 +2,7 @@
 site_name = "neastris"
 site_description = "Near-Earth Asteroid Thermal Response and Irradiance Simulator"
 site_author = "Ryou Ohsawa"
-site_url = "https://neastris.readthedocs.io/en/latest/"
+site_url = "https://neastris.readthedocs.io/"
 repo_url = "https://github.com/astronasutarou/neastris"
 repo_name = "astronasutarou/neastris"
 docs_dir = "docs"

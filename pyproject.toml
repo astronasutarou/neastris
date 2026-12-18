@@ -34,7 +34,7 @@ dependencies = [
 [project.urls]
 homepage = 'https://github.com/astronasutarou/neastris'
 repository = 'https://github.com/astronasutarou/neastris'
-# documentation = 'https://neastris.readthedocs.io/en/latest/'
+documentation = 'https://neastris.readthedocs.io/en/latest/'
 
 [project.optional-dependencies]
 test = [
