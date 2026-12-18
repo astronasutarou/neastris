@@ -1,0 +1,11 @@
+.md-content article h1#neastris {
+    font-size: 2.85em;
+    margin-left: -0.1em;
+}
+
+.md-content article h1#neastris img {
+    position: relative;
+    top: 0.15em;
+    left: 0.1em;
+    height: 1.0em;
+}

@@ -8,6 +8,10 @@ repo_name = "astronasutarou/neastris"
 docs_dir = "docs"
 site_dir = "site"
 
+extra_css = [
+  "assets/styles/local.css",
+]
+
 # Paths are relative to docs_dir. Keep this navigation in sync with docs/.
 nav = [
   { "Overview" = "index.md" },
@@ -48,7 +52,7 @@ nav = [
 ]
 
 [project.theme]
-favicon = "assets/icons/favicon.svg"
+favicon = "assets/icons/favicon.ico"
 language = "en"
 font = false
 features = [

@@ -1,4 +1,4 @@
-# neastris
+# ![](assets/icons/logo.png) neastris
 
 **Near-Earth Asteroid Thermal Response and Irradiance Simulator** models
 the periodic heating of a rotating asteroid. It calculates temperatures
